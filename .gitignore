@@ -4,7 +4,6 @@
 *.depend
 *.layout
 *.bc
-.vscode/
 
 # Prerequisites
 *.d
@@ -19,6 +18,9 @@
 *.ilk
 *.map
 *.exp
+
+# vscode配置文件
+.vscode/settings.json
 
 #客户发布文件
 release/
