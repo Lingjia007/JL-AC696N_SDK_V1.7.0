@@ -27,6 +27,7 @@ struct uac_speaker_handle {
     cbuffer_t cbuf;
     volatile u8 need_resume;
     u8 channel;
+    u8 alive;
     void *buffer;
     void *audio_track;
     void (*rx_handler)(int, void *, int);
@@ -65,6 +66,23 @@ u32 uac_speaker_stream_size()
     return 0;
 }
 
+u32 uac_speaker_get_alive()
+{
+    if (uac_speaker) {
+        return uac_speaker->alive;
+    }
+    return 0;
+}
+void uac_speaker_set_alive(u8 alive)
+{
+    local_irq_disable();
+    if (uac_speaker) {
+        uac_speaker->alive = alive;
+    }
+    local_irq_enable();
+}
+
+
 void uac_speaker_stream_buf_clear(void)
 {
     if (speaker_stream_is_open) {
@@ -83,10 +101,18 @@ int uac_speaker_stream_sample_rate(void)
 {
 #ifdef CONFIG_MEDIA_DEVELOP_ENABLE
     if (uac_speaker && uac_speaker->audio_track) {
-        return audio_local_sample_track_rate(uac_speaker->audio_track);
+        int sr = audio_local_sample_track_rate(uac_speaker->audio_track);
+        if ((sr < (SPK_AUDIO_RATE + 500)) && (sr > (SPK_AUDIO_RATE - 500))) {
+            return sr;
+        }
+        /* printf("uac audio_track reset \n"); */
+        local_irq_disable();
+        audio_local_sample_track_close(uac_speaker->audio_track);
+        uac_speaker->audio_track = audio_local_sample_track_open(SPK_CHANNEL, SPK_AUDIO_RATE, 1000);
+        local_irq_enable();
     }
 #endif
-    return 48000;
+    return SPK_AUDIO_RATE;
 }
 
 void uac_speaker_stream_write(const u8 *obuf, u32 len)
@@ -112,6 +138,8 @@ void uac_speaker_stream_write(const u8 *obuf, u32 len)
                 uac_speaker->rx_handler(0, (void *)obuf, len);
             }
         }
+        uac_speaker->alive = 0;
+
     }
 }
 

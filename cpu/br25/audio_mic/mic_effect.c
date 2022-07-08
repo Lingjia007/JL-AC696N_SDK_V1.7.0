@@ -316,7 +316,11 @@ static void mic_effect_destroy(struct __mic_effect **hdl)
     }
     if (effect->d_vol) {
         audio_stream_del_entry(audio_dig_vol_entry_get(effect->d_vol));
+#if SYS_DIGVOL_GROUP_EN
+        sys_digvol_group_ch_close("mic_mic");
+#else
         audio_dig_vol_close(effect->d_vol);
+#endif
     }
     if (effect->p_echo_src_hdl) {
         log_i("close_echo src\n\n\n");
@@ -538,7 +542,14 @@ bool mic_effect_start(void)
     }
     ///初始化数字音量
     if (effect->parm.effect_config & BIT(MIC_EFFECT_CONFIG_DVOL)) {
-        effect->d_vol = audio_dig_vol_open(&effect_dvol_default_parm);
+        effect_dvol_default_parm.ch_total = ch_num;
+#if SYS_DIGVOL_GROUP_EN
+        void *dvol_entry = sys_digvol_group_ch_open("mic_mic", -1, &effect_dvol_default_parm);
+        effect->d_vol = audio_dig_vol_group_hdl_get(sys_digvol_group, "mic_mic");
+#else
+
+        effect->d_vol = audio_dig_vol_open((audio_dig_vol_param *)&effect_dvol_default_parm);
+#endif
     }
     //打开混响变采i样
     if (effect->parm.effect_config & BIT(MIC_EFFECT_CONFIG_SOFT_SRC)) {

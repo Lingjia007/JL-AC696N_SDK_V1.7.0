@@ -86,7 +86,6 @@ SECTIONS
 
         *startup.o(.text)
 
-
         bank_stub_start = .;
         *(.bank.stub.*)
         bank_stub_size = . - bank_stub_start;
@@ -233,12 +232,12 @@ SECTIONS
         . = ALIGN(4);
     	*(.alac_dec_code)
         . = ALIGN(4);
-		
-		*(.text*)
+
+        *(.text*)
         *(.LOG_TAG_CONST*)
         *(.rodata*)
-		. = ALIGN(4);
-		
+        . = ALIGN(4);
+
         PROVIDE(flash_code_end = flash_code_begin + 1M);
 
     } > code0

@@ -430,6 +430,12 @@ DAC硬件上的连接方式,可选的配置：
 #define VOL_TYPE_ANALOG			1	//硬件模拟音量
 #define VOL_TYPE_AD				2	//联合音量(模拟数字混合调节)
 #define VOL_TYPE_DIGITAL_HW		3  	//硬件数字音量
+#define VOL_TYPE_DIGGROUP       4   //独立通道数字音量
+
+//每个解码通道都开启数字音量管理,音量类型为VOL_TYPE_DIGGROUP时要使能
+#define SYS_DIGVOL_GROUP_EN     DISABLE
+
+
 #define SYS_VOL_TYPE            VOL_TYPE_ANALOG
 /*
  *通话的时候使用数字音量

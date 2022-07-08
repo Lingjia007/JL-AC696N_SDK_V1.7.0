@@ -29,7 +29,7 @@
 #include "audio_link.h"
 #include "audio_sbc_codec.h"
 #include "fm_emitter/fm_emitter_manage.h"
-#include "audio_iis.h"
+#include "audio_common/audio_iis.h"
 #endif /*CONFIG_LITE_AUDIO*/
 
 #if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DONGLE)
@@ -37,7 +37,7 @@ void *dongle_digvol_last = NULL;
 void *dongle_digvol_last_entry = NULL;
 #endif
 
-#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_IIS)
+#if AUDIO_OUTPUT_INCLUDE_IIS
 void *iis_digvol_last = NULL;
 void *iis_digvol_last_entry = NULL;
 struct audio_stream_entry *iis_last_entry = NULL;
@@ -91,7 +91,7 @@ struct audio_eq_drc *mix_eq_drc = NULL;
 struct prevent_task_fill *prevent_fill = NULL;
 #endif
 
-u8  audio_src_hw_filt[SRC_FILT_POINTS * SRC_CHI * 2 * MAX_SRC_NUMBER];
+u8  audio_src_hw_filt[SRC_FILT_POINTS * SRC_CHI * 2 * MAX_SRC_NUMBER] ALIGNED(4); /*SRC的滤波器必须4个byte对齐*/
 s16 mix_buff[AUDIO_MIXER_LEN / 2] SEC(.dec_mix_buff);
 
 #if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DAC)
@@ -293,7 +293,7 @@ void audio_mode_main_dec_open(u32 state)
 /*----------------------------------------------------------------------------*/
 u32 audio_output_nor_rate(void)
 {
-#if TCFG_IIS_ENABLE
+#if AUDIO_OUTPUT_INCLUDE_IIS
     return TCFG_IIS_OUTPUT_SR;
 #endif
 #if AUDIO_OUTPUT_INCLUDE_DAC
@@ -385,9 +385,15 @@ u32 audio_output_channel_type(void)
     if (dac_connect_mode == DAC_OUTPUT_LR || dac_connect_mode == DAC_OUTPUT_DUAL_LR_DIFF) {
         return AUDIO_CH_LR;
     } else if (dac_connect_mode == DAC_OUTPUT_MONO_L) {
-        return AUDIO_CH_L;
+        return AUDIO_CH_DIFF;  //要输出左右合成的单声道数据选这个
+
+        /* return AUDIO_CH_L; */  //只要输出左声道的数据选这个
+
     } else if (dac_connect_mode == DAC_OUTPUT_MONO_R) {
-        return AUDIO_CH_R;
+        return AUDIO_CH_DIFF;  //要输出左右合成的单声道数据选这个
+
+        /* return AUDIO_CH_R; */  //只要输出右声道的数据选这个
+
     } else {
         return AUDIO_CH_DIFF;
     }
@@ -593,10 +599,15 @@ int audio_dec_init()
 #endif
 
     app_audio_output_init();
-
 #if TCFG_KEY_TONE_EN
     audio_key_tone_init();
 #endif
+
+
+#if SYS_DIGVOL_GROUP_EN
+    sys_digvol_group_open();
+#endif // SYS_DIGVOL_GROUP_EN
+
 
     /*硬件SRC模块滤波器buffer设置，可根据最大使用数量设置整体buffer*/
     audio_src_base_filt_init(audio_src_hw_filt, sizeof(audio_src_hw_filt));
@@ -712,7 +723,7 @@ int audio_dec_init()
 #endif
 
 
-#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_IIS)
+#if AUDIO_OUTPUT_INCLUDE_IIS
     audio_dig_vol_param iis_digvol_last_param = {
         .vol_start = app_var.music_volume,
         .vol_max = SYS_MAX_VOL,
@@ -725,7 +736,7 @@ int audio_dec_init()
     iis_digvol_last = audio_dig_vol_open(&iis_digvol_last_param);
     iis_digvol_last_entry = audio_dig_vol_entry_get(iis_digvol_last);
 
-    iis_last_entry = audio_iis_output_start(0);
+    iis_last_entry = audio_iis_output_start(TCFG_IIS_OUTPUT_PORT, TCFG_IIS_OUTPUT_DATAPORT_SEL);
     struct audio_stream_entry *iis_entries_start = entries[entry_cnt - 2];
     entry_cnt = 0;
     entries[entry_cnt++] = iis_entries_start;
@@ -792,7 +803,7 @@ __mixer_init_end:
     app_audio_volume_init();
     audio_output_set_start_volume(APP_AUDIO_STATE_MUSIC);
 
-#if TCFG_IIS_ENABLE
+#if AUDIO_OUTPUT_INCLUDE_DAC
     /* audio_link_init(); */
     /* #if TCFG_IIS_OUTPUT_EN */
     /* audio_link_open(TCFG_IIS_OUTPUT_PORT, ALINK_DIR_TX); */
@@ -1088,4 +1099,123 @@ void vocal_remove_close()
 
 #endif
 
+
+/*****************************************************************************
+ *
+ *  数字音量分组管理
+ *
+ ****************************************************************************/
+
+#if SYS_DIGVOL_GROUP_EN
+
+
+char *music_dig_logo[] = {
+
+    "music_a2dp",
+    "music_file",
+    "music_fm",
+    "music_linein",
+    "music_pc",
+    "NULL"
+};
+
+void *sys_digvol_group = NULL;
+
+int sys_digvol_group_open(void)
+{
+    if (sys_digvol_group == NULL) {
+        sys_digvol_group = audio_dig_vol_group_open();
+        return 0;
+    }
+    return -1;
+}
+
+int sys_digvol_group_close(void)
+{
+    if (sys_digvol_group != NULL) {
+        return audio_dig_vol_group_close(sys_digvol_group);
+    }
+    return -1;
+}
+
+// 根据每个解码通道的logo来决定启动时候的数字音量等级
+u16 __attribute__((weak)) get_ch_digvol_start(char *logo)
+{
+#if 0
+    if (!strcmp(logo, "music_a2dp")) {
+        return 100;
+    } else if (!strcmp(logo, "music_fm")) {
+        return 100;
+    }
+#endif
+    return get_max_sys_vol();
+}
+
+
+/*******************************************************
+* Function name	: sys_digvol_group_ch_open
+* Description	: 解码通道数字音量打开且加入分组管理
+* Parameter		:
+*   @logo           解码通道的标识
+*   @vol_start      解码通道数字音量启动等级, 传 -1 时会调用 get_ch_digvol_start 获取
+* Return        : digvol audio stream entry
+*******************************************************/
+void *sys_digvol_group_ch_open(char *logo, int vol_start, audio_dig_vol_param *parm)
+{
+
+    if (sys_digvol_group == NULL || logo == NULL) {
+        return NULL;
+    }
+
+    if (vol_start == -1) {
+        vol_start = get_ch_digvol_start(logo);
+    }
+
+    audio_dig_vol_param temp_digvol_param = {
+        .vol_start = vol_start,
+        .vol_max =  get_max_sys_vol(),
+        .ch_total = 2,
+        .fade_en = 1,
+        .fade_points_step = 5,
+        .fade_gain_step = 10,
+        .vol_list = NULL,
+    };
+
+
+    if (parm == NULL) {
+        parm = &temp_digvol_param;
+    }
+    void *digvol_hdl = audio_dig_vol_open(parm);
+    if (digvol_hdl) {
+
+        audio_dig_vol_group_add(sys_digvol_group, digvol_hdl, logo);
+
+        return audio_dig_vol_entry_get(digvol_hdl);
+    }
+
+    return NULL;
+}
+
+int sys_digvol_group_ch_close(char *logo)
+{
+    if (sys_digvol_group == NULL || logo == NULL) {
+        return -1;
+    }
+    void *hdl = audio_dig_vol_group_hdl_get(sys_digvol_group, logo);
+
+    if (hdl != NULL) {
+        void *entry = audio_dig_vol_entry_get(hdl);
+        if (entry != NULL) {
+            audio_stream_del_entry(entry);
+        }
+    }
+
+
+
+    audio_dig_vol_close(audio_dig_vol_group_hdl_get(sys_digvol_group, logo));
+    audio_dig_vol_group_del(sys_digvol_group, logo);
+    return 0;
+}
+
+#endif // SYS_DIGVOL_GROUP_EN
 

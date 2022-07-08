@@ -20,7 +20,7 @@
 #define ALINK_CHx_DIR_RX_MODE(ch)	(JL_ALNK0->CON1 |= (1 << (3 + 4 * ch)))
 
 #define ALINK_CHx_MODE_SEL(val, ch)		(JL_ALNK0->CON1 |= (val << (0 + 4 * ch)))
-#define ALINK_CHx_CLOSE(val, ch)		(JL_ALNK0->CON1 &= (val << (0 + 4 * ch)))
+#define ALINK_CHx_CLOSE(val, ch)		(JL_ALNK0->CON1 &= ~(val << (0 + 4 * ch)))
 
 #define ALINK_CLR_CH0_PND()		(JL_ALNK0->CON2 |= BIT(0))
 #define ALINK_CLR_CH1_PND()		(JL_ALNK0->CON2 |= BIT(1))

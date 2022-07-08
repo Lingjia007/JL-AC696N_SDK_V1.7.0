@@ -170,10 +170,13 @@ CHARGE_PLATFORM_DATA_END()
 
 #if TCFG_IIS_ENABLE
 ALINK_PARM alink_param = {
+#if (TCFG_IIS_OUTPUT_PORT == ALINK0_PORTA)
     .port_select = ALINK0_PORTA,            //MCLK:PA2 SCLK:PA3  LRCK:PA4 CH0:PA0 CH1:PA1 CH2:PA5 CH3:PA6
-    /* .port_select = ALINK0_PORTB,            //MCLK:PC2 SCLK:PA5  LRCK:PA6 CH0:PA0 CH1:PA2 CH2:PA3 CH3:PA4 */
+#else
+    .port_select = ALINK0_PORTB,            //MCLK:PC2 SCLK:PA5  LRCK:PA6 CH0:PA0 CH1:PA2 CH2:PA3 CH3:PA4
+#endif
     .ch_cfg[0].enable = 1,
-    .ch_cfg[1].enable = 1,
+    .ch_cfg[2].enable = 1,
     .mode = ALINK_MD_IIS,
 #if TCFG_IIS_MODE
     .role = ALINK_ROLE_SLAVE,

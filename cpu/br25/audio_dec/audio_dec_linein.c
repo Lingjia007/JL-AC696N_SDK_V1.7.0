@@ -272,6 +272,14 @@ int linein_dec_start()
         entries[entry_cnt++] = &dec->eq_drc->entry;
     }
 #endif
+
+
+#if SYS_DIGVOL_GROUP_EN
+    void *dvol_entry = sys_digvol_group_ch_open("music_linein", -1, NULL);
+    entries[entry_cnt++] = dvol_entry;
+#endif // SYS_DIGVOL_GROUP_EN
+
+
     entries[entry_cnt++] = &dec->mix_ch.entry;
     dec->stream = audio_stream_open(dec, linein_dec_out_stream_resume);
     audio_stream_add_list(dec->stream, entries, entry_cnt);
@@ -299,10 +307,17 @@ __err3:
         localtws_enc_api_close();
     }
 #endif
+#if SYS_DIGVOL_GROUP_EN
+    sys_digvol_group_ch_close("music_linein");
+#endif // SYS_DIGVOL_GROUP_EN
+
+
     if (dec->stream) {
         audio_stream_close(dec->stream);
         dec->stream = NULL;
     }
+
+
     pcm_decoder_close(&dec->pcm_dec);
 __err1:
     linein_dec_relaese();
@@ -336,10 +351,18 @@ static void __linein_dec_close(void)
             localtws_enc_api_close();
         }
 #endif
+#if SYS_DIGVOL_GROUP_EN
+        sys_digvol_group_ch_close("music_linein");
+#endif // SYS_DIGVOL_GROUP_EN
+
+
         if (linein_dec->stream) {
             audio_stream_close(linein_dec->stream);
             linein_dec->stream = NULL;
         }
+
+
+
     }
 }
 

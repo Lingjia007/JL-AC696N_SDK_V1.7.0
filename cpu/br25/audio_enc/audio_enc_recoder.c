@@ -186,14 +186,11 @@ int linein_stream_sample_rate(void *hdl)
     struct linein_sample_hdl *linein = (struct linein_sample_hdl *)hdl;
 
     if (linein->audio_track) {
-        //return audio_local_sample_track_rate(linein->audio_track);
         int sr =  audio_local_sample_track_rate(linein->audio_track);
         if ((sr < (linein->sample_rate + 200)) && (sr > linein->sample_rate - 200)) {
             return sr;
         }
-
         printf("linein audio_track reset \n");
-
         local_irq_disable();
         audio_local_sample_track_close(linein->audio_track);
         linein->audio_track = audio_local_sample_track_open(linein->channel_num, linein->sample_rate, 1000);

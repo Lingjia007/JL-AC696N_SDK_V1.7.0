@@ -96,7 +96,7 @@ static void fm_app_mute(u8 mute)
             __this->fm_dev_mute = 0;
         }
     }
-    //fm_dec_pause_out(mute);
+    /* fm_dec_pause_out(mute); */
 }
 
 
@@ -221,14 +221,18 @@ static void __fm_scan_all(void)
 
     if (__this->scan_fre > VIRTUAL_FREQ(REAL_FREQ_MAX)) {
         __this->scan_fre = VIRTUAL_FREQ(REAL_FREQ_MIN);
+        //搜索完毕跑这里
         fm_app_mute(1);
 
+        /////////////////////////////////////
+        //这里设置搜索完毕的默认台号
         if (__this->fm_freq_channel_cur) { //搜索到台就自动跳转1第一台
             __this->fm_freq_cur = get_fre_via_channel(1);
+            __this->fm_freq_channel_cur = 1;
         } else {
             __this->fm_freq_cur = 1;    //搜索不了就默认第一个
         }
-
+        ///////////////////////////
         fm_manage_set_fre(REAL_FREQ(__this->fm_freq_cur));
         __this->scan_flag = 0;
         fm_app_mute(0);

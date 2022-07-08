@@ -129,7 +129,7 @@ static const u16 r_dvol_table[] = {
     16384 //31
 };
 
-const audio_dig_vol_param effect_dvol_default_parm = {
+audio_dig_vol_param effect_dvol_default_parm = {
     .vol_start = 30,
     .vol_max = ARRAY_SIZE(r_dvol_table) - 1,
     .ch_total = 1,

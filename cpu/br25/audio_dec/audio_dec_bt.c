@@ -61,6 +61,14 @@ struct a2dp_dec_hdl {
     vbass_hdl *vbass;               //虚拟低音句柄
 #endif
     struct audio_wireless_sync *sync;
+#if TCFG_USER_TWS_ENABLE
+    u8 closing;
+    u8 preempted;
+    u8 slience;
+    int slience_time;
+    u32 slience_end_time;
+    struct audio_stream_entry *slience_entry;
+#endif
 };
 
 struct esco_dec_hdl {
@@ -128,6 +136,53 @@ static void bt_dec_stream_run_stop(struct audio_decoder *decoder)
     audio_dac_stop(&dac_hdl);
 #endif /*AUDIO_DAC_MULTI_CHANNEL_ENABLE*/
 }
+#if TCFG_USER_TWS_ENABLE
+static int audio_dec_slience_data_handler(struct audio_stream_entry *entry,
+        struct audio_data_frame *in,
+        struct audio_data_frame *out)
+{
+    out->data_len = in->data_len;
+    out->data = in->data;
+    if (in->data_len - in->offset > 0) {
+        if (bt_a2dp_dec->slience == 0) {
+            bt_a2dp_dec->slience_end_time = jiffies + msecs_to_jiffies(bt_a2dp_dec->slience_time);
+            memset(in->data + in->offset / 2, 0, in->data_len - in->offset);
+            bt_a2dp_dec->slience = 1;
+        } else if (bt_a2dp_dec->slience == 1) {
+            if (time_after(jiffies, bt_a2dp_dec->slience_end_time)) {
+                bt_a2dp_dec->slience = 2;
+            }
+            memset(in->data + in->offset / 2, 0, in->data_len - in->offset);
+        }
+    }
+    return in->data_len;
+}
+
+static void audio_dec_slience_process_len(struct audio_stream_entry *entry, int len)
+{
+
+}
+
+static struct audio_stream_entry *audio_dec_slience_stream_entry(struct a2dp_dec_hdl *dec, int time)
+{
+    struct audio_stream_entry *entry = zalloc(sizeof(struct audio_stream_entry));
+    entry->data_handler = audio_dec_slience_data_handler;
+    entry->data_process_len = audio_dec_slience_process_len;
+    dec->slience = 0;
+    dec->slience_entry = entry;
+    dec->slience_time = time;
+    return entry;
+}
+
+static void audio_dec_slience_entry_free(struct a2dp_dec_hdl *dec)
+{
+    if (dec->slience_entry) {
+        audio_stream_del_entry(dec->slience_entry);
+        free(dec->slience_entry);
+        dec->slience_entry = NULL;
+    }
+}
+#endif
 
 
 /*----------------------------------------------------------------------------*/
@@ -143,7 +198,11 @@ static void a2dp_audio_res_close(void)
         log_i("bt_a2dp_dec->dec.start == 0");
         return ;
     }
-
+#if TCFG_USER_TWS_ENABLE
+    if (!bt_a2dp_dec->closing) {
+        bt_a2dp_dec->preempted = 1;
+    }
+#endif
     bt_a2dp_dec->dec.start = 0;
     a2dp_decoder_close(&bt_a2dp_dec->dec);
     a2dp_eq_drc_close(bt_a2dp_dec->eq_drc);
@@ -155,7 +214,9 @@ static void a2dp_audio_res_close(void)
         default_dac.entry.prob_handler = NULL;
         bt_dec_stream_run_stop(&bt_a2dp_dec->dec.decoder);
     }
-
+#if TCFG_USER_TWS_ENABLE
+    audio_dec_slience_entry_free(bt_a2dp_dec);
+#endif
 
 #if AUDIO_SURROUND_CONFIG
     surround_close(bt_a2dp_dec->surround);
@@ -165,11 +226,15 @@ static void a2dp_audio_res_close(void)
     vbass_close_demo(bt_a2dp_dec->vbass);
 #endif
 
+#if SYS_DIGVOL_GROUP_EN
+    sys_digvol_group_ch_close("music_a2dp");
+#endif
+
+    // 先关闭各个节点，最后才close数据流
     if (bt_a2dp_dec->stream) {
         audio_stream_close(bt_a2dp_dec->stream);
         bt_a2dp_dec->stream = NULL;
     }
-
     app_audio_state_exit(APP_AUDIO_STATE_MUSIC);
 }
 
@@ -322,13 +387,11 @@ static int a2dp_dec_start(void)
         entries[entry_cnt++] = &dec->eq_drc->entry;
     }
 #endif
-    /* if (dec->sync) { */
-    /* entries[entry_cnt++] = dec->sync->resample_entry; */
-    /* } */
-
-    /* if (dec->loudness){ */
     /* entries[entry_cnt++] = &dec->loudness->entry; */
-    /* } */
+    /* entries[entry_cnt++] = &dec->surround->entry; */
+    /* entries[entry_cnt++] = &dec->vbass->entry; */
+
+
 #if AUDIO_SURROUND_CONFIG
     if (dec->surround) {
         entries[entry_cnt++] = &dec->surround->entry;
@@ -340,6 +403,19 @@ static int a2dp_dec_start(void)
         entries[entry_cnt++] = &dec->vbass->entry;
     }
 #endif
+#if TCFG_USER_TWS_ENABLE
+    if (dec->preempted) {
+        dec->preempted = 0;
+        entries[entry_cnt++] = audio_dec_slience_stream_entry(dec, 1000);
+    }
+#endif
+
+
+#if SYS_DIGVOL_GROUP_EN
+    void *dvol_entry = sys_digvol_group_ch_open("music_a2dp", -1, NULL);
+    entries[entry_cnt++] = dvol_entry;
+#endif // SYS_DIGVOL_GROUP_EN
+
     if (AUDIO_DEC_BT_MIXER_EN) {
         entries[entry_cnt++] = &dec->mix_ch.entry;
     } else {
@@ -391,10 +467,19 @@ __err3:
         a2dp_output_sync_close(dec->sync);
         dec->sync = NULL;
     }
+
+#if SYS_DIGVOL_GROUP_EN
+    sys_digvol_group_ch_close("music_a2dp");
+#endif
+
+
+    // 先关闭各个节点，最后才close数据流
     if (dec->stream) {
         audio_stream_close(dec->stream);
         dec->stream = NULL;
     }
+
+
 __err2:
     a2dp_decoder_close(&dec->dec);
 __err1:
@@ -494,6 +579,9 @@ int a2dp_dec_close(void)
     if (!bt_a2dp_dec) {
         return 0;
     }
+#if TCFG_USER_TWS_ENABLE
+    bt_a2dp_dec->closing = 1;
+#endif
     if (bt_a2dp_dec->dec.start) {
         a2dp_audio_res_close();
     }
@@ -789,6 +877,13 @@ static void esco_audio_res_close(void)
     }
 #endif /*TCFG_ESCO_LIMITER*/
 
+
+#if SYS_DIGVOL_GROUP_EN
+    sys_digvol_group_ch_close("call_esco");
+#endif // SYS_DIGVOL_GROUP_EN
+
+
+    // 先关闭各个节点，最后才close数据流
     if (bt_esco_dec->stream) {
         audio_stream_close(bt_esco_dec->stream);
         bt_esco_dec->stream = NULL;
@@ -895,6 +990,7 @@ static int esco_dec_start()
     entries[entry_cnt++] = dvol_entry;
 #endif // SYS_DIGVOL_GROUP_EN
 
+
     if (AUDIO_DEC_BT_MIXER_EN) {
         entries[entry_cnt++] = &dec->mix_ch.entry;
     } else {
@@ -957,10 +1053,19 @@ __err3:
         esco_output_sync_close(dec->sync);
         dec->sync = NULL;
     }
+
+
+#if SYS_DIGVOL_GROUP_EN
+    sys_digvol_group_ch_close("call_esco");
+#endif // SYS_DIGVOL_GROUP_EN
+
+
     if (dec->stream) {
         audio_stream_close(dec->stream);
         dec->stream = NULL;
     }
+
+
 __err2:
     esco_decoder_close(&dec->dec);
 __err1:

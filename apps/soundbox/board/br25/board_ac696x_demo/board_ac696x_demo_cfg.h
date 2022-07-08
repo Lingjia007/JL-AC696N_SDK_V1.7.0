@@ -143,7 +143,7 @@
 
 
 
-#define TCFG_KEEP_CARD_AT_ACTIVE_STATUS      0 //保持卡活跃状态
+#define TCFG_KEEP_CARD_AT_ACTIVE_STATUS      1 //保持卡活跃状态
 
 
 
@@ -409,11 +409,14 @@ DAC硬件上的连接方式,可选的配置：
 #define AUDIO_OUTPUT_WAY_HDMI       3
 #define AUDIO_OUTPUT_WAY_SPDIF      4
 #define AUDIO_OUTPUT_WAY_BT      	5	// bt emitter
+#define AUDIO_OUTPUT_WAY_DAC_IIS    6
 #define AUDIO_OUTPUT_WAY_DONGLE		7
 #define AUDIO_OUTPUT_WAY            AUDIO_OUTPUT_WAY_DAC
 #define LINEIN_INPUT_WAY            LINEIN_INPUT_WAY_ANALOG
 
 #define AUDIO_OUTPUT_AUTOMUTE       0//ENABLE
+
+
 /*
  *系统音量类型选择
  *软件数字音量是指纯软件对声音进行运算后得到的
@@ -423,7 +426,18 @@ DAC硬件上的连接方式,可选的配置：
 #define VOL_TYPE_ANALOG			1	//硬件模拟音量
 #define VOL_TYPE_AD				2	//联合音量(模拟数字混合调节)
 #define VOL_TYPE_DIGITAL_HW		3  	//硬件数字音量
+#define VOL_TYPE_DIGGROUP       4   //独立通道数字音量
+
+//每个解码通道都开启数字音量管理,音量类型为VOL_TYPE_DIGGROUP时要使能
+#define SYS_DIGVOL_GROUP_EN     DISABLE
+
+
+
+
 #define SYS_VOL_TYPE            VOL_TYPE_ANALOG
+
+
+
 /*
  *通话的时候使用数字音量
  *0：通话使用和SYS_VOL_TYPE一样的音量调节类型
@@ -665,7 +679,7 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_BLUETOOTH_BACK_MODE			0	//不支持后台模式
 
 #if(TCFG_BLUETOOTH_BACK_MODE)
-#error "ont support background mode!!!!"
+#error "ont support background mode!!!!"     //如果方案不支持FM功能，可以使用蓝牙后台，将此编译错误注释掉即可
 #endif
 
 #if (TCFG_BLUETOOTH_BACK_MODE == 0)
@@ -804,23 +818,35 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_SPDIF_OUTPUT_ENABLE                ENABLE
 #define TCFG_HDMI_ARC_ENABLE                    ENABLE
 #define TCFG_HDMI_CEC_PORT                      IO_PORTA_02
+
 //*********************************************************************************//
-//                                  IIS 配置                                     //
+//                                  IIS 配置                                       //
+//  注意, iis 与其他模块的 io 互斥，                                               //
+//  例如与 mic bias， aux0_L， aux0_R 等                                           //
+//  另外因为某些bug， PA1 io 不要用作iis功能。                                     //
+//  ALINK0_PORTA //MCLK:PA2 SCLK:PA3  LRCK:PA4 CH0:PA0 CH1:PA1 CH2:PA5 CH3:PA6     //
+//  ALINK0_PORTB //MCLK:PC2 SCLK:PA5  LRCK:PA6 CH0:PA0 CH1:PA2 CH2:PA3 CH3:PA4     //
 //*********************************************************************************//
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_IIS) || (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DAC_IIS)
+#define TCFG_IIS_ENABLE                       ENABLE_THIS_MOUDLE
+#else
 #define TCFG_IIS_ENABLE                       DISABLE_THIS_MOUDLE
+#endif
+
 #define TCFG_IIS_MODE                         (0)   //  0:master  1:slave
 
-#define TCFG_IIS_OUTPUT_EN                    (ENABLE && TCFG_IIS_ENABLE)
-#define TCFG_IIS_OUTPUT_PORT                  ALINK0_PORTA
-#define TCFG_IIS_OUTPUT_CH_NUM                1 //0:mono,1:stereo
-#define TCFG_IIS_OUTPUT_SR                    44100
-#define TCFG_IIS_OUTPUT_DATAPORT_SEL          (BIT(0)|BIT(1))
+#define TCFG_IIS_OUTPUT_EN                    (ENABLE && TCFG_IIS_ENABLE)   // 输出使能
+#define TCFG_IIS_OUTPUT_PORT                  ALINK0_PORTA                  // 端口选择
+#define TCFG_IIS_OUTPUT_CH_NUM                1 //0:mono,1:stereo           // 只支持立体声
+#define TCFG_IIS_OUTPUT_SR                    44100                         // 采样率(如果输出输入是同一个端口需要相同采样率)
+#define TCFG_IIS_OUTPUT_DATAPORT_SEL          0                             // 选择通道 0
 
-#define TCFG_IIS_INPUT_EN                    (DISABLE && TCFG_IIS_ENABLE)
-#define TCFG_IIS_INPUT_PORT                  ALINK0_PORTA
-#define TCFG_IIS_INPUT_CH_NUM                1 //0:mono,1:stereo
-#define TCFG_IIS_INPUT_SR                    44100
-#define TCFG_IIS_INPUT_DATAPORT_SEL          (BIT(0))
+#define TCFG_IIS_INPUT_EN                    (DISABLE && TCFG_IIS_ENABLE)   // 输入使能
+#define TCFG_IIS_INPUT_PORT                  ALINK0_PORTA                   // 端口选择
+#define TCFG_IIS_INPUT_CH_NUM                1 //0:mono,1:stereo            // 只支持立体声
+#define TCFG_IIS_INPUT_SR                    44100                          // 采样率(如果输出输入是同一个端口需要相同采样率)
+#define TCFG_IIS_INPUT_DATAPORT_SEL          2                              // 选择通道 2
+
 //*********************************************************************************//
 //                                  fat 文件系统配置                                       //
 //*********************************************************************************//

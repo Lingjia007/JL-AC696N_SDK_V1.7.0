@@ -31,7 +31,7 @@ extern const EF_REVERB_FIX_PARM 					effect_echo_fix_parm_default;
 extern const ECHO_PARM_SET 							effect_echo_parm_default;
 extern const PITCH_SHIFT_PARM	 					effect_pitch_parm_default;
 extern const NOISEGATE_PARM 						effect_noisegate_parm_default;
-extern const audio_dig_vol_param 		 			effect_dvol_default_parm;
+extern audio_dig_vol_param 		 					effect_dvol_default_parm;
 extern const SHOUT_WHEAT_PARM_SET 					effect_shout_wheat_default;
 extern const LOW_SOUND_PARM_SET 					effect_low_sound_default;
 extern const HIGH_SOUND_PARM_SET 					effect_high_sound_default;

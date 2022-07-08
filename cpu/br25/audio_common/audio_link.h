@@ -88,13 +88,13 @@ typedef struct _ALINK_PARM {
 } ALINK_PARM;
 
 int alink_init(ALINK_PARM *parm);  //iis 初始化
-int	alink_start(void);             //iis 开启
-void alink_channel_init(u8 ch_idx, u8 dir, void (*handle)(u8 ch, s16 *buf, u32 len));   //iis 打开通道
-void alink_channel_close(u8 ch_idx); //iis 关闭通道
-int alink_sr_set(u16 sr); 			//iis 设置采样率
-void alink_uninit(void); 			//iis 退出
+int	alink_start(ALINK_PORT port);             //iis 开启
+void alink_uninit(ALINK_PORT port); 			//iis 退出
+void alink_channel_init(ALINK_PORT port, u8 ch_idx, u8 dir, void (*handle)(u8 ch, s16 *buf, u32 len));   //iis 打开通道
+void alink_channel_close(ALINK_PORT port, u8 ch_idx); //iis 关闭通道
+int alink_sr_set(ALINK_PORT port, u16 sr); 			//iis 设置采样率
 
-void audio_link_init(void);
-void audio_link_uninit(void);
+void audio_link_init(ALINK_PORT port);
+void audio_link_uninit(ALINK_PORT port);
 
 #endif

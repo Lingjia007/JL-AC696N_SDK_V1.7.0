@@ -525,6 +525,15 @@ __open_ok:
             entries[entry_cnt++] = &dec->vbass->entry;
         }
 #endif
+
+
+#if SYS_DIGVOL_GROUP_EN
+        void *dvol_entry = sys_digvol_group_ch_open("music_file", -1, NULL);
+        entries[entry_cnt++] = dvol_entry;
+#endif // SYS_DIGVOL_GROUP_EN
+
+
+
         entries[entry_cnt++] = &dec->mix_ch.entry;
     }
     dec->stream = audio_stream_open(dec, file_dec_out_stream_resume);
@@ -579,10 +588,18 @@ __err3:
     if (dec->stream_handler) {
         dec->stream_handler(dec->stream_priv, FILE_DEC_STREAM_CLOSE, dec);
     }
+
+#if SYS_DIGVOL_GROUP_EN
+    sys_digvol_group_ch_close("music_file");
+#endif // SYS_DIGVOL_GROUP_EN
+
+
     if (dec->stream) {
         audio_stream_close(dec->stream);
         dec->stream = NULL;
     }
+
+
 
     file_decoder_close(&dec->file_dec);
 __err1:
@@ -818,11 +835,21 @@ void file_dec_close(void)
         if (file_dec->stream_handler) {
             file_dec->stream_handler(file_dec->stream_priv, FILE_DEC_STREAM_CLOSE, file_dec);
         }
+
+#if SYS_DIGVOL_GROUP_EN
+        sys_digvol_group_ch_close("music_file");
+#endif // SYS_DIGVOL_GROUP_EN
+
+
+        // 先关闭各个节点，最后才close数据流
         if (file_dec->stream) {
             audio_stream_close(file_dec->stream);
             file_dec->stream = NULL;
         }
     }
+
+
+
 
     file_dec_release();
 

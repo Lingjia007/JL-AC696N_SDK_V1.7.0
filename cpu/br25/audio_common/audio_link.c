@@ -249,7 +249,7 @@ static void alink_sr(u32 rate)
 }
 
 
-void alink_channel_init(u8 ch_idx, u8 dir, void (*handle)(u8 ch, s16 *buf, u32 len))
+void alink_channel_init(ALINK_PORT port, u8 ch_idx, u8 dir, void (*handle)(u8 ch, s16 *buf, u32 len))
 {
     if (!p_alink_parm->ch_cfg[ch_idx].enable) {
         return;
@@ -388,13 +388,13 @@ int alink_init(ALINK_PARM *parm)
     return 0;
 }
 
-void alink_channel_close(u8 ch_idx)
+void alink_channel_close(ALINK_PORT port, u8 ch_idx)
 {
     gpio_set_pull_up(alink0_IOS_port[IIS_IO_CH0 + ch_idx], 0);
     gpio_set_pull_down(alink0_IOS_port[IIS_IO_CH0 + ch_idx], 0);
     gpio_set_direction(alink0_IOS_port[IIS_IO_CH0 + ch_idx], 1);
     gpio_set_die(alink0_IOS_port[IIS_IO_CH0 + ch_idx], 0);
-    ALINK_CHx_CLOSE(0, ch_idx);
+    ALINK_CHx_CLOSE(1, ch_idx);
     if (p_alink_parm->ch_cfg[ch_idx].buf) {
         free(p_alink_parm->ch_cfg[ch_idx].buf);
         p_alink_parm->ch_cfg[ch_idx].buf = NULL;
@@ -403,7 +403,7 @@ void alink_channel_close(u8 ch_idx)
 }
 
 
-int alink_start(void)
+int alink_start(ALINK_PORT port)
 {
     if (p_alink_parm) {
         ALINK_EN(1);
@@ -412,19 +412,19 @@ int alink_start(void)
     return -1;
 }
 
-void alink_uninit(void)
+void alink_uninit(ALINK_PORT port)
 {
     ALINK_EN(0);
     for (int i = 0; i < 4; i++) {
         if (p_alink_parm->ch_cfg[i].buf) {
-            alink_channel_close(i);
+            alink_channel_close(port, i);
         }
     }
     p_alink_parm = NULL;
     alink_printf("audio_link_exit OK\n");
 }
 
-int alink_sr_set(u16 sr)
+int alink_sr_set(ALINK_PORT port, u16 sr)
 {
     if (p_alink_parm) {
         ALINK_EN(0);
@@ -438,20 +438,20 @@ int alink_sr_set(u16 sr)
 
 extern ALINK_PARM alink_param;
 static u8 alink_init_cnt = 0;
-void audio_link_init(void)
+void audio_link_init(ALINK_PORT port)
 {
     if (alink_init_cnt == 0) {
         alink_init(&alink_param);
-        alink_start();
+        alink_start(port);
     }
     alink_init_cnt++;
 }
 
-void audio_link_uninit(void)
+void audio_link_uninit(ALINK_PORT port)
 {
     alink_init_cnt--;
     if (alink_init_cnt == 0) {
-        alink_uninit();
+        alink_uninit(port);
     }
 }
 
@@ -555,9 +555,9 @@ ALINK_PARM	test_alink = {
 void audio_link_test(void)
 {
     alink_init(&test_alink);
-    alink_channel_init(0, ALINK_DIR_RX, handle_rx);
-    alink_channel_init(1, ALINK_DIR_TX, handle_tx);
-    alink_start();
+    alink_channel_init(0, 0, ALINK_DIR_RX, handle_rx);
+    alink_channel_init(0, 1, ALINK_DIR_TX, handle_tx);
+    alink_start(0);
     alink_info_dump();
 }
 

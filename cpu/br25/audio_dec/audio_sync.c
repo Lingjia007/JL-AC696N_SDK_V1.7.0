@@ -1,6 +1,7 @@
 
 #include "board_config.h"
 #include "asm/dac.h"
+#include "audio_common/audio_iis.h"
 #include "media/includes.h"
 #include "effectrs_sync.h"
 #include "asm/gpio.h"
@@ -42,7 +43,14 @@ struct audio_wireless_sync *a2dp_output_sync_open(int sample_rate, int output_sa
 
     /*选择SYNC模块接入到DAC内部*/
     /*audio_dac_add_sample_sync(&dac_hdl, sample_sync, 1);*/
+
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_IIS)
+    audio_iis_channel_sync_enable(sample_sync);
+    info.target = AUDIO_SYNC_TARGET_IIS;
+#else
     audio_dac_channel_sync_enable(&default_dac, sample_sync);
+    info.target = AUDIO_SYNC_TARGET_DAC;
+#endif
 
     info.tws_ops = &tws_conn_ops;
     info.sample_ch = sample_sync;
@@ -66,7 +74,13 @@ void a2dp_output_sync_close(struct audio_wireless_sync *a2dp_sync)
         audio_stream_del_entry(a2dp_sync->resample_entry);
         audio_wireless_sync_close(a2dp_sync->context);
         /*audio_dac_remove_sample_sync(&dac_hdl, a2dp_sync->sample_sync);*/
+
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_IIS)
+        audio_iis_channel_sync_disable(a2dp_sync->sample_sync);
+#else
         audio_dac_channel_sync_disable(&default_dac, a2dp_sync->sample_sync);
+#endif
+
         audio_sample_sync_close(a2dp_sync->sample_sync);
         free(a2dp_sync);
     }
@@ -87,7 +101,14 @@ struct audio_wireless_sync *esco_output_sync_open(int sample_rate, int output_sa
 
     /*选择SYNC模块接入到DAC内部*/
     /*audio_dac_add_sample_sync(&dac_hdl, sample_sync, 1);*/
+
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_IIS)
+    audio_iis_channel_sync_enable(sample_sync);
+    info.target = AUDIO_SYNC_TARGET_IIS;
+#else
     audio_dac_channel_sync_enable(&default_dac, sample_sync);
+    info.target = AUDIO_SYNC_TARGET_DAC;
+#endif
 
     info.tws_ops = &tws_conn_ops;
     info.sample_ch = sample_sync;
@@ -110,7 +131,13 @@ void esco_output_sync_close(struct audio_wireless_sync *esco_sync)
         audio_stream_del_entry(esco_sync->entry);
         audio_stream_del_entry(esco_sync->resample_entry);
         audio_wireless_sync_close(esco_sync->context);
+
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_IIS)
+        audio_iis_channel_sync_disable(esco_sync->sample_sync);
+#else
         audio_dac_channel_sync_disable(&default_dac, esco_sync->sample_sync);
+#endif
+
         /*audio_dac_remove_sample_sync(&dac_hdl, esco_sync->sample_sync);*/
         audio_sample_sync_close(esco_sync->sample_sync);
         free(esco_sync);
@@ -173,7 +200,14 @@ struct audio_wireless_sync *audio_localtws_sync_open(int sample_rate, int output
     sample_sync = audio_sample_sync_open(0);
     /*选择SYNC模块接入到DAC内部*/
     /*audio_dac_add_sample_sync(&dac_hdl, sample_sync, 1);*/
+
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_IIS)
+    audio_iis_channel_sync_enable(sample_sync);
+    info.target = AUDIO_SYNC_TARGET_IIS;
+#else
     audio_dac_channel_sync_enable(&default_dac, sample_sync);
+    info.target = AUDIO_SYNC_TARGET_DAC;
+#endif
 
     info.tws_ops = &local_tws_conn_ops;
     info.sample_ch = sample_sync;
@@ -197,7 +231,12 @@ void audio_localtws_sync_close(struct audio_wireless_sync *localtws_sync)
         audio_stream_del_entry(localtws_sync->entry);
         audio_wireless_sync_close(localtws_sync->context);
         /*audio_dac_remove_sample_sync(&dac_hdl, localtws_sync->sample_sync);*/
+
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_IIS)
+        audio_iis_channel_sync_disable(localtws_sync->sample_sync);
+#else
         audio_dac_channel_sync_disable(&default_dac, localtws_sync->sample_sync);
+#endif
         audio_sample_sync_close(localtws_sync->sample_sync);
         free(localtws_sync);
     }

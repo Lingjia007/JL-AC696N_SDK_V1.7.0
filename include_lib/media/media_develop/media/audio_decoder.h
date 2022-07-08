@@ -192,7 +192,6 @@ struct audio_decoder {
     // u16 id;			// ID号
     u16 pick : 1;		// 本地拆包解码标记
     u16 tws : 1;		// 本地tws解码标记
-    u16 resume_flag : 1;// 解码激活标记
     u16 output_err : 1;	// 解码输出错误
     u16 read_err : 1;	// 解码读取错误
     u16 open_step : 4;
@@ -201,6 +200,7 @@ struct audio_decoder {
     u8 state;			// 解码状态
     u8 err;				// 解码结束错误类型标记
     u8 remain;			// 解码输出完成标记
+    volatile u8 resume_flag;// 解码激活标记
     u32 magic;			// 事件回调的私有标记
     u32 process_len;	// 数据流处理长度
     struct audio_stream_entry entry;	// 音频流入口

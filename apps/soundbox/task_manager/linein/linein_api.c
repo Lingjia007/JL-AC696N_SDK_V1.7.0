@@ -42,6 +42,7 @@ struct linein_opr {
     void *rec_dev;
     u8 volume : 7;
     u8 onoff  : 1;
+    u8 audio_state; /*判断linein模式使用模拟音量还是数字音量*/
 };
 static struct linein_opr linein_hdl = {0};
 #define __this 	(&linein_hdl)
@@ -62,7 +63,7 @@ int linein_volume_set(u8 vol)
         app_audio_output_ch_analog_gain_set(BIT(1), 0);
         /* app_audio_output_ch_analog_gain_set(BIT(0), vol); */
     }
-    app_audio_set_volume(APP_AUDIO_STATE_MUSIC, vol, 1);
+    app_audio_set_volume(__this->audio_state, vol, 1);
     log_info("linein vol: %d", __this->volume);
     __this->volume = vol;
 
@@ -93,8 +94,8 @@ int linein_volume_set(u8 vol)
 /*----------------------------------------------------------------------------*/
 static inline void __linein_way_analog_start()
 {
-    app_audio_state_switch(APP_AUDIO_STATE_MUSIC, get_max_sys_vol());//
-    if (!app_audio_get_volume(APP_AUDIO_STATE_MUSIC)) {
+    app_audio_state_switch(__this->audio_state, get_max_sys_vol());//
+    if (!app_audio_get_volume(__this->audio_state)) {
         audio_linein_mute(1);    //模拟输出时候，dac为0也有数据
     }
 
@@ -111,9 +112,9 @@ static inline void __linein_way_analog_start()
     }
 
     audio_linein_gain(1);   // high gain
-    if (app_audio_get_volume(APP_AUDIO_STATE_MUSIC)) {
+    if (app_audio_get_volume(__this->audio_state)) {
         audio_linein_mute(0);
-        app_audio_set_volume(APP_AUDIO_STATE_MUSIC, app_audio_get_volume(APP_AUDIO_STATE_MUSIC), 1);//防止无法调整
+        app_audio_set_volume(__this->audio_state, app_audio_get_volume(__this->audio_state), 1);//防止无法调整
     }
     //模拟输出时候，dac为0也有数据
 }
@@ -127,6 +128,9 @@ static inline void __linein_way_analog_start()
 /*----------------------------------------------------------------------------*/
 static inline void __linein_way_dac_analog_start()
 {
+    app_audio_state_switch(__this->audio_state, get_max_sys_vol());
+
+    app_audio_set_volume(__this->audio_state, __this->volume, 1);
 
     if ((TCFG_LINEIN_LR_CH == AUDIO_LIN_DACL_CH) \
         || (TCFG_LINEIN_LR_CH == AUDIO_LIN_DACR_CH)) {
@@ -134,7 +138,7 @@ static inline void __linein_way_dac_analog_start()
     } else {
         ASSERT(0, "linein ch err\n");
     }
-    linein_volume_set(app_audio_get_volume(APP_AUDIO_STATE_MUSIC));
+    linein_volume_set(app_audio_get_volume(__this->audio_state));
 
 }
 
@@ -175,7 +179,11 @@ int linein_start(void)
 
 #if (TCFG_LINEIN_INPUT_WAY == LINEIN_INPUT_WAY_ADC)
     __linein_way_adc_start();
+    __this->audio_state = APP_AUDIO_STATE_MUSIC;
 #elif (TCFG_LINEIN_INPUT_WAY == LINEIN_INPUT_WAY_ANALOG)
+    __this->volume = app_audio_get_volume(__this->audio_state);
+    log_info("current sys vol:%d\n", __this->volume);
+    __this->audio_state = APP_AUDIO_STATE_LINEIN;
     __linein_way_analog_start();
     audio_dac_vol_mute_lock(1);
 #ifndef CONFIG_MEDIA_NEW_ENABLE
@@ -186,6 +194,9 @@ int linein_start(void)
 #endif
 
 #elif (TCFG_LINEIN_INPUT_WAY == LINEIN_INPUT_WAY_DAC)
+    __this->volume = app_audio_get_volume(__this->audio_state);
+    log_info("current sys vol:%d\n", __this->volume);
+    __this->audio_state = APP_AUDIO_STATE_LINEIN;
     __linein_way_dac_analog_start();
     audio_dac_vol_mute_lock(1);
 #ifndef CONFIG_MEDIA_NEW_ENABLE
@@ -292,6 +303,31 @@ u8 linein_get_status(void)
 }
 
 
+void linein_tone_play_callback(void *priv, int flag) //模拟linein用数字音量调节播提示音要用这个回调
+{
+    printf("flag", flag);
+
+    linein_volume_pp();
+
+
+}
+
+void linein_tone_play(u8 index, u8 preemption)   //模拟linein播提示音用这个接口
+{
+    if (preemption) { //抢断播放
+        linein_volume_pp();
+
+        tone_play_index_with_callback(index, preemption, linein_tone_play_callback, NULL);
+    }
+
+    else {
+        tone_play_index_with_callback(index, preemption, NULL, NULL);
+    }
+
+
+
+
+}
 
 
 /*
