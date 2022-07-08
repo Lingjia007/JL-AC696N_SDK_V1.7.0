@@ -66,15 +66,15 @@ static inline int ui_grid_cur_item(struct ui_grid *grid)
 
 #define ui_grid_set_item(grid, index)  	(grid)->hi_index = index
 
-
 void ui_grid_enable();
 void ui_grid_on_focus(struct ui_grid *grid);
 void ui_grid_lose_focus(struct ui_grid *grid);
 void ui_grid_state_reset(struct ui_grid *grid, int highlight_item);
 int ui_grid_highlight_item(struct ui_grid *grid, int item, bool yes);
 int ui_grid_highlight_item_by_id(int id, int item, bool yes);
-struct ui_grid *__ui_grid_new(struct element_css1 *css, int id,
-                              struct ui_grid_item_info *info, struct element *parent);
+struct ui_grid *__ui_grid_new(struct element_css1 *css, int id, struct ui_grid_item_info *info, struct element *parent);
+int ui_grid_slide(struct ui_grid *grid, int direction, int steps);
+int ui_grid_set_item_num(struct ui_grid *grid, int item_num);
 
 #endif
 

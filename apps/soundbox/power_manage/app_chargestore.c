@@ -19,6 +19,7 @@
 #include "bt_common.h"
 #include "le_rcsp_adv_module.h"
 #include "app_task.h"
+#include "update_loader_download.h"
 
 #define LOG_TAG_CONST       APP_CHARGESTORE
 #define LOG_TAG             "[APP_CHARGESTORE]"
@@ -80,6 +81,7 @@ struct chargestore_info {
     u8 close_ing;//等待合窗超时
     u8 active_disconnect;//主动断开连接
     u8 event_hdl_flag;
+    u8 switch2bt;
 };
 
 extern void sys_enter_soft_poweroff(void *priv);
@@ -380,11 +382,14 @@ int app_chargestore_event_handler(struct chargestore_event *chargestore_dev)
     case CMD_BOX_TWS_CHANNEL_SEL:
         __this->event_hdl_flag = 0;
         chargestore_set_tws_channel_info();
+#if TCFG_SYS_LVD_EN
         if (get_vbat_need_shutdown() == TRUE) {
             //电压过低,不进行测试
             break;
         }
-        if (app == APP_BT_TASK) {
+#endif
+#if TCFG_APP_BT_EN
+        if (app != APP_BT_TASK) {
             if (!app_var.goto_poweroff_flag) {
                 app_var.play_poweron_tone = 0;
                 task_switch_to_bt();
@@ -398,6 +403,7 @@ int app_chargestore_event_handler(struct chargestore_event *chargestore_dev)
 #endif
             }
         }
+#endif
         break;
 #if TCFG_USER_TWS_ENABLE
     case CMD_BOX_TWS_REMOTE_ADDR:
@@ -455,7 +461,9 @@ int app_chargestore_event_handler(struct chargestore_event *chargestore_dev)
                 /* app_var.play_poweron_tone = 1; */
                 app_var.play_poweron_tone = 0;
                 power_set_mode(TCFG_LOWPOWER_POWER_SEL);
+                __this->switch2bt = 1;
                 task_switch_to_bt();
+                __this->switch2bt = 0;
             }
         }
         break;
@@ -659,13 +667,15 @@ void app_chargestore_data_deal(u8 *buf, u8 len)
         break;
 
     case CMD_BOX_UPDATE:
-        __this->testbox_status = 1;
-        if (buf[13] == get_jl_chip_id() || buf[13] == get_jl_chip_id2()) {
-            chargestore_set_update_ram();
-            cpu_reset();
-        } else {
-            send_buf[1] = 0x01;//chip id err
-            chargestore_api_write(send_buf, 2);
+        if (UPDATE_MODULE_IS_SUPPORT(UPDATE_UART_EN)) {
+            __this->testbox_status = 1;
+            if (buf[13] == get_jl_chip_id() || buf[13] == get_jl_chip_id2()) {
+                chargestore_set_update_ram();
+                cpu_reset();
+            } else {
+                send_buf[1] = 0x01;//chip id err
+                chargestore_api_write(send_buf, 2);
+            }
         }
         break;
     case CMD_BOX_TWS_CHANNEL_SEL:
@@ -679,6 +689,7 @@ void app_chargestore_data_deal(u8 *buf, u8 len)
             chargestore_event_to_user(NULL, DEVICE_EVENT_CHARGE_STORE, buf[0], 0);
             __this->event_hdl_flag = 1;
         }
+#if TCFG_APP_BT_EN
         if (__this->bt_init_ok) {
             len = chargestore_get_tws_remote_info(&send_buf[1]);
             chargestore_api_write(send_buf, len + 1);
@@ -686,6 +697,10 @@ void app_chargestore_data_deal(u8 *buf, u8 len)
             send_buf[0] = CMD_UNDEFINE;
             chargestore_api_write(send_buf, 1);
         }
+#else
+        len = chargestore_get_tws_remote_info(&send_buf[1]);
+        chargestore_api_write(send_buf, len + 1);
+#endif
         break;
 #endif
 #if TCFG_CHARGESTORE_ENABLE
@@ -771,7 +786,10 @@ void app_chargestore_data_deal(u8 *buf, u8 len)
         send_buf[1] = chargestore_get_vbat_percent();
         send_buf[2] = chargestore_get_det_level(__this->chip_type);
         chargestore_api_write(send_buf, 3);
-        chargestore_event_to_user(NULL, DEVICE_EVENT_CHARGE_STORE, CMD_POWER_LEVEL_OPEN, 0);
+        //切模式过程中不发送消息,防止堆满消息
+        if (__this->switch2bt == 0) {
+            chargestore_event_to_user(NULL, DEVICE_EVENT_CHARGE_STORE, CMD_POWER_LEVEL_OPEN, 0);
+        }
         break;
     case CMD_POWER_LEVEL_CLOSE:
         __this->power_status = 1;
@@ -983,6 +1001,7 @@ CHARGESTORE_PLATFORM_DATA_BEGIN(chargestore_data)
     __this->channel = 'U';
     __this->close_ing = 0;
     __this->event_hdl_flag = 0;
+    __this->switch2bt = 0;
     chargestore_api_init(&chargestore_data);
     syscfg_read(CFG_CHARGESTORE_TWS_CHANNEL, &__this->channel, 1);
     log_info("channel = %c\n", __this->channel);

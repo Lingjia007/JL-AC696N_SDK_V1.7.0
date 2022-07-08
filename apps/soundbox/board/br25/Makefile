@@ -1,8 +1,6 @@
 LIBS = \
 --start-group \
    $(AR_DIR)/cpu$(LIB_SUFFIX).a \
-   $(AR_DIR)/btstack$(LIB_SUFFIX).a \
-   $(AR_DIR)/btctrler$(LIB_SUFFIX).a \
    $(AR_DIR)/system$(LIB_SUFFIX).a \
    $(AR_DIR)/libepmotion.a \
    $(AR_DIR)/wtg_dec_lib.a \
@@ -49,11 +47,24 @@ LIBS = \
    $(AR_DIR)/loudness.a \
    $(AR_DIR)/filtparam_cal_lib.a \
    $(AR_DIR)/media_app.a \
+   $(AR_DIR)/aec.a \
    $(AR_DIR)/bt_hash_enc.a \
    $(AR_DIR)/rcsp_stack.a \
    $(AR_DIR)/lib_midi_dec.a \
+   $(AR_DIR)/lib_usbaudio_plc.a \
+   $(AR_DIR)/coeff_calculate.a \
+   $(AR_DIR)/rms.a \
+   $(AR_DIR)/SpectrumShow.a \
 # $(AR_DIR)/libOpcore_maskrom_pi32v2_OnChip.a \
 
+
+ifeq ($(CONFIG_BLUETOOTH_EN),y)
+
+LIBS += \
+   $(AR_DIR)/btstack$(LIB_SUFFIX).a \
+   $(AR_DIR)/btctrler$(LIB_SUFFIX).a \
+
+endif
 
 
 ifeq ($(CONFIG_ANS_V2),y)
@@ -78,9 +89,15 @@ LIBS += \
    $(AR_DIR)/libFFT_pi32v2_OnChip.a
 endif
 
-ifeq ($(OTA_UPDATE),y)
 LIBS += \
    $(AR_DIR)/update$(LIB_SUFFIX).a \
+
+
+ifeq ($(CONFIG_UI_ENABLE),y)
+LIBS += \
+   $(AR_DIR)/res.a \
+   $(AR_DIR)/ui_dot.a \
+   $(AR_DIR)/font.a \
 
 endif
 
@@ -97,6 +114,27 @@ endif
 LIBS += \
 --end-group
 
+
+ifeq ($(AC608N),y)
+
+objs += \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6082_demo/board_ac6082_demo.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6082_demo/key_table/iokey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6082_demo/key_table/adkey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6082_demo/key_table/irkey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6082_demo/key_table/rdec_key_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6082_demo/key_table/touch_key_table.o \
+
+objs += \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6082_iap/board_ac6082_iap.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6082_iap/key_table/iokey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6082_iap/key_table/adkey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6082_iap/key_table/irkey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6082_iap/key_table/rdec_key_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6082_iap/key_table/touch_key_table.o \
+
+ else
+
 objs += \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_demo/board_ac696x_demo.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_demo/key_table/iokey_table.o \
@@ -104,18 +142,41 @@ objs += \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_demo/key_table/irkey_table.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_demo/key_table/rdec_key_table.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_demo/key_table/touch_key_table.o \
+
+objs += \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_btbox/board_ac696x_btbox.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_btbox/key_table/iokey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_btbox/key_table/adkey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_btbox/key_table/irkey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_btbox/key_table/rdec_key_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_btbox/key_table/touch_key_table.o \
+
+objs += \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_lcd/board_ac696x_lcd.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_lcd/key_table/iokey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_lcd/key_table/adkey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_lcd/key_table/irkey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_lcd/key_table/rdec_key_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_lcd/key_table/touch_key_table.o \
+
+
+objs += \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6969d_demo/board_ac6969d_demo.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6969d_demo/key_table/iokey_table.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6969d_demo/key_table/adkey_table.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6969d_demo/key_table/irkey_table.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6969d_demo/key_table/rdec_key_table.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6969d_demo/key_table/touch_key_table.o \
+
+objs += \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_lighter/board_ac696x_lighter.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_lighter/key_table/iokey_table.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_lighter/key_table/adkey_table.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_lighter/key_table/irkey_table.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_lighter/key_table/rdec_key_table.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_lighter/key_table/touch_key_table.o \
+
+objs += \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_tws/board_ac696x_tws.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_tws/key_table/iokey_table.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_tws/key_table/adkey_table.o \
@@ -128,16 +189,45 @@ objs += \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_tws_box/key_table/irkey_table.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_tws_box/key_table/rdec_key_table.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_tws_box/key_table/touch_key_table.o \
+
+objs += \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_smartbox/board_ac696x_smartbox.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_smartbox/key_table/iokey_table.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_smartbox/key_table/adkey_table.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_smartbox/key_table/irkey_table.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_smartbox/key_table/rdec_key_table.o \
 	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_smartbox/key_table/touch_key_table.o \
-	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6082_demo/board_ac6082_demo.o \
-	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6082_demo/key_table/iokey_table.o \
-	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6082_demo/key_table/adkey_table.o \
-	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6082_demo/key_table/irkey_table.o \
-	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6082_demo/key_table/rdec_key_table.o \
-	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6082_demo/key_table/touch_key_table.o \
 
+objs += \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_btemitter/board_ac696x_btemitter.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_btemitter/key_table/iokey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_btemitter/key_table/adkey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_btemitter/key_table/irkey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_btemitter/key_table/rdec_key_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac696x_btemitter/key_table/touch_key_table.o \
+
+objs += \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac636x_chargebox_outside/board_ac636x_chargebox_outside.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac636x_chargebox_outside/key_table/iokey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac636x_chargebox_outside/key_table/adkey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac636x_chargebox_outside/key_table/irkey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac636x_chargebox_outside/key_table/rdec_key_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac636x_chargebox_outside/key_table/touch_key_table.o \
+
+objs += \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac636x_chargebox_inside/board_ac636x_chargebox_inside.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac636x_chargebox_inside/key_table/iokey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac636x_chargebox_inside/key_table/adkey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac636x_chargebox_inside/key_table/irkey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac636x_chargebox_inside/key_table/rdec_key_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac636x_chargebox_inside/key_table/touch_key_table.o \
+
+objs += \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6366c_chargebox_inside/board_ac6366c_chargebox_inside.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6366c_chargebox_inside/key_table/iokey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6366c_chargebox_inside/key_table/adkey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6366c_chargebox_inside/key_table/irkey_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6366c_chargebox_inside/key_table/rdec_key_table.o \
+	  $(ROOT)/apps/$(APP_CASE)/board/$(CPU)/board_ac6366c_chargebox_inside/key_table/touch_key_table.o \
+
+endif

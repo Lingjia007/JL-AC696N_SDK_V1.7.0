@@ -201,5 +201,6 @@ u8  bt_tws_remove_tws_pair();
 int bt_tws_start_search_and_pair();
 void tws_cancle_all_noconn();
 void  bt_tws_search_or_remove_pair();
+u8 is_tws_going_poweroff();
 
 #endif

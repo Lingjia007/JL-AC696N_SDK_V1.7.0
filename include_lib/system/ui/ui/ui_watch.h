@@ -19,15 +19,21 @@ struct watch_pic_info {
 struct watch_css_info {
     int left: 16;
     int top: 16;
+    int width: 16;
+    int height: 16;
 };
 
 struct ui_watch {
     struct element elm;
     struct element child_elm[WATCH_CHILD_NUM];
     struct watch_css_info child_css[WATCH_CHILD_NUM];
+    char source[8];
     u8 hour;
     u8 min;
     u8 sec;
+    u8 last_hour;
+    u8 last_min;
+    u8 last_sec;
     u8 updata;
     u8 ctrl_num;
     void *timer;
@@ -39,6 +45,7 @@ struct ui_watch {
 
 void ui_watch_enable();
 int ui_watch_set_time_by_id(int id, int hour, int min, int sec);
+int ui_watch_set_time(struct ui_watch *watch, int hour, int min, int sec);
 
 #endif
 

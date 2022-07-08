@@ -18,13 +18,13 @@ u32 mp3_bss_id sec(.mp3_bss_id) = 0xffffffff;
 u32 wma_bss_id sec(.wma_bss_id) = 0xffffffff;
 #endif
 
-/* u32 wav_bss_id sec(.wav_bss_id) = 0xffffffff;
+u32 wav_bss_id sec(.wav_bss_id) = 0xffffffff;
 u32 ape_bss_id sec(.ape_bss_id) = 0xffffffff;
 u32 flac_bss_id sec(.flac_bss_id) = 0xffffffff;
 u32 m4a_bss_id sec(.m4a_bss_id) = 0xffffffff;
 u32 amr_bss_id sec(.amr_bss_id) = 0xffffffff;
 u32 dts_bss_id sec(.dts_bss_id) = 0xffffffff;
- */
+
 extern int aec_addr, aec_begin, aec_size;
 extern int wav_addr, wav_begin, wav_size;
 extern int ape_addr, ape_begin, ape_size;

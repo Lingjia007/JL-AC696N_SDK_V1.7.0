@@ -5,6 +5,7 @@
 #include "media/includes.h"
 #include "app_config.h"
 #include "app_online_cfg.h"
+#include "asm/crc16.h"
 /* #include "application/audio_eq.h" */
 /* #include "reverb/reverb_api.h" */
 
@@ -27,7 +28,9 @@ typedef struct {
     spinlock_t lock;
     u16 						effect_file_cfg	: 1;
     u16							revert			: 15;
-    int 						EQ_Coeff_table[(EQ_SECTION_MAX + 3) * 5];
+#if TCFG_EQ_ENABLE
+    int 						EQ_Coeff_table[(EFFECT_EQ_SECTION_MAX + 3) * 5];
+#endif
     u16 						cur_mode_id;
     struct __effect_mode_cfg 	*mode_cfg;
     struct __effect_mode    	*mode;
@@ -38,7 +41,6 @@ typedef struct {
 static EFFECT_CFG *p_effects_cfg = NULL;
 #define __this		p_effects_cfg
 
-extern u16 crc_get_16bit(const void *src, u32 len);
 extern int eq_seg_design(struct eq_seg_info *seg, int sample_rate, int *coeff);
 extern void mic_eq_drc_update();
 
@@ -102,9 +104,10 @@ static void eq_coeff_set(int sr, u8 ch)
 
 
 
+#if MIC_EFFECT_EQ_EN
 int *get_outval_addr(u8 mode)
 {
-    return &__this->EQ_Coeff_table[EQ_SECTION_MAX * 5 + mode * 5];
+    return &__this->EQ_Coeff_table[EFFECT_EQ_SECTION_MAX * 5 + mode * 5];
 }
 int mic_eq_get_filter_info(struct audio_eq *eq, int sr, struct audio_eq_filter_info *info)
 {
@@ -140,6 +143,7 @@ int mic_eq_get_filter_info(struct audio_eq *eq, int sr, struct audio_eq_filter_i
     info->nsection = mic_effect_eq_section_num();
     return 0;
 }
+#endif
 
 ////根据命令设置参数
 static int effect_cfg_update_parm(void *priv, u16 mode_index, u16 cmd_index, u8 *data, u32 len, u8 online)
@@ -192,6 +196,7 @@ static int effect_cfg_update_parm(void *priv, u16 mode_index, u16 cmd_index, u8 
         mic_effect_high_sound_parm_fill(&cur_mode->parm.high_sound.val, 1, online);
         break;
     case EFFECTS_EQ_ONLINE_CMD_PARAMETER_SEG:
+#if TCFG_EQ_ENABLE
         if (online) {
             struct eq_seg_info seg;
             memcpy(&seg, data, sizeof(struct eq_seg_info));
@@ -200,7 +205,7 @@ static int effect_cfg_update_parm(void *priv, u16 mode_index, u16 cmd_index, u8 
             }
             put_buf(&cur_mode->global_gain, 4);
             log_i("cur_mode->global_gain %f\n", cur_mode->global_gain);
-            if (seg.index >= EQ_SECTION_MAX) {
+            if (seg.index >= EFFECT_EQ_SECTION_MAX) {
                 if (seg.index != (u16) - 1) {
                     log_e("eq seg inex err!!\n");
                 } else {
@@ -224,6 +229,7 @@ static int effect_cfg_update_parm(void *priv, u16 mode_index, u16 cmd_index, u8 
             eq_coeff_set(__this->mode_cfg->sample_rate, 0);
             cur_mode->parm.eq.update = 1;
         }
+#endif
         break;
     case EFFECTS_CMD_MIC_ANALOG_GAIN:
         memcpy(&cur_mode->parm.mic_gain.val, data, len);
@@ -316,6 +322,8 @@ static void effect_cfg_fill_mode_parm(u16 mode, u8 online)
     }
 }
 
+
+
 static s32 effect_cfg_get_file_info(void)
 {
     unsigned short mode_seq;
@@ -407,7 +415,7 @@ __next_mode:
                 break;
             }
             //compare crc
-            if (magic == crc_get_16bit(file_data, data_size)) {
+            if (magic == CRC16(file_data, data_size)) {
                 u8 *parm = file_data + head_size;
                 int parm_size = data_size - head_size;
                 spin_lock(&__this->lock);
@@ -451,6 +459,22 @@ static void effect_tool_change_mode(u16 mode)
     effect_cfg_fill_mode_parm(mode, 1);
 }
 
+static void effect_eq_default_init()
+{
+#if TCFG_EQ_ENABLE
+    for (int i = 0; i < __this->mode_cfg->mode_max; i++) {
+        struct __effect_mode *cur_mode = &__this->mode[i];
+        cur_mode->seg_num = EFFECT_EQ_SECTION_MAX;
+        cur_mode->global_gain = 0;
+        for (int j = 0; j < cur_mode->seg_num; j++) {
+            memcpy(&cur_mode->parm.eq.val.seg[j],
+                   &eq_tab_normal[0],
+                   sizeof(struct eq_seg_info));
+        }
+        cur_mode->eq_design_mask = (u32) - 1;
+    }
+#endif
+}
 bool effect_cfg_open(struct __effect_mode_cfg *parm)
 {
     if (__this) {
@@ -469,34 +493,13 @@ bool effect_cfg_open(struct __effect_mode_cfg *parm)
     __this = zalloc(sizeof(EFFECT_CFG));
     __this->mode = (struct __effect_mode *)zalloc(parm->mode_max * sizeof(struct __effect_mode));
     __this->mode_cfg = parm;
-    for (int i = 0; i < __this->mode_cfg->mode_max; i++) {
-        __this->mode[i].eq_design_mask = (u32) - 1;
-    }
+    effect_eq_default_init();
 
     spin_lock_init(&__this->lock);
     __this->effect_file_cfg = 1;
     if (effect_cfg_get_file_info()) { //获取EFFECTS文件失败
         __this->effect_file_cfg = 0;
-        for (int i = 0; i < __this->mode_cfg->mode_max; i++) {
-            struct __effect_mode *cur_mode = &__this->mode[i];
-            cur_mode->seg_num = EQ_SECTION_MAX;
-            /*if (cur_mode->seg_num > ARRAY_SIZE(eq_tab_normal)) {
-            	cur_mode->seg_num = ARRAY_SIZE(eq_tab_normal);
-            }*/
-            cur_mode->global_gain = 0;
-            /* log_i("seg_num %d, default %d\n", cur_mode->seg_num, EQ_SECTION_MAX_DEFAULT); */
-            for (int j = 0; j < cur_mode->seg_num; j++) {
-                memcpy(&cur_mode->parm.eq.val.seg[j],
-                       &eq_tab_normal[0],
-                       sizeof(struct eq_seg_info));//前五段默认系数表填直通
-
-            }
-            /*memcpy(cur_mode->parm.eq.val.seg,
-            	   eq_tab_normal,
-            	   sizeof(struct eq_seg_info) * cur_mode->seg_num);//前五段默认系数表填直通
-            */
-            cur_mode->eq_design_mask = (u32) - 1;
-        }
+        effect_eq_default_init();
     }
 
     __this->cb.priv = __this;

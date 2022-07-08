@@ -36,7 +36,7 @@
 #include "tone_player.h"
 #include "ui_manage.h"
 #include "soundbox.h"
-#include "audio_recorder_mix.h"
+#include "bt_emitter.h"
 
 #define LOG_TAG_CONST       APP_ACTION
 #define LOG_TAG             "[APP_ACTION]"
@@ -53,6 +53,32 @@ int bt_background_event_handler(struct sys_event *event);
 extern u32 timer_get_ms(void);
 extern int alarm_sys_event_handler(struct sys_event *event);
 extern void bt_tws_sync_volume();
+
+static u32 input_number = 0;
+static u16 input_number_timer = 0;
+static void input_number_timeout(void *p)
+{
+    input_number_timer = 0;
+    printf("input_number = %d\n", input_number);
+    if (app_get_curr_task() == APP_MUSIC_TASK) {
+        app_task_put_key_msg(KEY_MUSIC_PLAYE_BY_DEV_FILENUM, (int)input_number);
+    }
+    input_number = 0;
+}
+static void input_number_deal(u32 num)
+{
+    input_number = input_number * 10 + num;
+    if (input_number > 9999) {
+        input_number = num;
+    }
+    printf("num = %d, input_number = %d, input_number_timer = %d\n", num, input_number, input_number_timer);
+    if (input_number_timer == 0) {
+        input_number_timer = sys_timeout_add(NULL, input_number_timeout, 1000);
+    } else {
+        sys_timer_modify(input_number_timer, 1000);
+    }
+    UI_SHOW_MENU(MENU_FILENUM, 4 * 1000, input_number, NULL);
+}
 
 
 int app_common_key_msg_deal(struct sys_event *event)
@@ -140,6 +166,7 @@ int app_common_key_msg_deal(struct sys_event *event)
     case KEY_IR_NUM_7:
     case KEY_IR_NUM_8:
     case KEY_IR_NUM_9:
+        input_number_deal(key_event - KEY_IR_NUM_0);
         break;
 
     case KEY_CHANGE_MODE:
@@ -160,8 +187,10 @@ int app_common_key_msg_deal(struct sys_event *event)
 
     case KEY_VOL_UP:
         log_info("COMMON KEY_VOL_UP\n");
-        app_audio_volume_up(1);
-        printf("common vol+: %d", app_audio_get_volume(APP_AUDIO_CURRENT_STATE));
+        if (!tone_get_status()) {
+            app_audio_volume_up(1);
+            printf("common vol+: %d", app_audio_get_volume(APP_AUDIO_CURRENT_STATE));
+        }
         if (app_audio_get_volume(APP_AUDIO_CURRENT_STATE) == app_audio_get_max_volume()) {
             if (tone_get_status() == 0) {
 #if TCFG_MAX_VOL_PROMPT
@@ -192,8 +221,25 @@ int app_common_key_msg_deal(struct sys_event *event)
 #endif
         break;
 #if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT)
+
+
+    case KEY_BT_EMITTER_RECEIVER_SW:
+        printf(" KEY_BT_EMITTER_RECEIVER_SW\n");
+        bt_emitter_receiver_sw();
+        break;
+
+    case KEY_BT_EMITTER_PAUSE:
+        r_printf(" KEY_BT_EMITTER_PAUSE\n");
+        bt_emitter_pp(0);
+        break;
+
+    case KEY_BT_EMITTER_PLAY:
+        r_printf(" KEY_BT_EMITTER_PLAY\n");
+        bt_emitter_pp(1);
+        break;
+
     case KEY_BT_EMITTER_SW:
-        printf("KEY_BT_EMITTER_SW\n");
+        r_printf("KEY_BT_EMITTER_SW\n");
         {
             extern u8 bt_emitter_stu_sw(void);
 
@@ -207,11 +253,15 @@ int app_common_key_msg_deal(struct sys_event *event)
 #endif
 
 
-#if(TCFG_CHARGE_BOX_ENABLE)
+#if (TCFG_CHARGE_BOX_ENABLE)
     case  KEY_BOX_POWER_CLICK:
     case  KEY_BOX_POWER_LONG:
     case  KEY_BOX_POWER_HOLD:
     case  KEY_BOX_POWER_UP:
+    case  KEY_BOX_POWER_DOUBLE:
+    case  KEY_BOX_POWER_THREE:
+    case  KEY_BOX_POWER_FOUR:
+    case  KEY_BOX_POWER_FIVE:
         charge_box_key_event_handler(key_event);
         break;
 #endif
@@ -222,12 +272,12 @@ int app_common_key_msg_deal(struct sys_event *event)
             break;
         }
 #endif
-
         if (mic_effect_get_status()) {
             mic_effect_stop();
         } else {
             mic_effect_start();
         }
+        ret = true;
         break;
 #endif
     case KEY_ENC_START:
@@ -243,15 +293,15 @@ int app_common_key_msg_deal(struct sys_event *event)
         break;
     default:
         ui_key_msg_post(key_event);
-#ifdef CONFIG_BOARD_AC695X_SOUNDCARD
-        soundcard_key_event_deal(key_event);
+#if (SOUNDCARD_ENABLE)
+        soundcard_event_deal(event);
 #endif
         break;
 
     }
 #if (SMART_BOX_EN)
-    extern int smartbox_key_event_deal(u8 key_event, int ret);
-    ret = smartbox_key_event_deal(key_event, ret);
+    extern int smartbox_common_key_event_deal(int key_event, int ret);
+    ret = smartbox_common_key_event_deal(key_event, ret);
 #endif
     return ret;
 }
@@ -263,8 +313,11 @@ int app_power_user_event_handler(struct device_event *dev)
     case POWER_EVENT_POWER_WARNING:
         ui_update_status(STATUS_LOWPOWER);
         tone_play_by_path(tone_table[IDEX_TONE_LOW_POWER], 1);
-        return 0;
+        /* return 0; */
     }
+#if (SOUNDCARD_ENABLE)
+    soundcard_power_event(dev);
+#endif
 #endif
     return app_power_event_handler(dev);
 }

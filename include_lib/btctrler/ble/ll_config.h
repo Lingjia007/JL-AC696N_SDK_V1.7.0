@@ -13,6 +13,7 @@
 *********************************************************************************************/
 #ifndef _LL_CONFIG_H_
 #define _LL_CONFIG_H_
+#include <stdint.h> //for UINT64_C
 
 /*
  *-------------------LE FEATURE SUPPORT
@@ -162,6 +163,12 @@ extern const int config_btctler_le_rx_nums;
 extern const int config_btctler_le_acl_packet_length;
 extern const int config_btctler_le_acl_total_nums;
 extern const int config_btctler_le_slave_conn_update_winden;
+/*-----------------------------------------------------------*/
+
+/*
+ *-------------------LE Multi-link CONTROL
+ */
+extern const int config_btctler_le_master_multilink;
 /*-----------------------------------------------------------*/
 
 #endif //_LL_CONFIG_H_

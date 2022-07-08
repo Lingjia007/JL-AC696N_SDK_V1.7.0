@@ -20,6 +20,7 @@ extern struct audio_mixer recorder_mixer;
 
 u32 audio_output_rate(int input_rate);
 u32 audio_output_channel_num(void);
+u32 audio_output_channel_type(void);
 int audio_output_set_start_volume(u8 state);
 
 int audio_output_start(u32 sample_rate, u8 reset_rate);
@@ -30,10 +31,32 @@ struct audio_src_handle *audio_hw_resample_open(void *priv, int (*output_handler
 void audio_hw_resample_close(struct audio_src_handle *hdl);
 
 void audio_resume_all_decoder(void);
-void audio_resume_all_decoder_run(int limit_mix_num, int cnt, int time_out);
-void audio_resume_all_mix(void);
 
+enum {
+    AUDIO_MODE_MAIN_STATE_DEC_A2DP = 1,
+    AUDIO_MODE_MAIN_STATE_DEC_ESCO,
+    AUDIO_MODE_MAIN_STATE_DEC_FILE,
+    AUDIO_MODE_MAIN_STATE_DEC_FM,
+    AUDIO_MODE_MAIN_STATE_DEC_LINEIN,
+    AUDIO_MODE_MAIN_STATE_DEC_PC,
+    AUDIO_MODE_MAIN_STATE_DEC_SPDIF,
+    AUDIO_MODE_MAIN_STATE_DEC_LOCALTWS,
 
+    AUDIO_MODE_MAIN_STATE_DEC_MASK = 0xff,
+};
+
+enum {
+    KARAOKE_SPK_OST,//原声
+    KARAOKE_SPK_DBB,//重低音
+    KARAOKE_SPK_SURROUND,//全景环绕
+    KARAOKE_SPK_3D,//3d环绕
+    KARAOKE_SPK_FLOW_VOICE,//流动人声
+    KARAOKE_SPK_KING,//王者荣耀
+    KARAOKE_SPK_WAR,//刺激战场
+    KARAOKE_SPK_MAX,
+};
+
+void audio_mode_main_dec_open(u32 state);
 
 //////////////////////////////////////////////////////////////////////////////
 void audio_sbc_enc_inbuf_resume(void);
@@ -79,6 +102,7 @@ void a2dp_dec_output_set_start_bt_time(u32 bt_tmr);
 void mix_out_high_bass(u32 cmd, struct high_bass *hb);
 void mix_out_high_bass_dis(u32 cmd, u8 dis);
 
+void spectrum_switch_demo(u8 en);
 //////////////////////////////////////////////////////////////////////////////
 static inline void audio_pcm_mono_to_dual(s16 *dual_pcm, s16 *mono_pcm, int points)
 {
@@ -96,7 +120,9 @@ static inline void audio_pcm_mono_to_dual(s16 *dual_pcm, s16 *mono_pcm, int poin
 //////////////////////////////////////////////////////////////////////////////
 #include "audio_dec_bt.h"
 #include "audio_dec_file.h"
+#ifndef CONFIG_LITE_AUDIO
 #include "audio_dec_fm.h"
+#endif/*CONFIG_LITE_AUDIO*/
 #include "audio_dec_linein.h"
 #include "audio_dec_pc.h"
 #include "audio_dec_spdif.h"

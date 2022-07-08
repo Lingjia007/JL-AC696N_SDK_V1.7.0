@@ -69,6 +69,7 @@ extern void *audio_dig_vol_group_open(void);
 extern int audio_dig_vol_group_add(void *group_head, void *dig_vol_hdl, char *logo);
 extern int audio_dig_vol_group_del(void *group_head, char *logo);
 extern int audio_dig_vol_group_close(void *group_head);
+extern void *audio_dig_vol_group_hdl_get(void *group_head, char *logo);
 extern int audio_dig_vol_group_dodge(void *group_head, char *logo, u8 weight, u8 other_weight);
 
 /******************************************************************************

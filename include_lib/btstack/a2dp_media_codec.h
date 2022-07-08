@@ -4,7 +4,12 @@
 
 #include "generic/typedef.h"
 
+#define seqn_after(a, b)        ((s16)((s16)(b) - (s16)(a)) < 0)
+#define seqn_before(a, b)       seqn_after(b, a)
+
 extern int a2dp_media_get_packet(u8 **frame);
+
+extern int a2dp_media_try_get_packet(u8 **frame);
 
 extern int a2dp_media_get_remain_buffer_size();
 

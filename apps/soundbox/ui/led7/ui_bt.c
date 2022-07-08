@@ -52,9 +52,19 @@ static void led7_fm_show_freq(void *hd, void *private, u32 arg)
 }
 
 
+static void led7_show_wait(void *hd)
+{
+    LCD_API *dis = (LCD_API *)hd;
+    dis->lock(1);
+    dis->clear();
+    dis->setXY(0, 0);
+    dis->show_string((u8 *)" Lod");
+    dis->lock(0);
+}
 
 
-static void *ui_open_bt(void)
+
+static void *ui_open_bt(void *hd)
 {
     void *private = NULL;
     ui_set_auto_reflash(500);//设置主页500ms自动刷新

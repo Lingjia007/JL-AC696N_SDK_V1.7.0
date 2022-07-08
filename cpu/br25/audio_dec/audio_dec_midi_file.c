@@ -86,11 +86,11 @@ void init_midi_info_val(MIDI_INIT_STRUCT  *midi_init_info_v, u8 *addr)
     midi_init_info_v->init_info.sample_rate = 4;
     midi_init_info_v->init_info.spi_pos = (u32)addr;
     midi_init_info_v->init_info.fread = midi_fread;
-    midi_init_info_v->init_info.fseek = midi_fseek,
+    midi_init_info_v->init_info.fseek = midi_fseek;
 
 
-                                //midi的模式初始化
-                                midi_init_info_v->mode_info.mode = 0; //CMD_MIDI_CTRL_MODE_2;
+    //midi的模式初始化
+    midi_init_info_v->mode_info.mode = 0; //CMD_MIDI_CTRL_MODE_2;
     /* midi_init_info_v->mode_info.mode = 1;//CMD_MIDI_CTRL_MODE_2; */
 
     //midi节奏初始化
@@ -190,11 +190,17 @@ int midi_init(void *info)
 }
 
 /*----------------------------------------------------------------------------*/
-/**@brief    midi初始化函数，该函数由库调用
-   @param    cmd:CMD_MIDI_SEEK_BACK_N,CMD_MIDI_SET_CHN_PROG,CMD_MIDI_CTRL_TEMPO,CMD_MIDI_GOON,CMD_MIDI_CTRL_MODE,CMD_MIDI_SET_SWITCH,CMD_MIDI_SET_EX_VOL,CMD_INIT_CONFIG
+/**@brief    midi控制函数
+	@param   cmd:
+		     CMD_MIDI_SET_CHN_PROG,  //更改乐器,参数结构对应 MIDI_PROG_CTRL_STRUCT
+		     CMD_MIDI_CTRL_TEMPO,    //改变节奏,参数结构对应 MIDI_PLAY_CTRL_TEMPO
+		     CMD_MIDI_GOON,          //one key one note的时候接着播放使用,参数为空
+		     CMD_MIDI_CTRL_MODE,     //改变模式,参数结构对应 MIDI_PLAY_CTRL_MO
+		     CMD_MIDI_SET_SWITCH,    //配置开关使能，要不要替换乐器，使用外部音量,参数对应 MIDI_SET_SWITCH
+		     CMD_MIDI_SET_EX_VOL,    //设置外部声道音量,参数结构对应 EX_CH_VOL_PARM
    @param    priv:对应cmd的参数地址
    @return   0
-   @note
+   @note    midi解码控制例程
 */
 /*----------------------------------------------------------------------------*/
 void midi_ioctrl(u32 cmd, void *priv)

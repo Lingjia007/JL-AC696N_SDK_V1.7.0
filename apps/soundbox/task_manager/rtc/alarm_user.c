@@ -11,6 +11,7 @@
 
 #define ALARM_RING_MAX 50
 volatile u16 g_alarm_ring_cnt = 0;
+static u16 g_ring_playing_timer = 0;
 
 /*************************************************************
    此文件函数主要是用户主要修改的文件
@@ -72,7 +73,6 @@ void alm_wakeup_isr(void)
     }
 }
 
-
 void alarm_ring_cnt_clear(void)
 {
     g_alarm_ring_cnt = 0;
@@ -86,31 +86,33 @@ void alarm_stop(void)
     rtc_app_alarm_ring_play(0);
 }
 
-
-
-
-
-
+void alarm_play_timer_del(void)
+{
+    if (g_ring_playing_timer) {
+        sys_timeout_del(g_ring_playing_timer);
+        g_ring_playing_timer = 0;
+    }
+}
 
 static void  __alarm_ring_play(void *p)
 {
-    struct application *cur;
     if (g_alarm_ring_cnt > 0) {
         u8 app = app_get_curr_task();
         if (app != APP_RTC_TASK) {
             alarm_stop();
+            printf("...not in rtc task\n");
             return;
         }
 
         if (!tone_get_status()) {
             if (!rtc_app_alarm_ring_play(1)) {
                 tone_play_by_path(tone_table[IDEX_TONE_NORMAL], 0);
+                g_alarm_ring_cnt--;
             }
-            g_alarm_ring_cnt--;
-            sys_timeout_add(NULL, __alarm_ring_play, 500);
-        } else {
-            sys_timeout_add(NULL, __alarm_ring_play, 500);
         }
+        g_ring_playing_timer = sys_timeout_add(NULL, __alarm_ring_play, 500);
+    } else {
+        alarm_stop();
     }
 }
 
@@ -128,12 +130,15 @@ void alarm_event_handler(struct sys_event *event, void *priv)
     case SYS_KEY_EVENT:
         if (alarm_active_flag_get()) {
             alarm_stop();
+            event->consumed = 1;//接管按键消息,app应用不会收到消息
         }
         break;
     default:
         break;
     }
 }
+
+SYS_EVENT_HANDLER(SYS_KEY_EVENT, alarm_event_handler, 2);
 
 
 

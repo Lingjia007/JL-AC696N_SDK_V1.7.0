@@ -74,10 +74,42 @@ const int config_btctler_eir_version_info_len = 0;
 
 const int config_delete_link_key          = 1;           //配置是否连接失败返回PIN or Link Key Missing时删除linkKey
 
+#ifdef CONFIG_SOUNDBOX_FLASH_256K
+const int CONFIG_TEST_DUT_CODE            = 1;
+const int CONFIG_TEST_FCC_CODE            = 0;
+const int CONFIG_TEST_DUT_ONLY_BOX_CODE   = 0;
+#else
 const int CONFIG_TEST_DUT_CODE            = 1;
 const int CONFIG_TEST_FCC_CODE            = 1;
 const int CONFIG_TEST_DUT_ONLY_BOX_CODE   = 0;
+#endif
 
+
+#ifdef CONFIG_SOUNDBOX_FLASH_256K
+const int CONFIG_BREDR_INQUIRY   =  0;
+#else
+const int CONFIG_BREDR_INQUIRY   =  1;
+#endif
+
+const int CONFIG_INQUIRY_PAGE_OFFSET_ADJUST =  0;
+
+const int CONFIG_LMP_NAME_REQ_ENABLE  =  1;
+const int CONFIG_LMP_PASSKEY_ENABLE  =  1;
+const int CONFIG_LMP_MASTER_ESCO_ENABLE  =  1;
+
+
+const int config_bt_function  =  BT_ENCTRY_TASK  ;
+
+
+#if ((AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT) && (TCFG_BD_NUM == 2))
+const int config_btctler_bredr_master = 1;
+#else
+///bredr 强制 做 maseter
+const int config_btctler_bredr_master = 0;
+#endif
+
+///afh maseter 使用app设置的map 通过USER_CTRL_AFH_CHANNEL 设置
+const int config_bredr_afh_user = 0;
 /*-----------------------------------------------------------*/
 
 /**
@@ -143,6 +175,9 @@ const int CONFIG_A2DP_DELAY_TIME            = 200;
 /* const int config_btctler_le_roles    = 0; */
 /* #endif */
 /* #endif */
+
+// Master multi-link
+const int config_btctler_le_master_multilink = 0;
 
 const int config_btctler_le_slave_conn_update_winden = 2500;//range:100 to 2500
 /*-----------------------------------------------------------*/

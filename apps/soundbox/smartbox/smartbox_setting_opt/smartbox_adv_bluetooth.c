@@ -1,22 +1,17 @@
-#include "app_config.h"
+#include "smartbox/config.h"
 #include "le_smartbox_module.h"
 #include "smartbox_adv_bluetooth.h"
 #include "smartbox_setting_opt.h"
 #include "smartbox_setting_sync.h"
-#include "smartbox_adv_common.h"
-#include "smartbox_setting_opt.h"
 #include "custom_cfg.h"
-#include "smartbox_bt_manage.h"
-#include "btstack_3th_protocol_user.h"
 #include "btstack/avctp_user.h"
 #include "smartbox_rcsp_manage.h"
 #include "smartbox_music_info_setting.h"
-#include "app_task.h"
 
 //#if (SMART_BOX_EN && RCSP_SMARTBOX_ADV_EN)
 #if (SMART_BOX_EN)
 
-/* #define RCSP_DEBUG_EN */
+#define RCSP_DEBUG_EN
 #ifdef RCSP_DEBUG_EN
 #define rcsp_putchar(x)                putchar(x)
 #define rcsp_printf                    printf
@@ -28,26 +23,6 @@
 #endif
 
 #define JL_OPCODE_SET_DEVICE_REBOOT		0xE7
-
-struct t_s_info _s_info = {
-    .key_setting = {
-        0x01, 0x01, 0x05, \
-        0x02, 0x01, 0x05, \
-        0x01, 0x02, 0x08, \
-        0x02, 0x02, 0x08
-    },
-    .led_status = {
-        0x01, 0x06, \
-        0x02, 0x05, \
-        0x03, 0x04, \
-        0x04, 0x00, \
-        0x05, 0x00, \
-        0x06, 0x00, \
-        0x07, 0x00
-    },
-    .mic_mode = 1,
-    .work_mode = 1,
-};
 
 extern int get_bt_tws_connect_status();
 
@@ -62,92 +37,14 @@ static u8 adv_set_deal_one_attr(u8 *buf, u8 size, u8 offset)
     u8 type = buf[offset + 1];
     u8 *pbuf = &buf[offset + 2];
     u8 dlen = rlen - 1;
-    u8 bt_name[32];
     adv_setting_result = 0;
 
-    switch (type) {
-#if RCSP_ADV_NAME_SET_ENABLE
-    case ATTR_TYPE_EDR_NAME:
-        if (dlen > 20) {
-            adv_setting_result = 2;
-        } else {
-            memcpy(bt_name, pbuf, dlen);
-            bt_name[dlen] = '\0';
-            rcsp_printf("ATTR_TYPE_EDR_NAME %s\n", bt_name);
-            rcsp_printf_buf(pbuf, dlen);
-            set_smartbox_opt_setting(ATTR_TYPE_EDR_NAME, bt_name);
-        }
-        break;
-#endif
-#if RCSP_ADV_KEY_SET_ENABLE
-    case ATTR_TYPE_KEY_SETTING:
-        rcsp_printf("ATTR_TYPE_KEY_SETTING\n");
-        rcsp_printf_buf(pbuf, dlen);
-        while (dlen >= 3) {
-            if (pbuf[0] == 0x01) {
-                if (pbuf[1] == 0x01) {
-                    _s_info.key_setting[2] = pbuf[2];
-                } else if (pbuf[1] == 0x02) {
-                    _s_info.key_setting[8] = pbuf[2];
-                }
-            } else if (pbuf[0] == 0x02) {
-                if (pbuf[1] == 0x01) {
-                    _s_info.key_setting[5] = pbuf[2];
-                } else if (pbuf[1] == 0x02) {
-                    _s_info.key_setting[11] = pbuf[2];
-                }
-            }
-            dlen -= 3;
-            pbuf += 3;
-        }
-        set_smartbox_opt_setting(ATTR_TYPE_KEY_SETTING, NULL);
-        break;
-#endif
-#if RCSP_ADV_LED_SET_ENABLE
-    case ATTR_TYPE_LED_SETTING:
-        rcsp_printf("ATTR_TYPE_LED_SETTING\n");
-        rcsp_printf_buf(pbuf, dlen);
-        while (dlen >= 2) {
-            if (pbuf[0] == 0 || pbuf[0] > 7) {
-                break;
-            } else {
-                _s_info.led_status[2 * (pbuf[0] - 1) + 1] = pbuf[1];
-            }
-            dlen -= 2;
-            pbuf += 2;
-        }
-        set_smartbox_opt_setting(ATTR_TYPE_LED_SETTING, NULL);
-        break;
-#endif
-#if RCSP_ADV_MIC_SET_ENABLE
-    case ATTR_TYPE_MIC_SETTING:
-        rcsp_printf("ATTR_TYPE_MIC_SETTING\n");
-        rcsp_printf_buf(pbuf, dlen);
-        if (2 == _s_info.work_mode) {
-            adv_setting_result = 1;
-        } else {
-            set_smartbox_opt_setting(ATTR_TYPE_MIC_SETTING, pbuf);
-        }
-        break;
-#endif
-#if RCSP_ADV_WORK_SET_ENABLE
-    case ATTR_TYPE_WORK_MODE:
-        rcsp_printf("ATTR_TYPE_WORK_MODE\n");
-        rcsp_printf_buf(pbuf, dlen);
-        set_smartbox_opt_setting(ATTR_TYPE_WORK_MODE, pbuf);
-        break;
-#endif
-    case ATTR_TYPE_TIME_STAMP:
-        rcsp_printf("ATTR_TYPE_TIME_STAMP\n");
-        rcsp_printf_buf(pbuf, dlen);
-        u32 adv_time_stamp = (((pbuf[0] << 8) | pbuf[1]) << 8 | pbuf[2]) << 8 | pbuf[3];
-        syscfg_read(CFG_BT_NAME, _s_info.edr_name, sizeof(_s_info.edr_name));
-        set_smartbox_opt_setting(ATTR_TYPE_TIME_STAMP, (u8 *)&adv_time_stamp);
-        break;
-    default:
-        rcsp_printf("ATTR UNKNOW\n");
-        rcsp_printf_buf(pbuf, dlen);
-        break;
+    SMARTBOX_SETTING_OPT *setting_opt_hdl = get_smartbox_setting_opt_hdl(type);
+    if (setting_opt_hdl) {
+        adv_setting_result = set_setting_extra_handle(setting_opt_hdl, pbuf, &dlen);
+    }
+    if (!adv_setting_result) {
+        set_smartbox_opt_setting(setting_opt_hdl, NULL);
     }
 
     return rlen + 1;
@@ -171,7 +68,17 @@ static u32 JL_opcode_set_adv_info(void *priv, u8 OpCode, u8 OpCode_SN, u8 *data,
     return 0;
 }
 
-extern const char *bt_get_local_name();
+static u8 smartbox_adv_get_and_fill_adv_info(u8 *buf, u16 max_len, u8 offset, u8 type)
+{
+    u8 *adv_data = NULL;
+    SMARTBOX_SETTING_OPT *setting_opt_hdl = get_smartbox_setting_opt_hdl(type);
+    u8 size = get_setting_extra_handle(setting_opt_hdl, &adv_data, NULL);
+    if (size && adv_data) {
+        size = add_one_attr(buf, max_len, offset, type, (void *)adv_data, size);
+    }
+    return size;
+}
+
 extern void bt_adv_get_bat(u8 *buf);
 static u32 JL_opcode_get_adv_info(void *priv, u8 OpCode, u8 OpCode_SN, u8 *data, u16 len)
 {
@@ -190,41 +97,32 @@ static u32 JL_opcode_get_adv_info(void *priv, u8 OpCode, u8 OpCode_SN, u8 *data,
         bt_adv_get_bat(bat);
         offset += add_one_attr(buf, sizeof(buf), offset, ATTR_TYPE_BAT_VALUE, bat, 3);
     }
-#if RCSP_ADV_NAME_SET_ENABLE
+
     if (mask & BIT(ATTR_TYPE_EDR_NAME)) {
         rcsp_printf("ATTR_TYPE_EDR_NAME\n");
-        offset += add_one_attr(buf, sizeof(buf), offset, ATTR_TYPE_EDR_NAME, (void *)_s_info.edr_name, strlen(_s_info.edr_name));
+        offset += smartbox_adv_get_and_fill_adv_info(buf, sizeof(buf), offset, ATTR_TYPE_EDR_NAME);
     }
-#endif
 
-#if RCSP_ADV_KEY_SET_ENABLE
     if (mask & BIT(ATTR_TYPE_KEY_SETTING)) {
         rcsp_printf("ATTR_TYPE_KEY_SETTING\n");
-        offset += add_one_attr(buf, sizeof(buf), offset, ATTR_TYPE_KEY_SETTING, (void *)_s_info.key_setting, sizeof(_s_info.key_setting));
+        offset += smartbox_adv_get_and_fill_adv_info(buf, sizeof(buf), offset, ATTR_TYPE_KEY_SETTING);
     }
-#endif
 
-#if RCSP_ADV_LED_SET_ENABLE
     if (mask & BIT(ATTR_TYPE_LED_SETTING)) {
         rcsp_printf("ATTR_TYPE_LED_SETTING\n");
-        offset += add_one_attr(buf, sizeof(buf), offset, ATTR_TYPE_LED_SETTING, (void *)_s_info.led_status, sizeof(_s_info.led_status));
+        offset += smartbox_adv_get_and_fill_adv_info(buf, sizeof(buf), offset, ATTR_TYPE_LED_SETTING);
     }
-#endif
 
 
-#if RCSP_ADV_MIC_SET_ENABLE
     if (mask & BIT(ATTR_TYPE_MIC_SETTING)) {
         rcsp_printf("ATTR_TYPE_MIC_SETTING\n");
-        offset += add_one_attr(buf, sizeof(buf), offset, ATTR_TYPE_MIC_SETTING, (void *)&_s_info.mic_mode, 1);
+        offset += smartbox_adv_get_and_fill_adv_info(buf, sizeof(buf), offset, ATTR_TYPE_MIC_SETTING);
     }
-#endif
 
-#if RCSP_ADV_WORK_SET_ENABLE
     if (mask & BIT(ATTR_TYPE_WORK_MODE)) {
         rcsp_printf("ATTR_TYPE_WORK_MODE\n");
-        offset += add_one_attr(buf, sizeof(buf), offset, ATTR_TYPE_WORK_MODE, (void *)&_s_info.work_mode, 1);
+        offset += smartbox_adv_get_and_fill_adv_info(buf, sizeof(buf), offset, ATTR_TYPE_WORK_MODE);
     }
-#endif
 
 #if RCSP_ADV_PRODUCT_MSG_ENABLE
     if (mask & BIT(ATTR_TYPE_PRODUCT_MESSAGE)) {
@@ -304,10 +202,8 @@ static void smartbox_wait_reboot_dev(void *priv)
 
 static void smartbox_rcsp_reboot_dev(void)
 {
-#if RCSP_ADV_NAME_SET_ENABLE
     extern void adv_edr_name_change_now(void);
     adv_edr_name_change_now();
-#endif
 #if TCFG_USER_TWS_ENABLE
     if (get_bt_tws_connect_status()) {
         modify_bt_name_and_reset(500);
@@ -402,6 +298,7 @@ void app_core_data_for_set(u8 *packet, u16 size)
 
 u8 smart_auth_res_deal(void)
 {
+    printf("smart_auth_res_deal\n");
     if ((tws_api_get_tws_state() & TWS_STA_SIBLING_CONNECTED)) {
         if (RCSP_SPP == bt_3th_get_cur_bt_channel_sel()) {
             tws_api_sync_call_by_uuid(TWS_FUNC_APP_OPT_UUID, APP_OPT_SYNC_CMD_RCSP_AUTH_RES, 300);

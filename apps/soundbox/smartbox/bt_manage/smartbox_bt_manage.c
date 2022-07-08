@@ -1,10 +1,10 @@
-#include "app_config.h"
+#include "smartbox/config.h"
+#include "smartbox/smartbox.h"
+#include "smartbox_update.h"
+#include "smartbox/function.h"
+#include "smartbox_setting_sync.h"
 
-#include "soundbox.h"
 #include "app_main.h"
-#include "le_rcsp_adv_module.h"
-#include "rcsp_adv_bluetooth.h"
-#include "rcsp_bluetooth.h"
 #include "adv_mic_setting.h"
 #include "smartbox_update_tws.h"
 #include "3th_profile_api.h"
@@ -13,15 +13,8 @@
 #include "btstack/avctp_user.h"
 #include "btstack/btstack_task.h"
 #include "bt_tws.h"
-#include "smartbox_bt_manage.h"
 #include "le_smartbox_adv.h"
 #include "le_smartbox_module.h"
-#include "smartbox/config.h"
-#include "btstack_3th_protocol_user.h"
-#include "smartbox/smartbox.h"
-#include "smartbox_update.h"
-#include "smartbox/function.h"
-#include "smartbox_setting_sync.h"
 
 #if SMART_BOX_EN
 
@@ -198,8 +191,10 @@ static int smartbox_bt_status_event_handler(struct bt_event *bt)
     case BT_STATUS_PHONE_OUT:
     case BT_STATUS_PHONE_ACTIVE:
         printf("BT_STATUS_PHONE_ACTIVE\n");
+#if RCSP_ADV_FIND_DEVICE_ENABLE
         extern void smartbox_send_find_device_stop(void);
         smartbox_send_find_device_stop();
+#endif
         smartbox_function_update(COMMON_FUNCTION, BIT(COMMON_FUNCTION_ATTR_TYPE_PHONE_SCO_STATE_INFO));
         break;
     case BT_STATUS_PHONE_HANGUP:

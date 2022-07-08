@@ -2,7 +2,7 @@
 #include "app_config.h"
 #include "device_drive.h"
 /* #include "os/os_compat.h" */
-#if TCFG_UDISK_ENABLE || TCFG_ADB_ENABLE ||TCFG_AOA_ENABLE || TCFG_HID_HOST_ENABLE
+#if TCFG_UDISK_ENABLE || TCFG_ADB_ENABLE ||TCFG_AOA_ENABLE || TCFG_HID_HOST_ENABLE || TCFG_HOST_AUDIO_ENABLE
 #include "usb_config.h"
 #include "usb/host/usb_host.h"
 #include "usb/usb_phy.h"
@@ -11,6 +11,12 @@
 #include "adb.h"
 #include "aoa.h"
 #include "hid.h"
+#include "audio.h"
+
+#if TCFG_USB_APPLE_DOCK_EN
+#include "apple_dock/iAP.h"
+#include "apple_mfi.h"
+#endif
 
 #define LOG_TAG_CONST       USB
 #define LOG_TAG             "[mount]"
@@ -131,6 +137,15 @@ static int _usb_msd_parser(struct usb_host_device *host_dev, u8 interface_num, c
     return USB_DT_INTERFACE_SIZE;
 #endif
 }
+static int _usb_apple_mfi_parser(struct usb_host_device *host_dev, u8 interface_num, const u8 *pBuf)
+{
+    log_info("find udisk @ interface %d", interface_num);
+#if TCFG_USB_APPLE_DOCK_EN
+    return   usb_apple_mfi_parser(host_dev, interface_num, pBuf);
+#else
+    return USB_DT_INTERFACE_SIZE;
+#endif
+}
 static int _usb_adb_parser(struct usb_host_device *host_dev, u8 interface_num, const u8 *pBuf)
 {
     log_info("find adb @ interface %d", interface_num);
@@ -155,6 +170,15 @@ static int _usb_hid_parser(struct usb_host_device *host_dev, u8 interface_num, c
     log_info("find hid @ interface %d", interface_num);
 #if TCFG_HID_HOST_ENABLE
     return usb_hid_parser(host_dev, interface_num, pBuf);
+#else
+    return USB_DT_INTERFACE_SIZE;
+#endif
+}
+static int _usb_audio_parser(struct usb_host_device *host_dev, u8 interface_num, const u8 *pBuf)
+{
+    log_info("find audio @ interface %d", interface_num);
+#if TCFG_HOST_AUDIO_ENABLE
+    return usb_audio_parser(host_dev, interface_num, pBuf);
 #else
     return USB_DT_INTERFACE_SIZE;
 #endif
@@ -203,6 +227,29 @@ static int usb_descriptor_parser(struct usb_host_device *host_dev, const u8 *pBu
 
             if (interface->bInterfaceClass == USB_CLASS_MASS_STORAGE) {
                 i = _usb_msd_parser(host_dev, interface_num, pBuf);
+                if (i < 0) {
+                    log_error("---%s %d---", __func__, __LINE__);
+                    len = total_len;
+                } else {
+                    interface_num++;
+                    len += i;
+                    pBuf += i;
+                    have_find_valid_class = true;
+                }
+            } else if ((device_desc->idVendor == 0x05AC) &&
+                       ((device_desc->idProduct & 0xff00) == 0x1200)) {
+                i = _usb_apple_mfi_parser(host_dev, interface_num, pBuf);
+                if (i < 0) {
+                    log_error("---%s %d---", __func__, __LINE__);
+                    len = total_len;
+                } else {
+                    interface_num++;
+                    len += i;
+                    pBuf += i;
+                    have_find_valid_class = true;
+                }
+            } else if (interface->bInterfaceClass == USB_CLASS_AUDIO) {
+                i = _usb_audio_parser(host_dev, interface_num, pBuf);
                 if (i < 0) {
                     log_error("---%s %d---", __func__, __LINE__);
                     len = total_len;
@@ -297,6 +344,7 @@ static int usb_descriptor_parser(struct usb_host_device *host_dev, const u8 *pBu
     return !have_find_valid_class;
 }
 
+
 /* --------------------------------------------------------------------------*/
 /**
  * @brief usb_host_suspend
@@ -315,7 +363,6 @@ void usb_host_resume(const usb_dev usb_id)
 {
     usb_h_resume(usb_id);
 }
-
 
 static u32 _usb_host_mount(const usb_dev usb_id, u32 retry, u32 reset_delay, u32 mount_timeout)
 {
@@ -473,6 +520,20 @@ static int usb_event_notify(const struct usb_host_device *host_dev, u32 ev)
                 }
                 break;
 #endif
+#if TCFG_HOST_AUDIO_ENABLE
+            case USB_CLASS_AUDIO:
+                if (have_post_event & BIT(4)) {
+                    no_send_event = 1;
+                } else {
+                    have_post_event |= BIT(4);
+                }
+                if (id == 0) {
+                    event.u.dev.value = (int)"audio0";
+                } else {
+                    event.u.dev.value = (int)"audio1";
+                }
+                break;
+#endif
             }
 
             if (!no_send_event && event.u.dev.value) {
@@ -569,6 +630,7 @@ u32 usb_host_mount(const usb_dev id, u32 retry, u32 reset_delay, u32 mount_timeo
     memset(host_dev, 0, sizeof(*host_dev));
 
     host_dev->private_data.usb_id = id;
+    usb_otg_resume(usb_id);  //打开usb host之后恢复otg检测
 
     usb_sem_init(host_dev);
     usb_h_isr_reg(usb_id, 1, 0);
@@ -672,5 +734,4 @@ u32 usb_host_remount(const usb_dev id, u32 retry, u32 delay, u32 ot, u8 notify)
 __exit_fail:
     return ret;
 }
-
 #endif

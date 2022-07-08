@@ -21,12 +21,12 @@ struct audio_drc_param {
     audio_drc_filter_cb cb;     //系数更新的回调函数，用户赋值
     u8 drc_name;                //在线调试是，根据drc_name区分更新系数,一般写0
     u8 out_32bit;               //是否支持32bit 的输入数据处理  1:使能  0：不使能
-    u16 sr;                     //数据采样率
+    u32 sr;                     //数据采样率
 };
 
 struct audio_drc {
     struct drc_ch sw_drc[2];
-    u32 sr : 16;
+    u32 sr;
     u32 channels : 2;
     u32 remain_flag : 1;
     u32 updata : 1;
@@ -57,8 +57,6 @@ int audio_drc_run(struct audio_drc *drc, s16 *data, u32 len);
 int audio_drc_close(struct audio_drc *drc);
 int audio_drc_change(struct audio_drc *drc, u8 sw);
 
-extern int drc_get_filter_info(struct audio_drc *drc, struct audio_drc_filter_info *info);
-// extern int drc_get_filter_info2(struct audio_drc_filter_info *info);
 extern void drc_app_run_check(struct audio_drc *drc);
 
 int audio_drc_run_inOut(struct audio_drc *drc, s16 *indata, s16 *data, u32 len);

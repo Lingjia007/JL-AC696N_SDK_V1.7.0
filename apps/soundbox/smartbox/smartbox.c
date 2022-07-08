@@ -6,7 +6,6 @@
 #include "system/timer.h"
 #include "app_core.h"
 #include "spp_user.h"
-#include "app_config.h"
 #include "app_task.h"
 #include "system/task.h"
 #include "smartbox/config.h"

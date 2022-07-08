@@ -23,24 +23,33 @@
 #define LOG_CLI_ENABLE
 #include "debug.h"
 
+
+static void  lcd_ui_power_on_timeout(void *p)
+{
 #if (TCFG_SPI_LCD_ENABLE)
-#include "ui/ui_style.h"
+    /* sys_key_event_enable(); */
+    /* logo_time = timer_get_ms(); */
+    /* while (timer_get_ms() - logo_time <= 2 * 1000) { //显示开机logo */
+    /* os_time_dly(10); */
+    /* } */
+
+    UI_HIDE_WINDOW(ID_WINDOW_POWER_ON);
+    UI_SHOW_WINDOW(ID_WINDOW_MAIN);
+#if TCFG_APP_BT_EN
+    app_task_switch_to(APP_BT_TASK);
+#else
+    app_task_switch_to(APP_MUSIC_TASK);
+#endif
 #endif
 
+}
 
 static void  lcd_ui_power_on()
 {
 #if (TCFG_SPI_LCD_ENABLE)
     int logo_time = 0;
     UI_SHOW_WINDOW(ID_WINDOW_POWER_ON);
-    sys_key_event_enable();
-    logo_time = timer_get_ms();
-    while (timer_get_ms() - logo_time <= 2 * 1000) { //显示开机logo
-        os_time_dly(10);
-    }
-    UI_HIDE_WINDOW(ID_WINDOW_POWER_ON);
-    UI_SHOW_WINDOW(ID_WINDOW_MAIN);
-
+    sys_timeout_add(NULL, lcd_ui_power_on_timeout, 1000);
 #endif
 }
 
@@ -52,11 +61,20 @@ static int power_on_init(void)
     return 0;
 #endif
 
-    printf("----->%s, %d\n", __FUNCTION__, __LINE__);
 #if TCFG_APP_BT_EN
     app_task_switch_to(APP_BT_TASK);
 #else
-    app_task_switch_to(APP_MUSIC_TASK);
+
+#if TCFG_USB_APPLE_DOCK_EN //苹果iap协议使用pc模式
+    app_task_switch_to(APP_PC_TASK);
+#else
+    app_task_switch_to(APP_SLEEP_TASK);
+    /* app_task_switch_to(APP_PC_TASK); */
+    /* app_task_switch_to(APP_MUSIC_TASK); */
+    /* app_task_switch_to(APP_IDLE_TASK); */
+    /* app_task_switch_to(APP_LINEIN_TASK);//如果带检测，设备不在线，则不跳转 */
+#endif
+
 #endif
 
     return 0;

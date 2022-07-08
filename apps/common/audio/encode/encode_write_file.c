@@ -5,7 +5,7 @@
 #include "dev_manager.h"
 #include "app_config.h"
 #include "spi/nor_fs.h"
-
+#include "rec_nor/nor_interface.h"
 
 #if TCFG_ENC_WRITE_FILE_ENABLE
 
@@ -42,7 +42,7 @@ struct enc_write_file{
 
 static volatile u32 enc_file_index = (u32) - 1;
 static volatile u32 enc_file_coding_type = 0;
-
+extern u8 record_part;
 void last_enc_file_codeing_type_save(u32 type)
 {
 	enc_file_coding_type = type;
@@ -52,25 +52,28 @@ void last_enc_file_codeing_type_save(u32 type)
 int last_enc_file_path_get(char path[64])
 {
 #if TCFG_NOR_REC || FLASH_INSIDE_REC_ENABLE
-    int index = 0;
+	int index = 0;
     char logo[20] = {0};
+
+#if TCFG_NOR_REC
     strcpy(logo, "rec_nor");
-    index = nor_get_index();
-#if FLASH_INSIDE_REC_ENABLE
+    sprintf(path, "%s%s%s", dev_manager_get_root_path_by_logo(logo), REC_FOLDER_NAME"/AC69****",".WAV");
+#elif FLASH_INSIDE_REC_ENABLE
+    char index_str[5] = {0};
     index = flashinsize_rec_get_index();
     memset(logo, 0, 20);
+    memset(path, 0, 64);
     strcpy(logo, "rec_sdfile");
-#endif
 
-    char index_str[5] = {0};
-    index_str[0] = index / 1000 + '0';
+	index_str[0] = index / 1000 + '0';
     index_str[1] = index % 1000 / 100 + '0';
     index_str[2] = index % 100 / 10 + '0';
     index_str[3] = index % 10 + '0';
-
     sprintf(path, "%s%s%s%s", dev_manager_get_root_path_by_logo(logo), REC_FOLDER_NAME"/AC69", index_str, ".WAV");
-    y_printf("rec file =%s\n", path);
+#endif
+    printf("rec file =%s\n", path);
     return 0;
+
 #else
 
     char index_str[5] = {0};
@@ -125,8 +128,9 @@ static void enc_write_file_task(void *p)
                 wfil->file_size = fpos(wfil->file);
 #if TCFG_NOR_REC || FLASH_INSIDE_REC_ENABLE
                 int max_capacity = 0;
-                max_capacity =  nor_get_capacity();
-#if FLASH_INSIDE_REC_ENABLE
+#if TCFG_NOR_REC
+                max_capacity =  get_rec_capacity(wfil->file);
+#elif FLASH_INSIDE_REC_ENABLE
                 max_capacity = flashinsize_rec_get_capacity();
 #endif
                 if (wfil->file_size + len > (max_capacity - 4096)) {
@@ -248,17 +252,14 @@ static char *create_path(char *path, char *root_path, const char *folder, const 
     strcat(path, folder);
     strcat(path, "/");
     strcat(path, filename);
-#if TCFG_NOR_REC || FLASH_INSIDE_REC_ENABLE
+#if TCFG_NOR_REC
+#elif FLASH_INSIDE_REC_ENABLE
     int index = 0;
     int last_num = -1;
     char *file_num_str;
-#if FLASH_INSIDE_REC_ENABLE
+
     index = sdfile_rec_scan_ex();
-#else
-    /* clear_norfs_fileindex(); */
-    index = recfs_scan_ex();
-#endif
-    last_num = index + 1;
+	last_num = index + 1;
     file_num_str = strrchr(path, '.') - 4;
 
     if (last_num > 9999) {
@@ -269,8 +270,7 @@ static char *create_path(char *path, char *root_path, const char *folder, const 
     file_num_str[2] = last_num % 100 / 10 + '0';
     file_num_str[3] = last_num % 10 + '0';
 #endif
-    r_printf(">>>[test]:create path =%s\n", path);
-
+    printf(">>>[test]:create path =%s\n", path);
     return path;
 }
 
@@ -296,6 +296,7 @@ void *enc_write_file_open(char *logo, const char *folder, const char *filename)
     wfil->filename = filename;
     char *path = NULL;
 	u32 path_len = get_creat_path_len(root_path, folder, filename);
+	printf("path_len %d\n", path_len);
     path = zalloc(path_len);
 	if(path == NULL){
         goto _exit;
@@ -322,7 +323,9 @@ void *enc_write_file_open(char *logo, const char *folder, const char *filename)
     return wfil;
 
 _exit:
+	printf("\n--func=%s, line=%d\n", __FUNCTION__, __LINE__);
     enc_write_file_close(wfil);
+	printf("\n--func=%s, line=%d\n", __FUNCTION__, __LINE__);
     return NULL;
 }
 

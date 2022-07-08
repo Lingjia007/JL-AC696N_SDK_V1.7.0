@@ -90,6 +90,11 @@ enum {
 
     DONGLE_ENC_CLK,
 
+    SCAN_DISK_CLK,
+    SPECTRUM_CLK,
+
+    LOCALTWS_CLK,
+
     ENUM_MAX_CLK = 63	,
 };
 

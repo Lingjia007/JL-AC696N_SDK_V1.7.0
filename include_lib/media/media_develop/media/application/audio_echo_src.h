@@ -14,7 +14,7 @@ typedef struct _ECHO_SRC_API_STRUCT_ {
     int process_len;
     u8 run_en;
     s16 src_adj_step;
-    u32 original_in_src;
+    u32 original_out_src;
     u32 out_buf_len;
 } ECHO_SRC_API_STRUCT;
 

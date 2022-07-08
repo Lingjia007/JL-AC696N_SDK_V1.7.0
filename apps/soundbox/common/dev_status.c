@@ -3,7 +3,9 @@
 #include "dev_update.h"
 #include "app_config.h"
 #include "dev_multiplex_api.h"
+#include "app_task.h"
 #include "smartbox/smartbox.h"
+#include "music/music.h"
 
 
 usb_dev g_usb_id = (usb_dev) - 1;
@@ -25,7 +27,7 @@ static int dev_manager_add_prepare(struct sys_event *event)
         //传入0 sd0 1：sd1
         mult_sd_online_mount_before(!!((int)event->arg - DRIVER_EVENT_FROM_SD0), g_usb_id);
         break;
-#if TCFG_UDISK_ENABLE
+#if TCFG_UDISK_ENABLE || TCFG_HOST_AUDIO_ENABLE
     case DEVICE_EVENT_FROM_OTG:
         ///host mount
         mult_usb_mount_before(g_usb_id);
@@ -83,7 +85,7 @@ static int dev_manager_del_prepare(struct sys_event *event)
     case DRIVER_EVENT_FROM_SD2:
         mult_sd_offline_before((char *)event->u.dev.value, g_usb_id);
         break;
-#if TCFG_UDISK_ENABLE
+#if TCFG_UDISK_ENABLE || TCFG_HOST_AUDIO_ENABLE
     case DEVICE_EVENT_FROM_OTG:
         ///host umount
         usb_host_unmount(g_usb_id);
@@ -148,7 +150,7 @@ int dev_status_event_filter(struct sys_event *event)
             del = (char *)event->u.dev.value;
         }
         break;
-#if TCFG_UDISK_ENABLE
+#if TCFG_UDISK_ENABLE || TCFG_HOST_AUDIO_ENABLE
     case DEVICE_EVENT_FROM_OTG:
         printf("DEVICE_EVENT_FROM_OTG %d", event->u.dev.event);
         g_usb_id = ((char *)event->u.dev.value)[2] - '0';
@@ -179,10 +181,15 @@ int dev_status_event_filter(struct sys_event *event)
         if (!err) {
             err = dev_manager_add(add);
             if (!err) {
+#if (MUSIC_DEV_ONLINE_START_AFTER_MOUNT_EN)
+                music_task_dev_online_start(add);
+#endif
+#if (TCFG_DEV_UPDATE_IF_NOFILE_ENABLE == 0)
                 if (app_check_curr_task(APP_PC_TASK) == false) {
                     ///检查设备升级
                     dev_update_check(add);
                 }
+#endif/*TCFG_DEV_UPDATE_IF_NOFILE_ENABLE*/
             } else {
                 ret = false;
             }

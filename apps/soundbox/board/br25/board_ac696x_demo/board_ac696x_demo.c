@@ -27,6 +27,8 @@
 #include "asm/spi.h"
 #include "ui_manage.h"
 #include "spi/nor_fs.h"
+#include "audio_link.h"
+#include "fs/virfat_flash.h"
 
 #define LOG_TAG_CONST       BOARD
 #define LOG_TAG             "[BOARD]"
@@ -165,6 +167,28 @@ CHARGE_PLATFORM_DATA_BEGIN(charge_data)
 CHARGE_PLATFORM_DATA_END()
 #endif//TCFG_CHARGE_ENABLE
 
+
+#if TCFG_IIS_ENABLE
+ALINK_PARM alink_param = {
+    .port_select = ALINK0_PORTA,            //MCLK:PA2 SCLK:PA3  LRCK:PA4 CH0:PA0 CH1:PA1 CH2:PA5 CH3:PA6
+    /* .port_select = ALINK0_PORTB,            //MCLK:PC2 SCLK:PA5  LRCK:PA6 CH0:PA0 CH1:PA2 CH2:PA3 CH3:PA4 */
+    .ch_cfg[0].enable = 1,
+    .ch_cfg[1].enable = 1,
+    .mode = ALINK_MD_IIS,
+#if TCFG_IIS_MODE
+    .role = ALINK_ROLE_SLAVE,
+#else
+    .role = ALINK_ROLE_MASTER,
+#endif
+    .clk_mode = ALINK_CLK_FALL_UPDATE_RAISE_SAMPLE,
+    .bitwide = ALINK_LEN_16BIT,
+    .sclk_per_frame = ALINK_FRAME_64SCLK,
+    .dma_len = ALNK_BUF_POINTS_NUM * 2 * 2 * 2,
+    .sample_rate = TCFG_IIS_OUTPUT_SR,
+};
+#endif
+
+
 /************************** DAC ****************************/
 #if TCFG_AUDIO_DAC_ENABLE
 struct dac_platform_data dac_data = {
@@ -196,7 +220,7 @@ struct adc_platform_data adc_data = {
 	.mic_ldo_isel   = TCFG_AUDIO_ADC_LDO_SEL,
 /*MIC 是否省隔直电容：
     0: 不省电容  1: 省电容 */
-	.mic_capless    = 0,
+	.mic_capless    = TCFG_MIC_CAPLESS_ENABLE,
 /*MIC免电容方案需要设置，影响MIC的偏置电压
     21:1.18K	20:1.42K 	19:1.55K 	18:1.99K 	17:2.2K 	16:2.4K 	15:2.6K		14:2.91K	13:3.05K 	12:3.5K 	11:3.73K
 	10:3.91K  	9:4.41K 	8:5.0K  	7:5.6K		6:6K		5:6.5K		4:7K		3:7.6K		2:8.0K		1:8.5K				*/
@@ -593,8 +617,9 @@ NORFLASH_DEV_PLATFORM_DATA_BEGIN(norflash_norfs_dev_data)
 #elif (TCFG_FLASH_DEV_SPI_HW_NUM == 2)
     .spi_pdata      = &spi2_p_data,
 #endif
-    .start_addr     = 1*1024*1024,
-    .size           = 1*1024*1024,
+    /* .start_addr     = 1*1024*1024, */
+    .start_addr     = 0,
+    .size           = 4*1024*1024,
 NORFLASH_DEV_PLATFORM_DATA_END()
 #endif
 
@@ -667,6 +692,10 @@ REGISTER_DEVICES(device_table) = {
 /*     { "charge", &charge_dev_ops, (void *)&charge_data }, */
 /* #endif */
 
+#if TCFG_VIRFAT_FLASH_ENABLE
+	{ "virfat_flash", 	&virfat_flash_dev_ops, 	(void *)"res_nor"},
+#endif
+
 #if TCFG_SD0_ENABLE
 	{ "sd0", 	&sd_dev_ops, 	(void *) &sd0_data},
 #endif
@@ -685,7 +714,11 @@ REGISTER_DEVICES(device_table) = {
     { "udisk0",   &mass_storage_ops , NULL},
 #endif
 #if TCFG_RTC_ENABLE
+#if TCFG_USE_FAKE_RTC
+    { "rtc",   &rtc_simulate_ops , (void *)&rtc_data},
+#else
     { "rtc",   &rtc_dev_ops , (void *)&rtc_data},
+#endif
 #endif
 
 #if TCFG_NORFLASH_DEV_ENABLE
@@ -712,7 +745,7 @@ const struct low_power_param power_param = {
     .vddiom_lev     = TCFG_LOWPOWER_VDDIOM_LEVEL,          //强VDDIO等级,可选：2.0V  2.2V  2.4V  2.6V  2.8V  3.0V  3.2V  3.6V
     .vddiow_lev     = TCFG_LOWPOWER_VDDIOW_LEVEL,          //弱VDDIO等级,可选：2.1V  2.4V  2.8V  3.2V
 	.osc_type       = OSC_TYPE_BT_OSC ,
-#if TCFG_RTC_ENABLE
+#if TCFG_USE_FAKE_RTC
 	.fake_rtc  = 1,
 #endif
 };
@@ -838,43 +871,6 @@ static void board_devices_init(void)
 	return;
 }
 
-void adkey_reuse_exit_callback(u32 ch)//adkey复用，把IO设置为led模式
-{
-#if TCFG_ADKEY_LED_IO_REUSE
-	if(ch == TCFG_ADKEY_AD_CHANNEL){
-
-		gpio_set_pull_up(TCFG_ADKEY_PORT,1);
-		gpio_set_pull_down(TCFG_ADKEY_PORT,1);
-		gpio_set_die(TCFG_ADKEY_PORT,1);
-		gpio_set_output_value(TCFG_ADKEY_PORT,1);
-		gpio_set_direction(TCFG_ADKEY_PORT,0);
-
-	}
-
-#endif
-
-
-}
-void adkey_reuse_enter_callback(u32 ch)//adkey复用，把IO设置为adkey模式
-{
-#if TCFG_ADKEY_LED_IO_REUSE
-	if(ch == TCFG_ADKEY_AD_CHANNEL){
-
-		gpio_set_die(TCFG_ADKEY_PORT, 0);
-		gpio_set_direction(TCFG_ADKEY_PORT, 1);
-		gpio_set_pull_down(TCFG_ADKEY_PORT, 0);
-		if (TCFG_ADKEY_EXTERN_UP_ENABLE) {
-			gpio_set_pull_up(TCFG_ADKEY_PORT, 0);
-		} else {
-			gpio_set_pull_up(TCFG_ADKEY_PORT, 1);
-		}
-
-	}
-
-
-#endif
-}
-
 void uartSendInit();
 extern void alarm_init();
 extern void cfg_file_parse(u8 idx);
@@ -907,10 +903,6 @@ void board_init()
 #if TCFG_CHARGE_ENABLE
     extern int charge_init(const struct dev_node *node, void *arg);
     charge_init(NULL, (void *)&charge_data);
-#endif
-
-#if TCFG_ADKEY_LED_IO_REUSE
-	adkey_reuse_set_callback(adkey_reuse_enter_callback,adkey_reuse_exit_callback);
 #endif
 
 	if(get_charge_online_flag()){
@@ -952,6 +944,8 @@ void board_set_soft_poweroff(void)
 {
     u32 porta_value = 0xffff;
     u32 portb_value = 0xfffe;
+
+    gpio_write(MIC_HW_IO, 0);
 
     key_wakeup_enable();
     gpio_dir(GPIOA, 0, 16, porta_value, GPIO_OR);
@@ -1043,6 +1037,19 @@ void board_power_init(void)
 
 #if (!TCFG_IOKEY_ENABLE && !TCFG_ADKEY_ENABLE)
     charge_check_and_set_pinr(0);
+#endif
+
+#if USER_UART_UPDATE_ENABLE
+        {
+#include "uart_update.h"
+            uart_update_cfg  update_cfg = {
+                .rx = IO_PORTA_02,
+                .tx = IO_PORTA_03,
+                .output_channel = CH1_UT1_TX,
+                .input_channel = INPUT_CH0
+            };
+            uart_update_init(&update_cfg);
+        }
 #endif
 }
 

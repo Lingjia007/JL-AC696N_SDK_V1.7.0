@@ -16,14 +16,16 @@ typedef enum {
     COLOR_LED_MODE_NICE_EMOTION					= 9,
     COLOR_LED_MODE_SUNSET						= 10,
     COLOR_LED_MODE_FOLLOW_MUSIC					= 11,
-    COLOR_LED_MODE_COLORFUL_TWINKLE				= 12,
-    COLOR_LED_MODE_TWINKLE						= 13,
-    COLOR_LED_MODE_LIGHT						= 14,
+    COLOR_LED_MODE_LIGHT						= 12,
+    COLOR_LED_MODE_COLORFUL_TWINKLE				= 13,
+    COLOR_LED_MODE_TWINKLE						= 14,
 } COLOR_LED_MODE;
+
+#define TWINKLE_FAST			0
 #define TWINKLE_SLOW			1
 #define TWINKLE_MID				2
-#define TWINKLE_FAST			3
-#define TWINKLE_FOLLOW_MUSIC 	4
+#define TWINKLE_FOLLOW_MUSIC 	3
+#define TWINKLE_PAUSE			4
 
 #define TWINKLE_SLOW_FRE		900
 #define TWINKLE_MID_FRE			600
@@ -46,4 +48,5 @@ typedef enum {
 };
 
 void color_led_init(void *data);
+int color_led_set_api(u8 mode, u8 fre_mode, u32 color);
 #endif

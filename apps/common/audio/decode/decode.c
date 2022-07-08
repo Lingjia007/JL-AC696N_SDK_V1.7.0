@@ -9,8 +9,20 @@
 extern struct audio_decoder_task decode_task;
 extern struct audio_mixer mixer;
 extern struct audio_dac_hdl dac_hdl;
+#if AUDIO_DAC_MULTI_CHANNEL_ENABLE
+extern struct audio_dac_channel default_dac;
+#endif
+
+extern const int audio_dec_app_mix_en;
 
 extern u32 audio_output_channel_num(void);
+
+//////////////////////////////////////////////////////////////////////////////
+struct audio_dec_app_audio_state_hdl {
+    struct audio_mixer 			*p_mixer;
+    u32 dec_mix : 1;	// 1:叠加模式
+    u32 flag;
+};
 
 //////////////////////////////////////////////////////////////////////////////
 const struct audio_dec_format_hdl decode_format_list[] = {
@@ -25,14 +37,35 @@ const struct audio_dec_format_hdl decode_format_list[] = {
     {0, 0},
 };
 
+#if defined(CONFIG_MEDIA_DEVELOP_ENABLE)
+static struct audio_stream_entry *audio_dec_app_entries[2] = {NULL};
+#endif
+
 //////////////////////////////////////////////////////////////////////////////
 
 int audio_dec_app_create_param_init(struct audio_dec_app_hdl *dec)
 {
     dec->p_decode_task = &decode_task;
-    dec->p_mixer = &mixer;
 #if defined(CONFIG_MEDIA_DEVELOP_ENABLE)
-    dec->out_ch_num = audio_output_channel_num();
+    if (!audio_dec_app_mix_en) {
+#if AUDIO_DAC_MULTI_CHANNEL_ENABLE
+        audio_dec_app_entries[0] = &default_dac.entry;
+#else
+        audio_dec_app_entries[0] = &dac_hdl.entry;
+#endif
+        dec->entries = audio_dec_app_entries;
+    } else
+#endif
+    {
+        dec->p_mixer = &mixer;
+    }
+#if defined(CONFIG_MEDIA_DEVELOP_ENABLE)
+    u8 dac_connect_mode =  app_audio_output_mode_get();
+    if (dac_connect_mode == DAC_OUTPUT_FRONT_LR_REAR_LR) {
+        dec->out_ch_num = 4;
+    } else {
+        dec->out_ch_num = audio_output_channel_num();
+    }
 #else
     dec->p_dac_hdl = &dac_hdl;
 #endif
@@ -69,17 +102,17 @@ int audio_dec_app_audio_state_switch(struct audio_dec_app_hdl *dec, u32 flag)
     return 0;
 }
 
-int audio_dec_app_audio_state_exit(struct audio_dec_app_hdl *dec, u32 flag)
+int audio_dec_app_audio_state_exit(struct audio_dec_app_audio_state_hdl *p_aud_state)
 {
     u8 need_set_audio = 1;
-    /* if ((dec->dec_mix) && (audio_mixer_get_ch_num(dec->p_mixer) > 1)) { */
+    /* if ((p_aud_state->dec_mix) && (audio_mixer_get_ch_num(p_aud_state->p_mixer) > 1)) { */
     /* need_set_audio = 0; */
     /* } */
     /* if (app_audio_get_state() == APP_AUDIO_STATE_IDLE) { */
     /* need_set_audio = 1; */
     /* } */
     if (need_set_audio) {
-        if (flag == AUDIO_DEC_FILE_FLAG_AUDIO_STATE_MUSIC) {
+        if (p_aud_state->flag == AUDIO_DEC_FILE_FLAG_AUDIO_STATE_MUSIC) {
             app_audio_state_exit(APP_AUDIO_STATE_MUSIC);
         } else {
             app_audio_state_exit(APP_AUDIO_STATE_WTONE);
@@ -96,8 +129,12 @@ int audio_dec_file_app_init_ok(struct audio_dec_file_app_hdl *file_dec)
 
 int audio_dec_file_app_play_end(struct audio_dec_file_app_hdl *file_dec)
 {
-    audio_dec_app_audio_state_exit(file_dec->dec, file_dec->flag & AUDIO_DEC_FILE_FLAG_AUDIO_STATE_MASK);
+    struct audio_dec_app_audio_state_hdl aud_state = {0};
+    aud_state.p_mixer = file_dec->dec->p_mixer;
+    aud_state.dec_mix = file_dec->dec->dec_mix;
+    aud_state.flag = file_dec->flag & AUDIO_DEC_FILE_FLAG_AUDIO_STATE_MASK;
     audio_dec_file_app_close(file_dec);
+    audio_dec_app_audio_state_exit(&aud_state);
     return 0;
 }
 
@@ -108,8 +145,12 @@ int audio_dec_sine_app_init_ok(struct audio_dec_sine_app_hdl *sine_dec)
 }
 int audio_dec_sine_app_play_end(struct audio_dec_sine_app_hdl *sine_dec)
 {
-    audio_dec_app_audio_state_exit(sine_dec->dec, sine_dec->flag & AUDIO_DEC_FILE_FLAG_AUDIO_STATE_MASK);
+    struct audio_dec_app_audio_state_hdl aud_state = {0};
+    aud_state.p_mixer = sine_dec->dec->p_mixer;
+    aud_state.dec_mix = sine_dec->dec->dec_mix;
+    aud_state.flag = sine_dec->flag & AUDIO_DEC_FILE_FLAG_AUDIO_STATE_MASK;
     audio_dec_sine_app_close(sine_dec);
+    audio_dec_app_audio_state_exit(&aud_state);
     return 0;
 }
 

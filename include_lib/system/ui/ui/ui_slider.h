@@ -33,6 +33,7 @@ struct ui_slider {
 
 void ui_slider_enable();
 int ui_slider_set_persent_by_id(int id, int persent);
+int ui_slider_set_persent(struct ui_slider *slider, int persent);
 
 #endif
 

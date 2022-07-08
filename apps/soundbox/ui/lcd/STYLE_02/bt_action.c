@@ -1,6 +1,6 @@
 #include "ui/ui.h"
 #include "app_config.h"
-#include "ui/ui_style.h"
+#include "ui/ui_api.h"
 #include "app_task.h"
 #include "system/timer.h"
 #include "key_event_deal.h"
@@ -15,28 +15,53 @@
 #include "audio_eq.h"
 #endif
 
-
-#if (TCFG_SPI_LCD_ENABLE)
+#if (defined(TCFG_SPI_LCD_ENABLE) && (TCFG_SPI_LCD_ENABLE))
 
 #define STYLE_NAME  JL
 
-extern int ui_hide_main(int id);
-extern int ui_show_main(int id);
+REGISTER_UI_STYLE(STYLE_NAME)
+
 extern void key_ui_takeover(u8 on);
-extern u8 get_bt_connect_status(void);
 extern u8 bt_sco_state(void);
-extern void volume_up(void);
-extern void volume_down(void);
 extern void power_off_deal(struct sys_event *event, u8 step);
+static int music_vol_handler(const char *type, u32 arg);
 
 static int bt_status_handler(const char *type, u32 arg)
 {
-    if (arg) {
-        ui_pic_show_image_by_id(BT_STATUS_PIC, 1);
-        ui_text_show_index_by_id(BT_STATUS_TEXT, 1);
-    } else {
-        ui_pic_show_image_by_id(BT_STATUS_PIC, 0);
-        ui_text_show_index_by_id(BT_STATUS_TEXT, 0);
+    if (ui_get_disp_status_by_id(BT_MENU_LAYOUT) == true) {
+        return -1;
+    }
+
+    if (ui_get_disp_status_by_id(BT_VOL_LAYOUT) == true) {
+        return -1;
+    }
+
+    if (type && (!strcmp(type, "event"))) {
+        switch (arg) {
+        case BT_STATUS_SECOND_CONNECTED:
+        case BT_STATUS_FIRST_CONNECTED:
+            printf("%s %d\n", __func__, __LINE__);
+            ui_pic_show_image_by_id(BT_STATUS_PIC, 1);
+            ui_text_show_index_by_id(BT_STATUS_TEXT, 1);
+            break;
+        case BT_STATUS_FIRST_DISCONNECT:
+        case BT_STATUS_SECOND_DISCONNECT:
+            printf("%s %d\n", __func__, __LINE__);
+            ui_pic_show_image_by_id(BT_STATUS_PIC, 0);
+            ui_text_show_index_by_id(BT_STATUS_TEXT, 0);
+            break;
+        case BT_STATUS_A2DP_MEDIA_START:
+            printf("%s %d\n", __func__, __LINE__);
+            ui_pic_show_image_by_id(BT_STATUS_PIC, 1);
+            ui_text_show_index_by_id(BT_STATUS_TEXT, 2);
+            break;
+        case BT_STATUS_A2DP_MEDIA_STOP:
+            printf("%s %d\n", __func__, __LINE__);
+            ui_pic_show_image_by_id(BT_STATUS_PIC, 1);
+            ui_text_show_index_by_id(BT_STATUS_TEXT, 1);
+            break;
+
+        }
     }
     return 0;
 }
@@ -50,30 +75,10 @@ static int bt_status_handler(const char *type, u32 arg)
 
 static const struct uimsg_handl ui_msg_handler[] = {
     { "bt_status",        bt_status_handler     }, /* 设置音量 */
+    { "music_vol",        music_vol_handler     }, /* 显示音量 */
     { NULL, NULL},      /* 必须以此结尾！ */
 };
 
-
-
-static u8 last_status = 0;
-static void bt_status_check(void *p)
-{
-    u8 status = get_bt_connect_status();
-    if (status == last_status) {
-        return;
-    }
-    if (status ==  BT_STATUS_WAITINT_CONN) {
-        ui_pic_show_image_by_id(BT_STATUS_PIC, 0);
-        ui_text_show_index_by_id(BT_STATUS_TEXT, 0);
-    } else if (status == BT_STATUS_PLAYING_MUSIC) {
-        ui_pic_show_image_by_id(BT_STATUS_PIC, 1);
-        ui_text_show_index_by_id(BT_STATUS_TEXT, 2);
-    } else {
-        ui_pic_show_image_by_id(BT_STATUS_PIC, 1);
-        ui_text_show_index_by_id(BT_STATUS_TEXT, 1);
-    }
-    last_status = status;
-}
 
 
 
@@ -89,16 +94,11 @@ static int bt_mode_onchange(void *ctr, enum element_change_event e, void *arg)
     static int bt_status_timer = 0;
     switch (e) {
     case ON_CHANGE_INIT:
-        puts("\n***bt_mode_onchange***\n");
-        key_ui_takeover(1);
+        puts("\n***!!!!!!!!!!!! >>>>>>>>>>>>>>>>>>bt_mode_onchange***\n");
         ui_register_msg_handler(ID_WINDOW_BT, ui_msg_handler);//注册消息交互的回调
-        last_status = 0;
-        if (!bt_status_timer) {
-            bt_status_timer = sys_timer_add(NULL, bt_status_check, 500);
-        }
         /*
-         * 注册APP消息响应
-         */
+          * 注册APP消息响应
+          */
         break;
     case ON_CHANGE_RELEASE:
 
@@ -122,30 +122,51 @@ REGISTER_UI_EVENT_HANDLER(ID_WINDOW_BT)
 };
 
 
-static int bt_status_pic_onchange(void *_ctrl, enum element_change_event event, void *arg)
-{
-    struct ui_pic *pic = (struct ui_pic *)_ctrl;
 
-    switch (event) {
+static void bt_status_check(void *p)
+{
+    u8 status = get_bt_connect_status();
+
+    if (status ==  BT_STATUS_WAITINT_CONN) {
+        ui_pic_show_image_by_id(BT_STATUS_PIC, 0);
+        ui_text_show_index_by_id(BT_STATUS_TEXT, 0);
+    } else if (status == BT_STATUS_PLAYING_MUSIC) {
+        ui_pic_show_image_by_id(BT_STATUS_PIC, 1);
+        ui_text_show_index_by_id(BT_STATUS_TEXT, 2);
+    } else {
+        ui_pic_show_image_by_id(BT_STATUS_PIC, 1);
+        ui_text_show_index_by_id(BT_STATUS_TEXT, 1);
+    }
+}
+
+
+
+
+static int bt_layout_onchange(void *ctr, enum element_change_event e, void *arg)
+{
+    struct layout *layout = (struct layout *)ctr;
+    switch (e) {
     case ON_CHANGE_INIT:
         break;
+
+    case ON_CHANGE_FIRST_SHOW:
+        ui_set_call(bt_status_check, 0);
+        break;
+
     case ON_CHANGE_SHOW_POST:
-        if (get_bt_connect_status() ==  BT_STATUS_WAITINT_CONN) {
-            /* ui_pic_show_image_by_id(BT_STATUS_PIC,0); */
-        } else {
-            /* ui_pic_show_image_by_id(BT_STATUS_PIC,1); */
-        }
+        //有显示动作
+        break;
+
+    case ON_CHANGE_RELEASE:
         break;
     default:
         return FALSE;
     }
     return FALSE;
 }
-REGISTER_UI_EVENT_HANDLER(BT_STATUS_PIC)
-.onchange = bt_status_pic_onchange,
-};
 
-static void bt_vol_timeout(void *p);
+
+
 static int bt_layout_onkey(void *ctr, struct element_key_event *e)
 {
     printf("bt_layout_onkey %d\n", e->value);
@@ -158,11 +179,11 @@ static int bt_layout_onkey(void *ctr, struct element_key_event *e)
         break;
     case KEY_UP:
         r_printf("BT_MUSIC_PREV\n");
-        user_send_cmd_prepare(USER_CTRL_AVCTP_OPID_PREV, 0, NULL);
+        app_task_put_key_msg(KEY_MUSIC_PREV, 0);
         break;
     case KEY_DOWN:
         r_printf("BT_MUSIC_NEXT\n");
-        user_send_cmd_prepare(USER_CTRL_AVCTP_OPID_NEXT, 0, NULL);
+        app_task_put_key_msg(KEY_MUSIC_NEXT, 0);
         break;
     case KEY_VOLUME_INC:
     case KEY_VOLUME_DEC:
@@ -172,37 +193,24 @@ static int bt_layout_onkey(void *ctr, struct element_key_event *e)
         break;
     case KEY_OK:
         r_printf("BT_MUSIC_PP\n");
-        if ((get_call_status() == BT_CALL_OUTGOING) ||
-            (get_call_status() == BT_CALL_ALERT)) {
-            user_send_cmd_prepare(USER_CTRL_HFP_CALL_HANGUP, 0, NULL);
-        } else if (get_call_status() == BT_CALL_INCOMING) {
-            user_send_cmd_prepare(USER_CTRL_HFP_CALL_ANSWER, 0, NULL);
-        } else if (get_call_status() == BT_CALL_ACTIVE) {
-            user_send_cmd_prepare(USER_CTRL_HFP_CALL_HANGUP, 0, NULL);
-        } else {
-            user_send_cmd_prepare(USER_CTRL_AVCTP_OPID_PLAY, 0, NULL);
-        }
+        app_task_put_key_msg(KEY_MUSIC_PP, 0);
         break;
     case KEY_MODE:
         ui_hide_main(ID_WINDOW_BT);
-        ui_show_main(ID_WINDOW_MAIN);
-        break;
-    case KEY_POWER_START:
-    case KEY_POWER:
-        power_off_deal(NULL, e->value - KEY_POWER_START);
+        ui_show_main(ID_WINDOW_SYS);
         break;
     default:
         return false;
         break;
     }
-    return false;
+    return TRUE;
 }
 
 
 
 
 REGISTER_UI_EVENT_HANDLER(BT_LAYOUT)
-.onchange = NULL,
+.onchange = bt_layout_onchange,
  .onkey = bt_layout_onkey,
   .ontouch = NULL,
 };
@@ -218,23 +226,44 @@ static void bt_vol_timeout(void *p)
     bt_timer = 0;
 }
 
+static int music_vol_handler(const char *type, u32 arg)
+{
+    struct unumber num;
+    if (type && (!strcmp(type, "vol"))) {
+        if (ui_get_disp_status_by_id(BT_VOL_LAYOUT) == TRUE) {
+            num.type = TYPE_NUM;
+            num.numbs =  1;
+            num.number[0] = arg;
+            ui_number_update_by_id(BT_VOL_NUM, &num);
+        }
+    }
+    return 0;
+}
 
+
+
+static void vol_init(int id)
+{
+    struct unumber num;
+    num.type = TYPE_NUM;
+    num.numbs =  1;
+    num.number[0] = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);
+    ui_number_update_by_id(BT_VOL_NUM, &num);
+}
 
 static int bt_vol_layout_onchange(void *ctr, enum element_change_event e, void *arg)
 {
     struct layout *layout = (struct layout *)ctr;
-    struct unumber num;
     switch (e) {
     case ON_CHANGE_INIT:
         if (!bt_timer) {
             bt_timer  = sys_timeout_add((void *)layout->elm.id, bt_vol_timeout, 3000);
         }
+        layout_on_focus(layout);//设置焦点在本布局(如果布局下还有列表，焦点会最后显示出的列表这里，防止焦点不在，可以把焦点控制在本布局)
         break;
 
     case ON_CHANGE_FIRST_SHOW:
-        num.numbs =  1;
-        num.number[0] = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);
-        ui_number_update_by_id(BT_VOL_NUM, &num);
+        ui_set_call(vol_init, 0);
         break;
 
     case ON_CHANGE_SHOW_POST:
@@ -246,6 +275,7 @@ static int bt_vol_layout_onchange(void *ctr, enum element_change_event e, void *
             sys_timeout_del(bt_timer);
             bt_timer = 0;
         }
+        layout_lose_focus(layout);//失去本焦点
         break;
     default:
         return FALSE;
@@ -259,8 +289,6 @@ static int bt_vol_layout_onchange(void *ctr, enum element_change_event e, void *
 static int bt_vol_layout_onkey(void *ctr, struct element_key_event *e)
 {
     printf("bt_vol_layout_onkey %d\n", e->value);
-    struct unumber num;
-    u8 vol;
 
     if (bt_timer) {
         sys_timer_modify(bt_timer, 3000);
@@ -271,27 +299,11 @@ static int bt_vol_layout_onkey(void *ctr, struct element_key_event *e)
         break;
     case KEY_DOWN:
     case KEY_VOLUME_INC:
-        if (get_call_status() == BT_CALL_ACTIVE && bt_sco_state() == 0) {
-            break;
-        }
-        volume_up();
-        vol = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);
-        num.numbs =  1;
-        num.number[0] = vol;
-        ui_number_update_by_id(BT_VOL_NUM, &num);
-
+        app_task_put_key_msg(KEY_VOL_DOWN, 0);
         break;
     case KEY_UP:
     case KEY_VOLUME_DEC:
-        if (get_call_status() == BT_CALL_ACTIVE && bt_sco_state() == 0) {
-            break;
-        }
-        volume_down();
-        vol = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);
-        num.numbs =  1;
-        num.number[0] = vol;
-        ui_number_update_by_id(BT_VOL_NUM, &num);
-
+        app_task_put_key_msg(KEY_VOL_UP, 0);
         break;
     default:
         return false;
@@ -383,6 +395,48 @@ static const int eq_mode_pic[] = {
 };
 
 
+#if TCFG_EQ_ENABLE
+static int eq_pic_common_onchange(void *_ctrl, enum element_change_event event, void *arg)
+{
+    struct ui_pic *pic = (struct ui_pic *)_ctrl;
+    switch (event) {
+    case ON_CHANGE_INIT:
+        if (pic->elm.id == eq_mode_pic[eq_mode_get_cur() % 6]) {
+            ui_pic_set_image_index(pic, 1);
+        }
+        break;
+    case ON_CHANGE_SHOW_POST:
+        break;
+    default:
+        return FALSE;
+    }
+    return FALSE;
+}
+
+REGISTER_UI_EVENT_HANDLER(BT_EQ_NORMAL_PIC)
+.onchange = eq_pic_common_onchange,
+};
+REGISTER_UI_EVENT_HANDLER(BT_EQ_ROCK_PIC)
+.onchange = eq_pic_common_onchange,
+};
+REGISTER_UI_EVENT_HANDLER(BT_EQ_POP_PIC)
+.onchange = eq_pic_common_onchange,
+};
+REGISTER_UI_EVENT_HANDLER(BT_EQ_CLASSIC_PIC)
+.onchange = eq_pic_common_onchange,
+};
+REGISTER_UI_EVENT_HANDLER(BT_EQ_JAZZ_PIC)
+.onchange = eq_pic_common_onchange,
+};
+REGISTER_UI_EVENT_HANDLER(BT_EQ_COUNTRY_PIC)
+.onchange = eq_pic_common_onchange,
+};
+
+#endif
+
+
+
+
 static int bt_eq_menu_list_onchange(void *ctr, enum element_change_event e, void *arg)
 {
     struct ui_grid *grid = (struct ui_grid *)ctr;
@@ -390,11 +444,6 @@ static int bt_eq_menu_list_onchange(void *ctr, enum element_change_event e, void
     switch (e) {
     case ON_CHANGE_INIT:
         printf("ON_CHANGE_INIT %d \n", grid->avail_item_num);
-#if TCFG_EQ_ENABLE
-        int id =  eq_mode_pic[eq_mode_get_cur() % 6];
-        printf("id = %x \n", id);
-        ui_pic_show_image_by_id(id, 1);
-#endif
         break;
     }
     return false;

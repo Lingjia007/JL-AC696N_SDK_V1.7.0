@@ -62,6 +62,7 @@
 #if TCFG_APP_BT_EN
 #define __this 	(&app_bt_hdl)
 
+extern void bt_start_a2dp_slience_detect(int ingore_packet_num) ;
 extern void bt_drop_a2dp_frame_start(void);
 
 /*************************************************************
@@ -152,7 +153,8 @@ static void a2dp_media_packet_play_start(void *p)
     if ((__this->exit_flag == 0) || (__this->sbc_packet_step == 2)) {
         log_debug(" a2dp back \n");
 #if (TCFG_DEC2TWS_ENABLE)
-        tws_user_sync_box(TWS_BOX_A2DP_BACK_TO_BT_MODE_START, __this->a2dp_decoder_type);
+        /* tws_user_sync_box(TWS_BOX_A2DP_BACK_TO_BT_MODE_START, __this->a2dp_decoder_type); */
+        __this->tws_local_to_bt_mode = 1;
         localtws_set_wait_a2dp_start(1);
 #endif
         app_task_switch_to(APP_BT_TASK);
@@ -187,6 +189,59 @@ u8 bt_get_exit_flag()
     return __this->exit_flag;
 }
 
+extern int a2dp_media_clear_packet_before_seqn(u16 seqn_number);
+extern void *a2dp_media_fetch_packet(int *len, void *prev_packet);
+static u16 slience_timer;
+u16 clear_to_seqn;
+void a2dp_slience_detect(void *p)
+{
+    int ingore_packet_num = (int)p;
+    int role = tws_api_get_role();
+    int len;
+
+    u8 *packet = a2dp_media_fetch_packet(&len, NULL);
+    if (!packet) {
+        return;
+    }
+    if (role == TWS_ROLE_MASTER) {
+        if (packet) {
+            u16 seqn = (packet[2] << 8) | packet[3];
+            if (clear_to_seqn == 0) {
+                clear_to_seqn = seqn + ingore_packet_num;
+                g_printf("clear_to_seqn=%d\n", clear_to_seqn);
+                if (clear_to_seqn == 0) {
+                    clear_to_seqn = 1;
+                }
+                a2dp_media_clear_packet_before_seqn(clear_to_seqn);
+            }
+        }
+    }
+    if (clear_to_seqn) {
+        bt_drop_a2dp_frame_start();
+        __a2dp_drop_frame(NULL);
+    }
+
+}
+void bt_start_a2dp_slience_detect(int ingore_packet_num)
+{
+    clear_to_seqn = 0;
+    if (slience_timer) {
+        sys_timer_del(slience_timer);
+    }
+    r_printf("bt_start_a2dp_slience_detect=%d", ingore_packet_num);
+    a2dp_slience_detect((void *)ingore_packet_num);
+    if (clear_to_seqn == 0) {
+        slience_timer = sys_timer_add((void *)ingore_packet_num, a2dp_slience_detect, 40);
+    }
+}
+void bt_stop_a2dp_slience_detect()
+{
+    if (slience_timer) {
+        sys_timer_del(slience_timer);
+        slience_timer = 0;
+    }
+}
+
 /*----------------------------------------------------------------------------*/
 /**@brief  tws后台回蓝牙模式
    @param
@@ -219,17 +274,20 @@ void tws_local_back_to_bt_mode(u8 mode, u8 value)
     } else if (mode == TWS_BOX_EXIT_BT) {
         __this->a2dp_start_flag = 0;
         if (value == TWS_UNACTIVE_DEIVCE) {
+            __this->tws_local_back_role = 2;
             if (tws_api_get_role() == TWS_ROLE_MASTER) {
                 log_debug("\n ----- master pause  -------  \n");
                 user_send_cmd_prepare(USER_CTRL_AVCTP_OPID_PAUSE, 0, NULL);
             }
             if (a2dp_dec_close()) {
+                bt_start_a2dp_slience_detect(300);
                 bt_drop_a2dp_frame_start();
+                __a2dp_drop_frame(NULL);
             }
             if (bt_get_exit_flag()) {
                 __this->cmd_flag = 2;
             }
-            __this->tws_local_back_role = 2;
+            /* __this->tws_local_back_role = 2; */
             /* log_debug("__this->cmd_flag=0x%x,%d\n", __this->tws_local_back_role, __this->cmd_flag); */
             app_task_switch_to(APP_BT_TASK);
         } else {
@@ -266,6 +324,18 @@ int a2dp_media_packet_user_handler(u8 *data, u16 size)
         /* putchar('$'); */
         return -EINVAL;
     }
+
+    if (app_var.goto_poweroff_flag) {
+        return -EINVAL;
+    }
+
+
+#if TCFG_USER_TWS_ENABLE
+    if (is_tws_going_poweroff()) {
+        return -EINVAL;
+    }
+#endif
+
     local_irq_disable();
     if (__this->exit_flag == 0) {
         if ((!bt_media_is_running()) && (__this->sbc_packet_lose_cnt)) {
@@ -319,7 +389,7 @@ int a2dp_media_packet_user_handler(u8 *data, u16 size)
                 if (__this->sbc_packet_valid_cnt > __this->sbc_packet_valid_cnt_max) {
                     __this->sbc_packet_valid_cnt = 0;
                     if (__this->sbc_packet_valid_cnt_max < 80) {
-                        __this->sbc_packet_valid_cnt_max += 10;
+                        __this->sbc_packet_valid_cnt_max += 20;
                     } else {
                         log_debug("goto back mode0 \n");
                         __this->sbc_packet_step = 2;
@@ -416,6 +486,7 @@ static void bt_no_background_exit_check(void *priv)
     __this->exit_flag = 1;
     sys_timer_del(__this->timer);
     __this->init_ok = 0;
+    __this->init_start = 0;
     __this->timer = 0;
     __this->exiting = 0;
     set_stack_exiting(0);
@@ -457,7 +528,9 @@ static u8 bt_background_exit()
     }
     /* r_printf("__this->tws_local_back_role=0x%x\n", __this->tws_local_back_role); */
 #endif
-    a2dp_dec_close();
+    if (a2dp_dec_close()) {
+        bt_start_a2dp_slience_detect(300);
+    }
     extern int btctrler_suspend(u8 suepend_rx_bulk);
     btctrler_suspend(suepend_rx_bulk);
     extern int bredr_suspend();
@@ -519,6 +592,10 @@ static u8 bt_background_poweroff_exit()
 /*----------------------------------------------------------------------------*/
 static u8 bt_nobackground_exit()
 {
+    if (!__this->init_start) {
+        return -EINVAL;
+    }
+
     __this->exiting = 1;
     set_stack_exiting(1);
     __a2dp_drop_frame(NULL);//临时解决非后台退出杂音问题
@@ -647,7 +724,7 @@ int bt_app_exit(void)
 
     __this->ignore_discon_tone = 1;
     bt_drop_a2dp_frame_stop();
-    __a2dp_drop_frame(NULL);
+    /* __a2dp_drop_frame(NULL); */
     sys_key_event_disable();
     sys_event_clear(&clear_key_event);
     sys_auto_shut_down_disable();
@@ -682,13 +759,17 @@ void bt_background_init()
     int state = tws_api_get_tws_state();
     if (state & TWS_STA_SIBLING_CONNECTED) {
         if (__this->cmd_flag != 2) {
+            if (__this->tws_local_to_bt_mode) {
+                tws_user_sync_box(TWS_BOX_A2DP_BACK_TO_BT_MODE_START, __this->a2dp_decoder_type);
+            }
             log_debug("tx_SYNC_CMD_BOX_ENTER_BT\n");
-            tws_api_sync_call_by_uuid('D', SYNC_CMD_BOX_ENTER_BT, 150);
+            tws_api_sync_call_by_uuid('D', SYNC_CMD_BOX_ENTER_BT, 10);
         }
     } else {
         /* user_set_tws_box_mode(2); */
         user_set_tws_box_mode(0);
     }
+    __this->tws_local_to_bt_mode = 0;
 #endif
     local_irq_disable();
     __this->sbc_packet_step = 0;
@@ -708,6 +789,39 @@ void bt_background_init()
 
 }
 
+/*----------------------------------------------------------------------------*/
+/**@brief  蓝牙进入模式初始化(时钟和显示部分和变量)
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+void bt_task_init()
+{
+    clock_idle(BT_IDLE_CLOCK);
+    u32 sys_clk =  clk_get("sys");
+    bt_pll_para(TCFG_CLOCK_OSC_HZ, sys_clk, 0, 0);
+
+    __this->ignore_discon_tone = 0;
+    __this->exiting = 0;
+    __this->wait_exit = 0;
+    __this->force_poweroff  = 0 ;
+    __this->init_start = 0;//蓝牙协议栈已经开始初始化标志位
+
+    UI_SHOW_WINDOW(ID_WINDOW_BT);
+    UI_SHOW_MENU(MENU_BT, 1000, 0, NULL);
+
+#if TCFG_BLUETOOTH_BACK_MODE
+    if (__this->init_ok) {
+        __this->init_start = 1;//蓝牙协议栈已经开始初始化标志位
+        /* 按键消息使能 */
+        sys_key_event_enable();//第一次需要蓝牙初始化成功才开按键 不然会没有蓝牙后台
+    }
+#else
+    sys_key_event_enable();
+#endif
+
+}
 
 /*----------------------------------------------------------------------------*/
 /**@brief  蓝牙进入模式
@@ -722,19 +836,7 @@ void bt_task_start()
         return;
     }
 
-    clock_idle(BT_IDLE_CLOCK);
-    u32 sys_clk =  clk_get("sys");
-    bt_pll_para(TCFG_CLOCK_OSC_HZ, sys_clk, 0, 0);
-
-    __this->ignore_discon_tone = 0;
-    __this->exiting = 0;
     __this->exit_flag = 0;
-    __this->wait_exit = 0;
-    __this->force_poweroff  = 0 ;
-
-    UI_SHOW_WINDOW(ID_WINDOW_BT);
-    UI_SHOW_MENU(MENU_BT, 1000, 0, NULL);
-
 
 #if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT)
     if (bt_emitter_stu_get() == true) {
@@ -759,10 +861,14 @@ void bt_task_start()
 
     BT_STATE_INIT();
 
-    /* 按键消息使能 */
-    sys_key_event_enable();
+    __this->init_start = 1;//蓝牙协议栈已经开始初始化
+
     sys_auto_shut_down_enable();
     sys_auto_sniff_controle(1, NULL);
+
+#if TCFG_BLUETOOTH_BACK_MODE
+    sys_key_event_enable();//蓝牙带后台情况第一次开按键需要在协议栈初始化之后
+#endif
 }
 
 /*----------------------------------------------------------------------------*/
@@ -865,6 +971,7 @@ void bt_direct_close_check(void *priv)
     log_info(" bt_direct_close_check ok\n");
     sys_timer_del(__this->timer);
     __this->init_ok = 0;
+    __this->init_start = 0;
     __this->timer = 0;
     __this->bt_direct_init = 0;
     set_stack_exiting(0);
@@ -937,6 +1044,8 @@ void bt_close_bredr()
 #if TCFG_USER_TWS_ENABLE
     tws_cancle_all_noconn();
 #endif
+    sys_auto_sniff_controle(0, NULL);
+    btctrler_task_close_bredr();
 }
 
 /*----------------------------------------------------------------------------*/
@@ -949,7 +1058,43 @@ void bt_close_bredr()
 void bt_init_bredr()
 {
     __this->bt_close_bredr = 0;
+    btctrler_task_init_bredr();
     bt_wait_phone_connect_control(1);
+    sys_auto_sniff_controle(1, NULL);
+}
+
+/*----------------------------------------------------------------------------*/
+/**@brief  蓝牙  开关a2dp
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+void bredr_a2dp_open_and_close()
+{
+    if (get_curr_channel_state() & A2DP_CH) {
+        puts("start to disconnect a2dp ");
+        user_send_cmd_prepare(USER_CTRL_DISCONN_A2DP, 0, NULL);
+    } else {
+        puts("start to connect a2dp ");
+        user_send_cmd_prepare(USER_CTRL_CONN_A2DP, 0, NULL);
+    }
+}
+
+/*----------------------------------------------------------------------------*/
+/**@brief  蓝牙  开关hfp
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+void bredr_hfp_open_and_close()
+{
+    if (get_curr_channel_state() & HFP_CH) {
+        user_send_cmd_prepare(USER_CTRL_HFP_DISCONNECT, 0, NULL);
+    } else {
+        user_send_cmd_prepare(USER_CTRL_HFP_CMD_BEGIN, 0, NULL);
+    }
 }
 
 u8 bt_get_task_state()

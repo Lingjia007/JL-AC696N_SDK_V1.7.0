@@ -16,6 +16,7 @@
 #include "app_config.h"
 #include "audio_config.h"
 #include "audio_dec.h"
+#include "application/audio_eq_drc_apply.h"
 
 #if TCFG_DEC2TWS_ENABLE
 
@@ -36,6 +37,7 @@ struct localtws_dec_hdl {
     struct audio_stream *stream;	// 音频流
     struct localtws_decoder local_dec;	// local解码句柄
     struct audio_res_wait wait;		// 资源等待句柄
+    struct audio_eq_drc *eq_drc;    //eq drc句柄，music eq打开时，tws转发非sbc数据，才做eq
     struct audio_mixer_ch mix_ch;	// 叠加句柄
     u32 id;					// 唯一标识符，随机值
     u32 media_value;		// localtws媒体信息
@@ -43,15 +45,25 @@ struct localtws_dec_hdl {
 };
 static struct localtws_dec_hdl *localtws_dec = NULL;
 
+void *file_eq_drc_open(u16 sample_rate, u8 ch_num);
+void file_eq_drc_close(struct audio_eq_drc *eq_drc);
+
 //////////////////////////////////////////////////////////////////////////////
 //
 extern struct audio_decoder_task decode_task;
+
+#if TCFG_DEC2TWS_TASK_ENABLE
+extern struct audio_decoder_task localtws_decode_task;
+#define LOCALTWS_TASK		localtws_decode_task
+#else /*TCFG_DEC2TWS_TASK_ENABLE*/
+#define LOCALTWS_TASK		decode_task
+#endif /*TCFG_DEC2TWS_TASK_ENABLE*/
 
 extern void tws_api_local_media_trans_clear_no_ready(void);
 extern int tws_api_local_media_trans_get_total_buffer_size(void);
 extern void bt_drop_a2dp_frame_start(void);
 extern int a2dp_media_clear_packet();
-extern struct audio_wireless_sync *audio_localtws_sync_open(u8 entry_select);
+extern struct audio_wireless_sync *audio_localtws_sync_open(int sample_rate, int output_sample_rate, u8 channels);
 extern void audio_localtws_sync_close(struct audio_wireless_sync *localtws_sync);
 extern u8 is_tws_active_device(void);
 
@@ -116,6 +128,7 @@ static void local_dec_clock_remove(u32 type)
    @note     弱函数重定义
 */
 /*----------------------------------------------------------------------------*/
+#if 0
 void localtws_decoder_resume_pre(void)
 {
     audio_stream_resume(&g_localtws.push.entry);
@@ -123,6 +136,7 @@ void localtws_decoder_resume_pre(void)
     localtws_enc_resume();
 #endif
 }
+#endif
 
 /*----------------------------------------------------------------------------*/
 /**@brief    localtws解码输出重启
@@ -193,7 +207,7 @@ int localtws_media_dat_abandon(void)
 /*----------------------------------------------------------------------------*/
 static void localtws_dec_release()
 {
-    audio_decoder_task_del_wait(&decode_task, &localtws_dec->wait);
+    audio_decoder_task_del_wait(&LOCALTWS_TASK, &localtws_dec->wait);
 
     clock_remove(DEC_TWS_SBC_CLK);
 
@@ -218,7 +232,7 @@ static void localtws_dec_event_handler(struct audio_decoder *decoder, int argc, 
     case AUDIO_DEC_EVENT_END:
         LOCALTWS_LOG("AUDIO_DEC_EVENT_END\n");
         localtws_dec_close(1);
-        //audio_decoder_resume_all(&decode_task);
+        //audio_decoder_resume_all(&LOCALTWS_TASK);
         break;
     }
 }
@@ -255,27 +269,41 @@ static int localtws_dec_start()
     LOCALTWS_LOG("localtws_dec_start: in, type:0x%x \n", dec->local_dec.dec_type);
 
     // 打开file解码器
-    err = localtws_decoder_open(&dec->local_dec, &decode_task);
+    err = localtws_decoder_open(&dec->local_dec, &LOCALTWS_TASK);
     if (err) {
         goto __err1;
     }
 
     audio_decoder_set_event_handler(&dec->local_dec.decoder, localtws_dec_event_handler, dec->id);
 
+    audio_mode_main_dec_open(AUDIO_MODE_MAIN_STATE_DEC_LOCALTWS);
+
     // 设置叠加功能
     audio_mixer_ch_open_head(&dec->mix_ch, &mixer); // 挂载到mixer最前面
     audio_mixer_ch_set_src(&dec->mix_ch, 1, 0);
     audio_mixer_ch_set_no_wait(&dec->mix_ch, 1, 10); // 超时自动丢数
     audio_mixer_ch_sample_sync_enable(&dec->mix_ch, 1);
+    audio_mixer_ch_set_sample_rate(&dec->mix_ch, dec->local_dec.sample_rate);
 
-    dec->sync = audio_localtws_sync_open(0);
+    dec->sync = audio_localtws_sync_open(dec->local_dec.sample_rate, audio_mixer_get_sample_rate(&mixer), dec->local_dec.ch_num);
     localtws_decoder_stream_sync_enable(&dec->local_dec, dec->sync->context, 200, is_tws_active_device);
+
+    if (dec->local_dec.dec_type != AUDIO_CODING_SBC) {
+        dec->eq_drc = file_eq_drc_open(dec->local_dec.sample_rate, dec->local_dec.output_ch_num);
+    }
+
     // 数据流串联
     struct audio_stream_entry *entries[8] = {NULL};
     u8 entry_cnt = 0;
     entries[entry_cnt++] = &dec->local_dec.decoder.entry;
     if (dec->sync) {
         entries[entry_cnt++] = dec->sync->entry;
+    }
+    if (dec->eq_drc) {
+        entries[entry_cnt++] = &dec->eq_drc->entry;
+    }
+    if (dec->sync) {
+        entries[entry_cnt++] = dec->sync->resample_entry;
     }
     entries[entry_cnt++] = &dec->mix_ch.entry;
     dec->stream = audio_stream_open(dec, localtws_dec_out_stream_resume);
@@ -284,6 +312,9 @@ static int localtws_dec_start()
     audio_output_set_start_volume(APP_AUDIO_STATE_MUSIC);
 
     dec->local_dec.status = 1;
+    if (is_tws_active_device()) {
+        /*audio_decoder_set_run_max(&dec->local_dec.decoder, 10);*/
+    }
     err = audio_decoder_start(&dec->local_dec.decoder);
     if (err) {
         goto __err3;
@@ -298,6 +329,7 @@ static int localtws_dec_start()
 
 __err3:
     dec->local_dec.status = 0;
+    file_eq_drc_close(dec->eq_drc);
     audio_mixer_ch_close(&dec->mix_ch);
     if (dec->stream) {
         audio_stream_close(dec->stream);
@@ -308,6 +340,36 @@ __err1:
     localtws_dec_release();
 
     return err;
+}
+
+static void localtws_dec_res_put(struct localtws_dec_hdl *dec)
+{
+    if (!dec->local_dec.status) {
+        return;
+    }
+    os_mutex_pend(&g_localtws.mutex, 0);
+    g_localtws.drop_frame_start = 1;
+    dec->local_dec.status = 0;
+    localtws_decoder_close(&dec->local_dec);
+    file_eq_drc_close(dec->eq_drc);
+    if (dec->sync) {
+        audio_localtws_sync_close(dec->sync);
+        dec->sync = NULL;
+    }
+    audio_mixer_ch_close(&dec->mix_ch);
+    if (dec->stream) {
+        audio_stream_close(dec->stream);
+        dec->stream = NULL;
+    }
+    local_dec_clock_remove(dec->local_dec.decoder.dec_ops->coding_type);
+    /* g_localtws.media_value = 0; */
+    if (g_localtws.tmrout) {
+        sys_hi_timeout_del(g_localtws.tmrout);
+        g_localtws.tmrout = 0;
+    }
+    tws_api_local_media_trans_clear();
+    localtws_drop_frame_start();
+    os_mutex_post(&g_localtws.mutex);
 }
 
 /*----------------------------------------------------------------------------*/
@@ -324,6 +386,7 @@ static int localtws_dec_wait_res_handler(struct audio_res_wait *wait, int event)
 
     struct localtws_dec_hdl *dec = localtws_dec;
 
+#if 0
     if (event == AUDIO_RES_GET) {
         if (dec->local_dec.status == 0) {
             tws_api_local_media_set_limit_size(LOCALTWS_MEDIA_BUF_LIMIT_LEN);
@@ -353,6 +416,18 @@ static int localtws_dec_wait_res_handler(struct audio_res_wait *wait, int event)
             /* audio_mixer_ch_close(&dec->mix_ch); */
         }
     }
+#else
+    y_printf("%s,%d, evt:%d \n", __func__, __LINE__, event);
+    if (event == AUDIO_RES_GET) {
+        tws_api_local_media_set_limit_size(LOCALTWS_MEDIA_BUF_LIMIT_LEN);
+        err = localtws_dec_start();
+        localtws_decoder_resume_pre();
+    } else if (event == AUDIO_RES_PUT) {
+        if (dec->local_dec.status) {
+            localtws_dec_res_put(dec);
+        }
+    }
+#endif
 
     return err;
 }
@@ -407,6 +482,7 @@ int localtws_dec_open(u32 value)
     dec->local_dec.ch_num = 2;
     dec->local_dec.ch_type = AUDIO_CH_MAX;
     dec->local_dec.output_ch_num = audio_output_channel_num();
+    dec->local_dec.output_ch_type = audio_output_channel_type();
 
     dec->wait.priority = 1;
 #if DEC_MIX_ENABLE
@@ -417,7 +493,7 @@ int localtws_dec_open(u32 value)
 #endif//DEC_MIX_ENABLE
 
     dec->wait.handler = localtws_dec_wait_res_handler;
-    err = audio_decoder_task_add_wait(&decode_task, &dec->wait);
+    err = audio_decoder_task_add_wait(&LOCALTWS_TASK, &dec->wait);
 
     os_mutex_post(&g_localtws.mutex);
 
@@ -447,6 +523,7 @@ int localtws_dec_close(u8 drop_frame_start)
     if (localtws_dec->local_dec.status) {
         localtws_dec->local_dec.status = 0;
         localtws_decoder_close(&localtws_dec->local_dec);
+        file_eq_drc_close(localtws_dec->eq_drc);
         audio_mixer_ch_close(&localtws_dec->mix_ch);
         if (localtws_dec->sync) {
             audio_localtws_sync_close(localtws_dec->sync);
@@ -459,7 +536,7 @@ int localtws_dec_close(u8 drop_frame_start)
         local_dec_clock_remove(localtws_dec->local_dec.decoder.dec_ops->coding_type);
     }
 
-    g_localtws.media_value = 0;
+    /* g_localtws.media_value = 0; */
     if (g_localtws.tmrout) {
         sys_hi_timeout_del(g_localtws.tmrout);
         g_localtws.tmrout = 0;

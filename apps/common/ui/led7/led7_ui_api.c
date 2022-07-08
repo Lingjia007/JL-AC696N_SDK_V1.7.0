@@ -94,8 +94,9 @@ static int post_ui_msg(int *msg, u8 len)
     if (!__ui_display->init) {
         return -1;
     }
-__try:
-        err =  os_taskq_post_type(UI_TASK_NAME, msg[0], len - 1, &msg[1]);
+
+__retry:
+    err =  os_taskq_post_type(UI_TASK_NAME, msg[0], len - 1, &msg[1]);
     if (cpu_in_irq() || cpu_irq_disabled()) {
         return err;
     }
@@ -110,7 +111,7 @@ __try:
         }
         count++;
         os_time_dly(1);
-        goto __try;
+        goto __retry;
     }
     return err;
 }
@@ -342,7 +343,7 @@ static void __ui_main_open_action(int cur_main)
         if (ui->ui == cur_main) {
             __ui_display->ui = ui;
             if (ui->open) {
-                __ui_display->private = ui->open();
+                __ui_display->private = ui->open((void *)__ui_display->ui_api);
             }
             if (ui->ui_main) {
                 ui->ui_main((void *)__ui_display->ui_api, __ui_display->private);

@@ -17,9 +17,12 @@
  *该配置适用于没有音量按键的产品，防止打开音量同步之后
  *连接支持音量同步的设备，将音量调小过后，连接不支持音
  *量同步的设备，音量没有恢复，导致音量小的问题
+ *默认是没有音量同步的，将音量设置到最大值，可以在vol_sync.c
+ *该宏里面修改相应的设置。
  */
 #define TCFG_VOL_RESET_WHEN_NO_SUPPORT_VOL_SYNC	 0	//不支持音量同步的设备默认最大音量
 
+#if TCFG_MIC_CAPLESS_ENABLE
 /*
  *省电容mic偏置电压自动调整(因为校准需要时间，所以有不同的方式)
  *1、烧完程序（完全更新，包括配置区）开机校准一次
@@ -31,6 +34,19 @@
 #define MC_BIAS_ADJUST_POWER_ON		2	//省电容mic偏置每次上电复位都校准(Power_On_Reset)
 #define MC_BIAS_ADJUST_ALWAYS		3	//省电容mic偏置每次开机都校准(包括上电复位和其他复位)
 #define TCFG_MC_BIAS_AUTO_ADJUST	MC_BIAS_ADJUST_POWER_ON
+#define TCFG_MC_CONVERGE_TRACE		0	//省电容mic收敛值跟踪
+#else
+#define TCFG_MC_BIAS_AUTO_ADJUST	MC_BIAS_ADJUST_DISABLE
+#define TCFG_MC_CONVERGE_TRACE		0	//省电容mic收敛值跟踪
+#endif/*TCFG_MIC_CAPLESS_ENABLE*/
+/*
+ *省电容mic收敛步进限制
+ *0:自适应步进调整, >0:收敛步进最大值
+ *注：当mic的模拟增益或者数字增益很大的时候，mic_capless模式收敛过程,
+ *变化的电压放大后，可能会听到哒哒声，这个时候就可以限制住这个收敛步进
+ *让收敛平缓进行(前提是预收敛成功的情况下)
+ */
+#define TCFG_MC_DTB_STEP_LIMIT		15  //最大收敛步进值
 
 #if TCFG_USER_BLE_ENABLE
 #define TCFG_AEC_SIMPLEX			0  //通话单工模式配置
@@ -38,13 +54,19 @@
 #define TCFG_AEC_SIMPLEX			0  //通话单工模式配置
 #endif
 
-#define TCFG_ESCO_PLC				1  //通话丢包修复
+#define TCFG_ESCO_PLC				1	//通话丢包修复
+
+#ifdef CONFIG_SOUNDBOX_FLASH_256K
+#define TCFG_ESCO_LIMITER			0  	//通话近端底噪/限幅器
+#else
+#define TCFG_ESCO_LIMITER			1  	//通话近端底噪/限幅器
+#endif
 
 #if (TCFG_AUDIO_DAC_CONNECT_MODE == DAC_OUTPUT_MONO_LR_DIFF || \
      TCFG_AUDIO_DAC_CONNECT_MODE == DAC_OUTPUT_DUAL_LR_DIFF)
 #define MAX_ANA_VOL             (21)
 #else
-#define MAX_ANA_VOL             (25)
+#define MAX_ANA_VOL             (30)
 #endif/*TCFG_AUDIO_DAC_CONNECT_MODE*/
 
 #define MAX_COM_VOL             (22)    // 具体数值应小于联合音量等级的数组大小 (combined_vol_list)
@@ -61,8 +83,8 @@
 #endif
 
 
-#define SYS_DEFAULT_VOL         	0  //(SYS_MAX_VOL/2)
-#define SYS_DEFAULT_TONE_VOL    	18 //(SYS_MAX_VOL)
+#define SYS_DEFAULT_VOL         	0//(SYS_MAX_VOL/2)
+#define SYS_DEFAULT_TONE_VOL    	18//(SYS_MAX_VOL)
 #define SYS_DEFAULT_SIN_VOL     	17
 
 #define APP_AUDIO_STATE_IDLE        0
@@ -71,8 +93,11 @@
 #define APP_AUDIO_STATE_WTONE       3
 #define APP_AUDIO_CURRENT_STATE     4
 
-#define AUDIO_OUTPUT_ONLY_DAC \
-    (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DAC || AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT || AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DONGLE)
+#define AUDIO_OUTPUT_ONLY_DAC 		(AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DAC)
+#define AUDIO_OUTPUT_INCLUDE_DAC 	((AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DAC) \
+		|| (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT) \
+		|| (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DONGLE) \
+		|| (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_DAC_AND_IIS))
 
 u8 get_max_sys_vol(void);
 u8 get_tone_vol(void);

@@ -20,6 +20,7 @@ struct unumber {
 
 struct ui_number {
     struct element_text text;
+    char source[8];
     u16 number[2];
     u16 buf[20];
 
@@ -36,9 +37,8 @@ struct ui_number {
 
 void ui_number_enable();
 void *new_ui_number(const void *_info, struct element *parent);
+int ui_number_update(struct ui_number *number, struct unumber *n);
 int ui_number_update_by_id(int id, struct unumber *n);
-
-
 
 #endif
 

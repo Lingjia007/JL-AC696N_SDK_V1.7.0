@@ -160,13 +160,19 @@ void setup_arch()
         mode = CLOCK_MODE_USR;
     }
 
+
 #ifdef CONFIG_BOARD_AC6963A_TWS
     clk_init_osc_cap(0x07, 0x07);
 #else
     clk_init_osc_cap(0x0a, 0x0a);
 #endif
 
-    clk_voltage_init(mode, SYSVDD_VOL_SEL_102V, VDC13_VOL_SEL_110V);
+#if (TCFG_CLOCK_SYS_SRC == SYS_CLOCK_INPUT_PLL_RCL)
+    mode = CLOCK_MODE_USR;//免晶振时,用usr,并提高内核电压
+    clk_voltage_init(mode, SYSVDD_VOL_SEL_120V, VDC13_VOL_SEL_110V, TCFG_LOWPOWER_POWER_SEL);
+#else
+    clk_voltage_init(mode, SYSVDD_VOL_SEL_102V, VDC13_VOL_SEL_110V, TCFG_LOWPOWER_POWER_SEL);
+#endif
 
 #ifdef CONFIG_BOARD_AC696X_LIGHTER
     //only for br25 lighter
@@ -211,12 +217,6 @@ void setup_arch()
     debug_init();
 
     sys_timer_init();
-
-#if TCFG_RTC_ENABLE
-    void app_fake_rtc_tick();
-    void set_fake_rtc_handle(void(* handle)());
-    set_fake_rtc_handle(app_fake_rtc_tick);
-#endif
 
     /* sys_timer_add(NULL, timer, 10 * 1000); */
 

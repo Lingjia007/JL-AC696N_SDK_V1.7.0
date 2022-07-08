@@ -76,14 +76,24 @@ static void record_mic_start(void)
     fmt.dev = logo;
     fmt.folder = folder;
     fmt.filename = filename;
+#if (RECORDER_MIX_EN)
+    //如果开了混合录音这里获取编码类型是为了使得保存的录音文件格式一致，主要指针对695
+    fmt.coding_type = recorder_mix_get_coding_type();
+#else
     fmt.coding_type = AUDIO_CODING_MP3; //编码格式：AUDIO_CODING_WAV, AUDIO_CODING_MP3
+#endif/*RECORDER_MIX_EN*/
     fmt.channel = 1;                    //声道数： 1：单声道 2：双声道
-    fmt.sample_rate = 44100;            //采样率：8000，16000，32000，44100
     fmt.cut_head_time = 300;            //录音文件去头时间,单位ms
     fmt.cut_tail_time = 300;            //录音文件去尾时间,单位ms
     fmt.limit_size = 3000;              //录音文件大小最小限制， 单位byte
     fmt.gain = 8;
+#if (TCFG_MIC_EFFECT_ENABLE)
+    fmt.sample_rate = 16000;            //采样率：8000，16000，32000，44100
+    fmt.source = ENCODE_SOURCE_MIX;     //录音输入源
+#else
+    fmt.sample_rate = 44100;            //采样率：8000，16000，32000，44100
     fmt.source = ENCODE_SOURCE_MIC;     //录音输入源
+#endif//TCFG_MIC_EFFECT_ENABLE
     fmt.err_callback = NULL;
     int ret = recorder_encode_start(&fmt);
     if (ret) {
@@ -174,7 +184,7 @@ static int record_key_event_opr(struct sys_event *event)
         record_key_pp();
         return true;
 
-#if (TCFG_MIC_EFFECT_ENABLE)
+#if 0//(TCFG_MIC_EFFECT_ENABLE)
     case KEY_REVERB_OPEN:
         log_i("record mode ignore mic_effect!!\n");
         ret = true;
@@ -274,7 +284,7 @@ static int record_sys_event_handler(struct sys_event *event)
 /*----------------------------------------------------------------------------*/
 int record_app_check(void)
 {
-#if (TCFG_MIC_EFFECT_ENABLE)
+#if 0//(TCFG_MIC_EFFECT_ENABLE)
     if (mic_effect_get_status()) {
         log_i("mic_effect working!!\n");
         return false;

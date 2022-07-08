@@ -17,7 +17,7 @@
 #define PCM_ENC2FILE_PCM_LEN				(3 * 1024)
 #define PCM_ENC2FILE_FILE_LEN				(8 * 1024)
 
-#define PCM_ENC2FILE_PCM_LEN_OVERLAY		(1 * 1024 + 512)
+#define PCM_ENC2FILE_PCM_LEN_OVERLAY		(2 * 1024)
 #define PCM_ENC2FILE_FILE_LEN_OVERLAY		(2 * 1024)
 
 #define WAV_FILE_HEAD_LEN                   90
@@ -52,6 +52,7 @@ struct pcm2file_enc_hdl {
     volatile u32 status : 1;
         volatile u32 enc_err : 1;
         volatile u32 encoding : 1;
+        volatile u32 write_head_busy : 1;
 
         u32 lost;
 
@@ -91,25 +92,30 @@ static void pcm2file_wfile_resume(struct pcm2file_enc_hdl *enc)
 int pcm2file_enc_write_pcm(void *priv, s16 *data, int len)
 {
     struct pcm2file_enc_hdl *enc = (struct pcm2file_enc_hdl *)priv;
-    if (!enc || !enc->status || enc->enc_err) {
+    if (!enc || enc->enc_err) {
         return 0;
     }
+    u16 wlen = 0;
     enc->encoding = 1;
-    u16 wlen = cbuf_write(&enc->pcm_cbuf, data, len);
-    if (!wlen) {
-        enc->lost++;
-        putchar('~');
-    } else {
-        /* putchar('G');//__G__ */
-    }
+    if (enc->status) {
+        wlen = cbuf_write(&enc->pcm_cbuf, data, len);
+        if (!wlen) {
+            enc->lost++;
+            putchar('~');
+        } else {
+            /* putchar('G');//__G__ */
+        }
 #if PCM2FILE_ENC_BUF_COUNT
-    if (enc->pcm_buf_max < enc->pcm_cbuf.data_len) {
-        enc->pcm_buf_max = enc->pcm_cbuf.data_len;
-    }
+        if (enc->pcm_buf_max < enc->pcm_cbuf.data_len) {
+            enc->pcm_buf_max = enc->pcm_cbuf.data_len;
+        }
 #endif
-    /* printf("wl:%d ", wlen); */
-    // 激活录音编码器
-    pcm2file_enc_resume(enc);
+        /* printf("wl:%d ", wlen); */
+        // 激活录音编码器
+        if (cbuf_get_data_size(&enc->pcm_cbuf) >= 128) {
+            pcm2file_enc_resume(enc);
+        }
+    }
     enc->encoding = 0;
     return wlen;
 }
@@ -146,10 +152,6 @@ static int pcm2file_enc_pcm_get(struct audio_encoder *encoder, s16 **frame, u16 
     rlen = cbuf_read(&enc->pcm_cbuf, enc->pcm_frame, frame_len);
 
     *frame = enc->pcm_frame;
-
-#if (RECORDER_MIX_EN)
-    recorder_mix_stream_resume();
-#endif/*RECORDER_MIX_EN*/
 
     return rlen;
 }
@@ -293,7 +295,9 @@ static int pcm2file_enc_w_get(void *hdl, s16 **frame, u16 frame_len)
         if (enc->enc_err) {
             return 0;
         }
-        pcm2file_enc_resume(enc);
+        if (cbuf_get_data_size(&enc->pcm_cbuf) >= 128) {
+            pcm2file_enc_resume(enc);
+        }
         os_sem_pend(&enc->sem_wfile, 2);
     } while (1);
 
@@ -309,7 +313,11 @@ static void pcm2file_enc_w_put(void *hdl, s16 *frame)
     struct pcm2file_enc_hdl *enc = (struct pcm2file_enc_hdl *)hdl;
     u32 cur_sys_time = timer_get_ms();
     if (cur_sys_time - enc->head_update_tick >= UPDATA_WAV_HEAD_TIME) {
-        updata_wav_head_info(&(enc->encoder), enc);
+        enc->write_head_busy = 1;
+        if (enc->status) {
+            updata_wav_head_info(&(enc->encoder), enc);
+        }
+        enc->write_head_busy = 0;
         enc->head_update_tick = cur_sys_time;
     }
 }
@@ -473,6 +481,9 @@ void pcm2file_enc_close(void *hdl)
     while (pcm2file->encoding) {
         os_time_dly(2);
     }
+    while (pcm2file->write_head_busy) {
+        os_time_dly(2);
+    }
 
     audio_encoder_close(&pcm2file->encoder);
     enc_write_file_stop(pcm2file->whdl, 1000);
@@ -480,14 +491,14 @@ void pcm2file_enc_close(void *hdl)
 
     printf("pcm2file_enc_close, lost:%d ", pcm2file->lost);
 
-#if PCM2FILE_ENC_BUF_COUNT
-    printf("pcm_buf_max:%d,%d/100; out_file_max:%d,%d/100 ",
-           pcm2file->pcm_buf_max, pcm2file->pcm_buf_max * 100 / PCM_ENC2FILE_PCM_LEN,
-           pcm2file->out_file_max, pcm2file->out_file_max * 100 / PCM_ENC2FILE_FILE_LEN
-          );
-#endif
 
     if (pcm2file_used_overlay == 0) {
+#if PCM2FILE_ENC_BUF_COUNT
+        printf("pcm_buf_max:%d,%d/100; out_file_max:%d,%d/100 ",
+               pcm2file->pcm_buf_max, pcm2file->pcm_buf_max * 100 / PCM_ENC2FILE_PCM_LEN,
+               pcm2file->out_file_max, pcm2file->out_file_max * 100 / PCM_ENC2FILE_FILE_LEN
+              );
+#endif
         printf("[%s], used malloc, need free!!\n", __FUNCTION__);
         if (pcm2file->pcm_buf) {
             free(pcm2file->pcm_buf);
@@ -497,6 +508,12 @@ void pcm2file_enc_close(void *hdl)
         }
         free(pcm2file);
     } else {
+#if PCM2FILE_ENC_BUF_COUNT
+        printf("pcm_buf_max:%d,%d/100; out_file_max:%d,%d/100 ",
+               pcm2file->pcm_buf_max, pcm2file->pcm_buf_max * 100 / PCM_ENC2FILE_PCM_LEN_OVERLAY,
+               pcm2file->out_file_max, pcm2file->out_file_max * 100 / PCM_ENC2FILE_FILE_LEN_OVERLAY
+              );
+#endif
         printf("[%s], used overlay, noneed free!!\n", __FUNCTION__);
     }
 

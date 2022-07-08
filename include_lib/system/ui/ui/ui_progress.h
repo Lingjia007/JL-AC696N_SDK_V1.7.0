@@ -23,6 +23,7 @@ struct progress_highlight_info {
 struct ui_progress {
     struct element elm;
     struct element child_elm[PROGRESS_CHILD_NUM];
+    char source[8];
     u16 center_x;
     u16 center_y;
     u16 radius;
@@ -41,6 +42,7 @@ struct ui_progress {
 void ui_progress_enable();
 void ui_progress_enable();
 int ui_progress_set_persent_by_id(int id, int persent);
+int ui_progress_set_persent(struct ui_progress *progress, int percent);
 
 #endif
 

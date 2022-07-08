@@ -16,7 +16,9 @@
 #include "app_config.h"
 #include "audio_config.h"
 #include "audio_dec.h"
+#include "audio_enc.h"
 #include "app_task.h"
+#include "bt/bt_tws.h"
 
 #if TCFG_DEC2TWS_ENABLE
 
@@ -33,11 +35,21 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #define LOCALTWS_MEDIA_ALLOC_EN		1	// 使用空间申请方式
+#define LOCALTWS_CHANGE_USE_BT_CMD	1	// 使用蓝牙命令发送localtws变化信息
 
 const u16 LOCALTWS_MEDIA_BUF_LEN = (12 * 1024);	// localtws传输空间
 const u16 LOCALTWS_MEDIA_BUF_LIMIT_LEN = (LOCALTWS_MEDIA_BUF_LEN * 7 / 10); // 起始数据累计达到该值才发送
-const u16 LOCALTWS_MIXER_BUF_LEN = 8;	// mixer空间大小，只有一个通道时直接输出，不经过该buf
 const u16 LOCALTWS_MEDIA_TO_MS = 6000;	// tws多长时间没收到数据认为是超时
+
+#ifdef CONFIG_MIXER_CYCLIC
+#if MIXER_AUDIO_DIRECT_OUT
+const u16 LOCALTWS_MIXER_BUF_LEN = (8);	// mixer空间大小，有直通
+#else /*MIXER_AUDIO_DIRECT_OUT*/
+const u16 LOCALTWS_MIXER_BUF_LEN = (256 * 2 * 2);	// mixer空间大小，没有直通
+#endif /*MIXER_AUDIO_DIRECT_OUT*/
+#else /*CONFIG_MIXER_CYCLIC*/
+const u16 LOCALTWS_MIXER_BUF_LEN = 8;	// mixer空间大小，只有一个通道时直接输出，不经过该buf
+#endif /*CONFIG_MIXER_CYCLIC*/
 
 //////////////////////////////////////////////////////////////////////////////
 //
@@ -112,10 +124,14 @@ static void localtws_dec_event(u8 event_type, u32 value)
 static int localtws_globle_event_cb(int event, int *pram)
 {
     switch (event) {
+#if (!LOCALTWS_CHANGE_USE_BT_CMD)
     case LOCALTWS_GLOBLE_EVENT_MEDIA_START:
         localtws_dec_event(TWS_EVENT_LOCAL_MEDIA_START, pram[0]);
         break;
     case LOCALTWS_GLOBLE_EVENT_MEDIA_STOP:
+        localtws_dec_event(TWS_EVENT_LOCAL_MEDIA_STOP, 0);
+        break;
+#endif
     case LOCALTWS_GLOBLE_EVENT_MEDIA_TIMEOUT:
         localtws_dec_event(TWS_EVENT_LOCAL_MEDIA_STOP, 0);
         break;
@@ -218,6 +234,7 @@ int localtws_bt_event_deal(struct bt_event *evt)
 
     switch (evt->event) {
     case TWS_EVENT_CONNECTED:
+        tws_api_sync_call_by_uuid('D', SYNC_CMD_BOX_INIT_EXIT_BT, 0);
     case TWS_EVENT_CONNECTION_DETACH:
         if (g_localtws.dec_restart) {
             g_localtws.dec_restart();
@@ -255,21 +272,9 @@ static void localtws_mixer_event_handler(struct audio_mixer *mixer, int event)
    @note
 */
 /*----------------------------------------------------------------------------*/
-static u16 localtws_mixer_check_sbc_sr(struct audio_mixer *mixer, u16 sr)
+static u32 localtws_mixer_check_sbc_sr(struct audio_mixer *mixer, u32 sr)
 {
     return localtws_enc_sbc_sample_rate_select(sr, 1);
-}
-
-/*----------------------------------------------------------------------------*/
-/**@brief    localtws mixer 数据流激活
-   @param    *p: 私有参数
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-static int local_tws_mixer_out_stream_resume(void *p)
-{
-    return 0;
 }
 
 /*----------------------------------------------------------------------------*/
@@ -313,13 +318,16 @@ static void localtws_mixer_open(struct localtws_enc_hdl *enc, struct audio_fmt *
     /*初始化mix_buf的长度*/
     audio_mixer_set_output_buf(&g_localtws.mixer, g_localtws.mixer_buf, LOCALTWS_MIXER_BUF_LEN);
     audio_mixer_set_channel_num(&g_localtws.mixer, audio_output_channel_num());
+#ifdef CONFIG_MIXER_CYCLIC
+    audio_mixer_set_min_len(&g_localtws.mixer, LOCALTWS_MIXER_BUF_LEN / 2);
+#endif
 
     struct audio_stream_entry *entries[8] = {NULL};
     // 数据流串联
     u8 entry_cnt = 0;
     entries[entry_cnt++] = &g_localtws.mixer.entry;
     entries[entry_cnt++] = &enc->entry;
-    g_localtws.mixer.stream = audio_stream_open(NULL, local_tws_mixer_out_stream_resume);
+    g_localtws.mixer.stream = audio_stream_open(&g_localtws.mixer, audio_mixer_stream_resume);
     audio_stream_add_list(g_localtws.mixer.stream, entries, entry_cnt);
 }
 
@@ -450,7 +458,7 @@ int localtws_enc_api_open(struct audio_fmt *pfmt, u32 flag)
                 audio_stream_add_tail(g_localtws.mixer.stream, &g_localtws.push.entry);
 
                 if (flag & LOCALTWS_ENC_FLAG_STREAM) {
-                    localtws_enc_set_stream_data_ctrl(localtws_dec_out_is_start, 200);
+                    localtws_enc_set_stream_data_ctrl(localtws_dec_out_is_start, 500);
                 } else {
                     local_tws_sync_no_check_data_buf(1);
                 }
@@ -510,6 +518,56 @@ void localtws_set_wait_a2dp_start(u8 flag)
     }
 }
 
+#if LOCALTWS_CHANGE_USE_BT_CMD
+
+enum {
+    LOCALTWS_BT_CMD_MEDIA = 0,
+    LOCALTWS_BT_CMD_PAUSE,
+};
+
+struct localtws_bt_info {
+    int cmd;
+    int value;
+};
+
+#define TWS_FUNC_ID_LOCALTWS		TWS_FUNC_ID('L', 'C', 'L', 'T')
+
+static void localtws_rx_data(void *data, u16 len, bool rx)
+{
+    struct localtws_bt_info info;
+    memcpy(&info, data, sizeof(struct localtws_bt_info));
+    switch (info.cmd) {
+    case LOCALTWS_BT_CMD_MEDIA:
+        if (!rx) {
+            return;
+        }
+        y_printf("localtws_rx_data:0x%x \n", info.value);
+        g_localtws.media_value = info.value;
+        if (info.value) {
+            localtws_dec_event(TWS_EVENT_LOCAL_MEDIA_START, info.value);
+        } else {
+            localtws_dec_event(TWS_EVENT_LOCAL_MEDIA_STOP, 0);
+        }
+        break;
+    case LOCALTWS_BT_CMD_PAUSE:
+        y_printf("localtws_rx pause:%d \n", info.value);
+        if (info.value) {
+            g_localtws.tws_send_pause = LOCALTWS_MEDIA_DEC_PAUSE;
+            g_localtws.fade_ms = 30;
+            g_localtws.fade_out_mute_ms = 10;
+        } else {
+            g_localtws.tws_send_pause = LOCALTWS_MEDIA_DEC_PAUSE_RECOVER;
+            g_localtws.fade_ms = 30;
+        }
+        break;
+    }
+}
+
+REGISTER_TWS_FUNC_STUB(localtws_rx) = {
+    .func_id = TWS_FUNC_ID_LOCALTWS,
+    .func = localtws_rx_data,
+};
+#endif /*LOCALTWS_CHANGE_USE_BT_CMD*/
 
 
 /*----------------------------------------------------------------------------*/
@@ -521,7 +579,16 @@ void localtws_set_wait_a2dp_start(u8 flag)
 /*----------------------------------------------------------------------------*/
 void localtws_start(struct audio_fmt *pfmt)
 {
+    clock_add_set(LOCALTWS_CLK);
+
     localtws_media_set_info((u8 *)&g_localtws.media_value, pfmt);
+
+#if LOCALTWS_CHANGE_USE_BT_CMD
+    struct localtws_bt_info info = {0};
+    info.cmd = LOCALTWS_BT_CMD_MEDIA;
+    info.value = g_localtws.media_value;
+    tws_api_send_data_to_sibling((u8 *)&info, sizeof(struct localtws_bt_info), TWS_FUNC_ID_LOCALTWS);
+#endif /*LOCALTWS_CHANGE_USE_BT_CMD*/
 
     localtws_dec_open(g_localtws.media_value);
 }
@@ -539,6 +606,14 @@ void localtws_stop(void)
     g_localtws.tws_stop = 1;
     // 清除还没有准备发射的
     tws_api_local_media_trans_clear_no_ready();
+
+#if LOCALTWS_CHANGE_USE_BT_CMD
+    struct localtws_bt_info info = {0};
+    info.cmd = LOCALTWS_BT_CMD_MEDIA;
+    info.value = 0;
+    tws_api_send_data_to_sibling((u8 *)&info, sizeof(struct localtws_bt_info), TWS_FUNC_ID_LOCALTWS);
+#else /*LOCALTWS_CHANGE_USE_BT_CMD*/
+
     // 发送一个结束包
     localtws_media_send_end(200);
     int to_cnt = 0;
@@ -552,9 +627,27 @@ void localtws_stop(void)
             break;
         }
     }
+#endif /*LOCALTWS_CHANGE_USE_BT_CMD*/
 
     localtws_dec_close(0);
     g_localtws.tws_stop = 0;
+
+    clock_remove_set(LOCALTWS_CLK);
+}
+
+void localtws_decoder_pause(u8 pause)
+{
+#if LOCALTWS_CHANGE_USE_BT_CMD
+    struct localtws_bt_info info = {0};
+    info.cmd = LOCALTWS_BT_CMD_PAUSE;
+    info.value = pause;
+    tws_api_send_data_to_sibling((u8 *)&info, sizeof(struct localtws_bt_info), TWS_FUNC_ID_LOCALTWS);
+#else /*LOCALTWS_CHANGE_USE_BT_CMD*/
+    if (pause) {
+        // 发送一个暂停命令，避免从机收数超时进入stop
+        localtws_dec_pause();
+    }
+#endif /*LOCALTWS_CHANGE_USE_BT_CMD*/
 }
 
 #endif /*(defined(TCFG_DEC2TWS_ENABLE) && (TCFG_DEC2TWS_ENABLE))*/

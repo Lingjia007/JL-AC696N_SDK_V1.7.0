@@ -8,6 +8,7 @@
 #include "application/eq_config.h"
 #include "media/audio_stream.h"
 
+#define DECREASE_MEM  1  //减少输出buf占用
 struct audio_eq_drc_parm {
     u8 eq_en: 1;				//eq是否使能 1:使能  0:关闭
     u8 drc_en: 1;           //drc是否使能 1:使能  0:关闭
@@ -19,7 +20,7 @@ struct audio_eq_drc_parm {
     u8 online_en: 1;        //是否支持在线调试 1：支持  0：不支持
     u8 ch_num: 3;           //dac通道数
     u8 eq_name;             //FL FR通道的eq_name 普通音乐eq 使用song_eq_mode,通话下行eq 使用call_eq_mode
-    u16 sr;                 //采样率
+    u32 sr;                 //采样率
 
     audio_eq_filter_cb eq_cb; //获取eq系数的回调函数
     audio_drc_filter_cb drc_cb;//获取drc系数的回调
@@ -54,6 +55,9 @@ struct audio_eq_drc {
 
     //2路32bit异步输出
     s16 *eq_out_buf;
+#if !DECREASE_MEM
+    int out_buf_size;
+#endif
     int eq_out_points;
     int eq_out_total;
     u8 high_bass_dis;

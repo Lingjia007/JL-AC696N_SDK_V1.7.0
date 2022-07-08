@@ -7,7 +7,7 @@
 #include "app_main.h"
 #include "app_charge.h"
 #include "chgbox_ctrl.h"
-
+#include "update_loader_download.h"
 
 
 extern void setup_arch();
@@ -106,9 +106,9 @@ static void app_init()
     audio_enc_init();
     audio_dec_init();
 
-#ifdef CONFIG_UPDATA_ENABLE
-    update = update_result_deal();
-#endif
+    if (!UPDATE_SUPPORT_DEV_IS_NULL()) {
+        update = update_result_deal();
+    }
 
     app_var.play_poweron_tone = 1;
 

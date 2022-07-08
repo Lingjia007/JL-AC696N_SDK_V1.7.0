@@ -1,7 +1,6 @@
 
-
-  local_irq_enable = ABSOLUTE(0x117d40);
-  local_irq_disable = ABSOLUTE(0x117d44);
+  local_irq_enable_rom = ABSOLUTE(0x117d40);
+  local_irq_disable_rom = ABSOLUTE(0x117d44);
   p33_buf = ABSOLUTE(0x117d48);
   p33_xor_1byte = ABSOLUTE(0x117d4c);
   p33_and_1byte = ABSOLUTE(0x117d50);
@@ -42,7 +41,7 @@
   os_mutex_create = ABSOLUTE(0x117ddc);
   os_mutex_del = ABSOLUTE(0x117de0);
   os_mutex_pend_rom = ABSOLUTE(0x117de4);
-  os_mutex_post = ABSOLUTE(0x117de8);
+  os_mutex_post_rom = ABSOLUTE(0x117de8);
   os_mutex_valid = ABSOLUTE(0x117dec);
   xTaskCreate = ABSOLUTE(0x117df0);
   xTaskGetCurrentTaskHandle = ABSOLUTE(0x117df4);
@@ -194,15 +193,29 @@
 EXTERN(
 
 fat_vfs_ops
+fat_sdfile_fat_ops
 
 
 
 sdfile_vfs_ops
 sbc_decoder
+
+
+
 msbc_decoder
+
+
+
 sbc_hwaccel
+
+
+
 cvsd_decoder
+
+
+
 pcm_decoder
+
 
 
 
@@ -272,14 +285,15 @@ RAM_BEGIN = RAM_LIMIT_L;
 RAM_END = RAM_LIMIT_H;
 RAM_SIZE = RAM_END - RAM_BEGIN;
 
-RES_RAM_BEGIN = 0x01ffffff;
-RES_RAM_END = 0x02800000;
-RES_RAM_SIZE = RES_RAM_END - RES_RAM_BEGIN;
+
+
+
+MIC_EFFECT_EQ_SECTION = 3;
 
 
 
 
-EQ_SECTION_NUM = 10 + 3;
+EQ_SECTION_NUM = 10+MIC_EFFECT_EQ_SECTION;
 
 
 
@@ -290,7 +304,6 @@ MEMORY
 {
  code0(rx) : ORIGIN = 0x1E00120, LENGTH = (1024 * 1024)
  ram0(rwx) : ORIGIN = RAM_BEGIN, LENGTH = RAM_SIZE
- res_ram(rwx) : ORIGIN = RES_RAM_BEGIN, LENGTH = RES_RAM_SIZE
 }
 
 
@@ -375,10 +388,14 @@ SECTIONS
 
 
   . = ALIGN(4);
-  ui_main_begin = .;
-  KEEP(*(.ui_main))
-  ui_main_end = .;
+        *(.gpio_ram)
   . = ALIGN(4);
+        *(.LED_code)
+  . = ALIGN(4);
+        *(.LED_const)
+
+  . = ALIGN(4);
+
 
 
         *(.bfilt_code)
@@ -388,7 +405,6 @@ SECTIONS
         . = ALIGN(4);
 
         *(.tech_lib.aec.text)
-
 
   . = ALIGN(4);
 
@@ -444,7 +460,9 @@ SECTIONS
         btstack_code_end = .;
   . = ALIGN(4);
 
-  . = ALIGN(4);
+
+        BTSTACK_CODE_TOTAL_SIZE = btstack_code_end - btstack_code_start;
+ . = ALIGN(4);
 
 
   . = ALIGN(4);
@@ -605,6 +623,58 @@ SECTIONS
         *(.os_port_const)
 
         system_text_end = .;
+
+
+
+        system_code_total_size = system_text_end - system_text_start;
+
+  . = ALIGN(4);
+     update_target_begin = .;
+     PROVIDE(update_target_begin = .);
+     KEEP(*(.update_target))
+     update_target_end = .;
+     PROVIDE(update_target_end = .);
+  . = ALIGN(4);
+
+        . = ALIGN(4);
+  *(.ui_ram)
+  . = ALIGN(4);
+
+        lcd_interface_begin = .;
+        KEEP(*(.lcd_if_info))
+        lcd_interface_end = .;
+
+  ui_style_begin = .;
+  KEEP(*(.ui_style))
+  ui_style_end = .;
+
+
+        elm_event_handler_begin_JL = .;
+        KEEP(*(.elm_event_handler_JL))
+  elm_event_handler_end_JL = .;
+
+        elm_event_handler_begin_UPGRADE = .;
+        KEEP(*(.elm_event_handler_UPGRADE))
+        elm_event_handler_end_UPGRADE = .;
+
+
+
+  elm_event_handler_begin_DIAL = .;
+        KEEP(*(.elm_event_handler_DIAL))
+  elm_event_handler_end_DIAL = .;
+
+
+  control_event_handler_begin = .;
+        KEEP(*(.control_event_handler))
+  control_event_handler_end = .;
+
+        control_ops_begin = .;
+        KEEP(*(.control_ops))
+        control_ops_end = .;
+
+        battery_notify_begin = .;
+        *(.battery_notify)
+        battery_notify_end = .;
  . = ALIGN(4);
   *(.mp2_encode_code)
   *(.mp2_encode_const)
@@ -692,7 +762,6 @@ SECTIONS
         . = ALIGN(4);
         *(.data*)
 
-
         . = ALIGN(4);
 
 
@@ -715,8 +784,7 @@ SECTIONS
 
 
         btstack_data_end = .;
-
-        . = ALIGN(4);
+ . = ALIGN(4);
 
 
   . = ALIGN(4);
@@ -841,7 +909,6 @@ SECTIONS
         *(.sd0_var)
         *(.sd1_var)
         *(.dac_buff)
-
   . = ALIGN(4);
 
 
@@ -860,8 +927,7 @@ SECTIONS
         BTSTACK_LE_HOST_MESH_BSS_SIZE = ABSOLUTE(. - BTSTACK_LE_HOST_MESH_BSS_START);
 
         btstack_bss_end = .;
-
-        . = ALIGN(4);
+ . = ALIGN(4);
 
 
         system_bss_start = .;
@@ -917,13 +983,15 @@ SECTIONS
         *(.os_critical_code)
         *(.os_rewrite_code)
         *(.volatile_ram_code)
+        *(.chargebox_code)
 
+        *(.fat_data_code)
   . = ALIGN(4);
         _SPI_CODE_START = . ;
         *(.spi_code)
   . = ALIGN(4);
         _SPI_CODE_END = . ;
-
+  . = ALIGN(4);
      data_code_end = .;
  } > ram0
 
@@ -938,7 +1006,7 @@ SECTIONS
    *(.cvsd_const)
    *(.cvsd_code)
 
-   *(.aec_bss_id)
+   KEEP(*(.aec_bss_id))
    o_aec_end = .;
 
             *(.cvsd_codec)
@@ -985,7 +1053,7 @@ SECTIONS
 
   .overlay_mp3
   {
-   *(.mp3_bss_id)
+   KEEP(*(.mp3_bss_id))
    o_mp3_end = .;
 
    *(.mp3_mem)
@@ -995,7 +1063,7 @@ SECTIONS
   }
   .overlay_wma
   {
-   *(.wma_bss_id)
+   KEEP(*(.wma_bss_id))
    o_wma_end = .;
 
    *(.wma_mem)
@@ -1006,11 +1074,13 @@ SECTIONS
   .overlay_wav
   {
 
+   KEEP(*(.wav_bss_id))
+   o_wav_end = .;
+
    *(.wav_dec_data)
 
    *(.wav_data)
 
-   *(.wav_bss_id)
 
    *(.wav_bss)
    *(.wav_dec_bss)
@@ -1020,17 +1090,21 @@ SECTIONS
   }
   .overlay_ape
         {
+   KEEP(*(.ape_bss_id))
+   o_ape_end = .;
+
             *(.ape_mem)
             *(.ape_ctrl_mem)
    *(.ape_dec_data)
    *(.ape_dec_bss)
 
-   *(.ape_bss_id)
-
    *(.ape_data)
   }
   .overlay_flac
         {
+   KEEP(*(.flac_bss_id))
+   o_flac_end = .;
+
             *(.flac_mem)
             *(.flac_ctrl_mem)
    *(.flac_dec_data)
@@ -1041,6 +1115,9 @@ SECTIONS
   }
   .overlay_m4a
         {
+   KEEP(*(.m4a_bss_id))
+   o_m4a_end = .;
+
             *(.m4a_mem)
             *(.m4a_ctrl_mem)
    *(.m4a_dec_data)
@@ -1059,11 +1136,17 @@ SECTIONS
 
   .overlay_amr
         {
+   KEEP(*(.amr_bss_id))
+   o_amr_end = .;
+
             *(.amr_mem)
             *(.amr_ctrl_mem)
   }
   .overlay_dts
         {
+   KEEP(*(.dts_bss_id))
+   o_dts_end = .;
+
             *(.dts_mem)
             *(.dts_ctrl_mem)
    *(.dts_dec_data)
@@ -1073,7 +1156,7 @@ SECTIONS
   .overlay_fm
   {
    *(.fm_code)
-   *(.fm_bss_id)
+   KEEP(*(.fm_bss_id))
    o_fm_end = .;
    *(.fm_mem)
    *(.linein_pcm_mem)
@@ -1099,6 +1182,8 @@ SECTIONS
 
  _HEAP_BEGIN = .;
  _HEAP_END = RAM_END;
+
+
 }
 
 
@@ -1131,6 +1216,9 @@ SECTIONS
 
   update_code_end = .;
     } > code0
+
+
+    UPDATE_CODE_TOTAL_SIZE = update_code_end - update_code_start;
 }
 
 
@@ -1338,7 +1426,11 @@ SECTIONS
 
 
    *(.mp3_const)
+
+
+
    *(.mp3_code)
+
 
 
   *(.msbc_code)
@@ -1468,31 +1560,31 @@ SECTIONS
   . = ALIGN(4);
      _audio_decoder_begin = .;
      PROVIDE(audio_decoder_begin = .);
-         *(.audio_decoder)
+         KEEP(*(.audio_decoder))
      _audio_decoder_end = .;
      PROVIDE(audio_decoder_end = .);
 
      _audio_encoder_begin = .;
      PROVIDE(audio_encoder_begin = .);
-         *(.audio_encoder)
+         KEEP(*(.audio_encoder))
      _audio_encoder_end = .;
      PROVIDE(audio_encoder_end = .);
 
      _audio_package_begin = .;
      PROVIDE(audio_package_begin = .);
-         *(.audio_package)
+         KEEP(*(.audio_package))
      _audio_package_end = .;
      PROVIDE(audio_package_end = .);
 
      _audio_dev_begin = .;
      PROVIDE(audio_dev_begin = .);
-         *(.audio_device)
+         KEEP(*(.audio_device))
      _audio_dev_end = .;
      PROVIDE(audio_dev_end = .);
 
      _audio_hwaccel_begin = .;
      PROVIDE(audio_hwaccel_begin = .);
-         *(.audio_hwaccel)
+         KEEP(*(.audio_hwaccel))
      _audio_hwaccel_end = .;
      PROVIDE(audio_hwaccel_end = .);
 
@@ -1521,7 +1613,26 @@ SECTIONS
   *(.lib_pitchshift_code)
   *(.lib_pitchshift_const)
   . = ALIGN(4);
+  *(.sur_cal_const)
+  *(.sur_cal_code)
+  . = ALIGN(4);
+  *(.reverb_cal_sparse_code)
 
+  *(.mix_ram_code)
+        . = ALIGN(4);
+  *(.dvol_ram_code)
+        . = ALIGN(4);
+  *(.reverb_cal_const)
+  . = ALIGN(4);
+   *(.reverb_cal_code)
+. = ALIGN(4);
+  *(.stream_ram_code)
+
+
+
+
+
+        . = ALIGN(4);
 
      media_code_end = .;
   . = ALIGN(4);
@@ -1532,6 +1643,8 @@ SECTIONS
 
     } > code0
 }
+
+        media_code_total_size = media_text_end - media_text_start;
 SECTIONS
 {
     .data : ALIGN(4)
@@ -1595,7 +1708,6 @@ SECTIONS
     DRIVER_RAM_TOTAL = (driver_data_end - driver_data_start) + (driver_bss_end - driver_bss_start);
     DRIVER_CODE_TOTAL = (driver_code_end - driver_code_start);
 }
-
 SECTIONS
 {
     .data : ALIGN(4)
@@ -1751,12 +1863,12 @@ SECTIONS
 
   . = ALIGN(4);
         tws_sync_call_begin = .;
-        *(.tws_sync_call)
+        KEEP(*(.tws_sync_call))
         tws_sync_call_end = .;
 
   . = ALIGN(4);
         tws_func_stub_begin = .;
-        *(.tws_func_stub)
+        KEEP(*(.tws_func_stub))
         tws_func_stub_end = .;
 
         *(.tws_media_sync_code)
@@ -1767,20 +1879,20 @@ SECTIONS
 
   . = ALIGN(4);
         tws_sync_channel_begin = .;
-        *(.tws_sync_channel.0)
-        *(.tws_sync_channel.1)
-        *(.tws_sync_channel.2)
-        *(.tws_sync_channel.3)
-        *(.tws_sync_channel.4)
-        *(.tws_sync_channel.5)
-        *(.tws_sync_channel.6)
-        *(.tws_sync_channel.7)
-        *(.tws_sync_channel.8)
-        *(.tws_sync_channel.9)
-        *(.tws_sync_channel.10)
-        *(.tws_sync_channel.11)
-        *(.tws_sync_channel.12)
-        *(.tws_sync_channel.13)
+        KEEP(*(.tws_sync_channel.0))
+        KEEP(*(.tws_sync_channel.1))
+        KEEP(*(.tws_sync_channel.2))
+        KEEP(*(.tws_sync_channel.3))
+        KEEP(*(.tws_sync_channel.4))
+        KEEP(*(.tws_sync_channel.5))
+        KEEP(*(.tws_sync_channel.6))
+        KEEP(*(.tws_sync_channel.7))
+        KEEP(*(.tws_sync_channel.8))
+        KEEP(*(.tws_sync_channel.9))
+        KEEP(*(.tws_sync_channel.10))
+        KEEP(*(.tws_sync_channel.11))
+        KEEP(*(.tws_sync_channel.12))
+        KEEP(*(.tws_sync_channel.13))
         tws_sync_channel_end = .;
 
         btctler_code_end = .;
@@ -1801,7 +1913,6 @@ SECTIONS
     BTCTLER_RAM_TOTAL = (btctler_data_end - btctler_data_start) + (btctler_bss_end - btctler_bss_start);
     BTCTLER_CODE_TOTAL = (btctler_code_end - btctler_code_start);
 }
-
 
 
 text_begin = ADDR(.text);
@@ -1830,27 +1941,27 @@ aec_size = o_aec_end - aec_addr;
 
 wav_addr = ADDR(.overlay_wav);
 wav_begin = aec_begin + aec_size;
-wav_size = SIZEOF(.overlay_wav);
+wav_size = o_wav_end - wav_addr;
 
 ape_addr = ADDR(.overlay_ape);
 ape_begin = wav_begin + wav_size;
-ape_size = SIZEOF(.overlay_ape);
+ape_size = o_ape_end - ape_addr;
 
 flac_addr = ADDR(.overlay_flac);
 flac_begin = ape_begin + ape_size;
-flac_size = SIZEOF(.overlay_flac);
+flac_size = o_flac_end - flac_addr;
 
 m4a_addr = ADDR(.overlay_m4a);
 m4a_begin = flac_begin + flac_size;
-m4a_size = SIZEOF(.overlay_m4a);
+m4a_size = o_m4a_end - m4a_addr;
 
 amr_addr = ADDR(.overlay_amr);
 amr_begin = m4a_begin + m4a_size;
-amr_size = SIZEOF(.overlay_amr);
+amr_size = o_amr_end - amr_addr;
 
 dts_addr = ADDR(.overlay_dts);
 dts_begin = amr_begin + amr_size;
-dts_size = SIZEOF(.overlay_dts);
+dts_size = o_dts_end - dts_addr;
 
 fm_addr = ADDR(.overlay_fm);
 fm_begin = dts_begin + dts_size;

@@ -1,11 +1,14 @@
 #include "asm/includes.h"
 #include "media/includes.h"
 #include "system/includes.h"
-#include "aec_user.h"
 #include "asm/audio_src.h"
 #include "audio_enc.h"
 #include "app_main.h"
 #include "btstack/avctp_user.h"
+#include "app_config.h"
+#ifndef CONFIG_LITE_AUDIO
+#include "aec_user.h"
+#endif/*CONFIG_LITE_AUDIO*/
 
 #if (TCFG_ENC_OPUS_ENABLE) || (TCFG_ENC_SPEEX_ENABLE)
 

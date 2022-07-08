@@ -7,24 +7,46 @@
 #include "application/audio_eq_drc_apply.h"
 #include "app_config.h"
 #include "audio_config.h"
-#include "aec_user.h"
 #include "audio_enc.h"
 #include "audio_dec.h"
 #include "app_main.h"
-#include "encode/encode_write.h"
 #include "audio_digital_vol.h"
-#include "common/Resample_api.h"
-#include "fm_emitter/fm_emitter_manage.h"
-#include "asm/audio_spdif.h"
+/* #include "asm/audio_spdif.h" */
 #include "clock_cfg.h"
-#include "audio_link.h"
 /* #include "audio_reverb.h" */
 #include "btstack/avctp_user.h"
 #include "application/audio_output_dac.h"
 #include "application/audio_energy_detect.h"
 #include "application/audio_vocal_remove.h"
+#include "application/audio_dig_vol.h"
 #include "audio_dongle_codec.h"
+#include "audio_spectrum.h"
 
+#ifndef CONFIG_LITE_AUDIO
+#include "aec_user.h"
+#include "encode/encode_write.h"
+#include "common/Resample_api.h"
+#include "audio_link.h"
+#include "audio_sbc_codec.h"
+#include "fm_emitter/fm_emitter_manage.h"
+#include "audio_iis.h"
+#endif /*CONFIG_LITE_AUDIO*/
+
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DONGLE)
+void *dongle_digvol_last = NULL;
+void *dongle_digvol_last_entry = NULL;
+#endif
+
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_IIS)
+void *iis_digvol_last = NULL;
+void *iis_digvol_last_entry = NULL;
+struct audio_stream_entry *iis_last_entry = NULL;
+#endif
+
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT)
+void *bt_digvol_last = NULL;
+void *bt_digvol_last_entry = NULL;
+#endif
 
 #if TCFG_USER_TWS_ENABLE
 #include "bt_tws.h"
@@ -53,6 +75,14 @@ struct audio_decoder_task 	decode_task = {0};
 struct audio_mixer 			mixer = {0};
 /*struct audio_stream_dac_out *dac_last = NULL;*/
 
+#if TCFG_MIXER_CYCLIC_TASK_EN
+struct audio_mixer_task 	mixer_task = {0};
+#endif
+
+#if TCFG_DEC2TWS_TASK_ENABLE
+struct audio_decoder_task 	localtws_decode_task = {0};
+#endif
+
 static u8 audio_dec_inited = 0;
 
 struct audio_eq_drc *mix_eq_drc = NULL;
@@ -63,10 +93,6 @@ struct prevent_task_fill *prevent_fill = NULL;
 
 u8  audio_src_hw_filt[SRC_FILT_POINTS * SRC_CHI * 2 * MAX_SRC_NUMBER];
 s16 mix_buff[AUDIO_MIXER_LEN / 2] SEC(.dec_mix_buff);
-#if (RECORDER_MIX_EN)
-struct audio_mixer recorder_mixer = {0};
-s16 recorder_mix_buff[AUDIO_MIXER_LEN / 2] SEC(.dec_mix_buff);
-#endif/*RECORDER_MIX_EN*/
 
 #if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DAC)
 #if AUDIO_CODEC_SUPPORT_SYNC
@@ -77,7 +103,15 @@ s16 dac_sync_buff[256];
 #if AUDIO_VOCAL_REMOVE_EN
 vocal_remove_hdl *mix_vocal_remove_hdl = NULL;
 void *vocal_remove_open(u8 ch_num);
+struct channel_switch *mix_ch_switch = NULL;//声道变换,单声道时，先让解码出立体声，做完人声消除，再变单声道
 #endif
+
+
+extern const int config_mixer_en;
+
+#define AUDIO_DEC_MIXER_EN		config_mixer_en
+
+
 //////////////////////////////////////////////////////////////////////////////
 void *mix_out_eq_drc_open(u16 sample_rate, u8 ch_num);
 void mix_out_eq_drc_close(struct audio_eq_drc *eq_drc);
@@ -86,6 +120,10 @@ extern void audio_reverb_set_src_by_dac_sync(int in_rate, int out_rate);
 extern void audio_linein_set_src_by_dac_sync(int in_rate, int out_rate);
 extern void audio_usb_set_src_by_dac_sync(int in_rate, int out_rate);
 
+
+#if AUDIO_SPECTRUM_CONFIG
+extern spectrum_fft_hdl *spec_hdl;
+#endif
 //////////////////////////////////////////////////////////////////////////////
 /*----------------------------------------------------------------------------*/
 /**@brief   获取dac能量值
@@ -119,37 +157,9 @@ int audio_dac_energy_get(void)
 void audio_resume_all_decoder(void)
 {
     audio_decoder_resume_all(&decode_task);
-}
-
-/*----------------------------------------------------------------------------*/
-/**@brief    激活解码并且超时执行解码任务
-   @param    limit_mix_num: mix通道数超过该值才执行
-   @param    cnt: 执行次数
-   @param    time_out: 超时
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-void audio_resume_all_decoder_run(int limit_mix_num, int cnt, int time_out)
-{
-    if (limit_mix_num && (audio_mixer_get_ch_num(&mixer) < limit_mix_num)) {
-        return ;
-    }
-    while (cnt--) {
-        audio_decoder_resume_all_by_sem(&decode_task, time_out);
-    }
-}
-
-/*----------------------------------------------------------------------------*/
-/**@brief    激活所有mix通道
-   @param
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-void audio_resume_all_mix(void)
-{
-    audio_resume_all_decoder_run(1, 2, 2);
+#if TCFG_DEC2TWS_TASK_ENABLE
+    audio_decoder_resume_all(&localtws_decode_task);
+#endif
 }
 
 /*----------------------------------------------------------------------------*/
@@ -255,6 +265,23 @@ int audio_decoder_wakeup_modify(int msecs)
 }
 #endif/*AUDIO_DECODE_TASK_WAKEUP_TIME*/
 
+/*----------------------------------------------------------------------------*/
+/**@brief    各模式主解码open
+   @param	 state: 参数
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+void audio_mode_main_dec_open(u32 state)
+{
+#if 0
+    // 等待提示音解码完
+    tone_dec_wait_stop(200);
+    // 等待当前dac中的数据输出完
+    os_time_dly(audio_output_buf_time() / 10 + 1);
+#endif
+}
+
 
 /*----------------------------------------------------------------------------*/
 /**@brief    获取输出默认采样率
@@ -269,21 +296,23 @@ u32 audio_output_nor_rate(void)
 #if TCFG_IIS_ENABLE
     return TCFG_IIS_OUTPUT_SR;
 #endif
-#if AUDIO_OUTPUT_ONLY_DAC
+#if AUDIO_OUTPUT_INCLUDE_DAC
 
-#if (TCFG_REVERB_ENABLE || TCFG_MIC_EFFECT_ENABLE)
-    /* return TCFG_REVERB_SAMPLERATE_DEFUAL; */
+#if (TCFG_MIC_EFFECT_ENABLE)
+    return TCFG_REVERB_SAMPLERATE_DEFUAL;
 #endif
     /* return  app_audio_output_samplerate_select(input_rate, 1); */
+#elif (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT)
+
 #elif (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_FM)
     return 41667;
 #else
     return 44100;
 #endif
 
-#if TCFG_VIR_UDISK_ENABLE
-    return 44100;
-#endif
+    /* #if TCFG_VIR_UDISK_ENABLE */
+    /*     return 44100; */
+    /* #endif */
 
     return 0;
 }
@@ -302,6 +331,16 @@ u32 audio_output_rate(int input_rate)
         return out_rate;
     }
 
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT)
+    if ((bt_user_priv_var.emitter_or_receiver == BT_EMITTER_EN) && (!bt_phone_dec_is_running())
+        && (!bt_media_is_running())) {
+        y_printf("+++  \n");
+        return audio_sbc_enc_get_rate();
+    }
+#elif (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DONGLE)
+    return DONGLE_OUTPUT_SAMPLE_RATE;
+#endif
+
 #if (TCFG_REVERB_ENABLE || TCFG_MIC_EFFECT_ENABLE)
     if (input_rate > 48000) {
         return 48000;
@@ -319,18 +358,43 @@ u32 audio_output_rate(int input_rate)
 /*----------------------------------------------------------------------------*/
 u32 audio_output_channel_num(void)
 {
-#if AUDIO_OUTPUT_ONLY_DAC
+#if AUDIO_OUTPUT_INCLUDE_DAC
     /*根据DAC输出的方式选择输出的声道*/
     u8 dac_connect_mode =  app_audio_output_mode_get();
     if (dac_connect_mode == DAC_OUTPUT_LR || dac_connect_mode == DAC_OUTPUT_DUAL_LR_DIFF) {
         return 2;
     } else {
+#if AUDIO_VOCAL_REMOVE_EN
+        return  2;
+#endif
         return 1;
     }
 #elif (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_FM)
     return  2;
+
 #else
     return  2;
+#endif
+}
+
+u32 audio_output_channel_type(void)
+{
+#if AUDIO_OUTPUT_INCLUDE_DAC
+    /*根据DAC输出的方式选择输出的声道*/
+    u8 dac_connect_mode =  app_audio_output_mode_get();
+    if (dac_connect_mode == DAC_OUTPUT_LR || dac_connect_mode == DAC_OUTPUT_DUAL_LR_DIFF) {
+        return AUDIO_CH_LR;
+    } else if (dac_connect_mode == DAC_OUTPUT_MONO_L) {
+        return AUDIO_CH_L;
+    } else if (dac_connect_mode == DAC_OUTPUT_MONO_R) {
+        return AUDIO_CH_R;
+    } else {
+        return AUDIO_CH_DIFF;
+    }
+#elif (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_FM)
+    return  AUDIO_CH_LR;
+#else
+    return  AUDIO_CH_LR;
 #endif
 }
 
@@ -448,39 +512,33 @@ static void mixer_event_handler(struct audio_mixer *mixer, int event)
 {
     switch (event) {
     case MIXER_EVENT_OPEN:
-#if 0
-        if ((audio_mixer_get_ch_num(mixer) == 1) || (!app_audio_output_state_get())) {
-            int sample_rate = audio_mixer_get_sample_rate(mixer);
-            if (sample_rate) {
-                audio_output_start(sample_rate, 1);
-            }
-        } else {
-#if TCFG_REVERB_ENABLE
-            /* reset_reverb_src_out(audio_mixer_get_sample_rate(mixer)); */
-#endif
+        if (audio_mixer_get_ch_num(mixer) >= 1) {
+            clock_add_set(DEC_MIX_CLK);
         }
-#endif
         break;
     case MIXER_EVENT_CLOSE:
-#if 0
         if (audio_mixer_get_ch_num(mixer) == 0) {
-            audio_output_stop();
-        } else
-#endif
+            clock_remove_set(DEC_MIX_CLK);
+        }
+        if (config_mixer_en) {
+            os_mutex_pend(&mixer->mutex, 0);
+            if (audio_mixer_get_active_ch_num(mixer) == 0) {
+                /*输出通道可以进行stop处理*/
+                audio_mixer_output_stop(mixer);
+                //通道关闭时，清掉节点记录的偏移，防止下个解码打开时，mix之后的同步节点断言
+                audio_stream_clear_from(&mixer->entry);
+            }
+            os_mutex_post(&mixer->mutex);
+        }
         {
 #if TCFG_REVERB_ENABLE
             reset_reverb_src_out(audio_output_rate(audio_mixer_get_sample_rate(mixer)));
 #endif
-            // 还有其他解码，让出点时间给解码执行
-            audio_resume_all_decoder_run(0, 2, 2);
         }
         break;
     case MIXER_EVENT_SR_CHANGE:
 #if 0
         y_printf("sr change:%d \n", mixer->sample_rate);
-        if (mixer->sample_rate) {
-            audio_output_start(mixer->sample_rate, 1);
-        }
 #endif
         break;
     }
@@ -494,56 +552,16 @@ static void mixer_event_handler(struct audio_mixer *mixer, int event)
    @note
 */
 /*----------------------------------------------------------------------------*/
-static u16 audio_mixer_check_sr(struct audio_mixer *mixer, u16 sr)
+static u32 audio_mixer_check_sr(struct audio_mixer *mixer, u32 sr)
 {
     return audio_output_rate(sr);;
 }
 
-/*----------------------------------------------------------------------------*/
-/**@brief    最后一级stream激活
-   @param    *p: 私有参数
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-static void audio_last_out_stream_resume(void *p)
+
+void audio_mixer_reset_sample_rate(u32 sr)
 {
+    audio_mixer_set_sample_rate(&mixer, MIXER_SR_SPEC, sr);
 }
-
-#if 0//(RECORDER_MIX_EN)
-struct audio_mixer recorder_mixer = {0};
-s16 recorder_mix_buff[AUDIO_MIXER_LEN / 2] SEC(.dec_mix_buff);
-struct recorder_mix_stream *rec_mix = NULL;
-void audio_recorder_mix_init(void)
-{
-    audio_mixer_open(&recorder_mixer);
-    audio_mixer_set_event_handler(&recorder_mixer, mixer_event_handler);
-    //audio_mixer_set_check_sr_handler(&recorder_mixer, audio_mixer_check_sr);
-    /*初始化mix_buf的长度*/
-    audio_mixer_set_output_buf(&recorder_mixer, recorder_mix_buff, sizeof(recorder_mix_buff));
-    u8 ch_num = audio_output_channel_num();
-    audio_mixer_set_channel_num(&recorder_mixer, ch_num);
-    /* u16 sr = audio_output_nor_rate(); */
-    /* if (sr) { */
-    // 固定采样率输出
-    /* audio_mixer_set_sample_rate(&recorder_mixer, MIXER_SR_SPEC, 16000L); */
-    audio_mixer_set_sample_rate(&recorder_mixer, MIXER_SR_SPEC, 16000L);
-    /* } */
-
-    rec_mix = recorder_mix_stream_open(ENCODE_SOURCE_USER);
-
-    struct audio_stream_entry *entries[8] = {NULL};
-    u8 entry_cnt = 0;
-
-    entries[entry_cnt++] = &recorder_mixer.entry;
-    entries[entry_cnt++] = &rec_mix->entry;
-
-    recorder_mixer.stream = audio_stream_open(NULL, audio_last_out_stream_resume);
-    audio_stream_add_list(recorder_mixer.stream, entries, entry_cnt);
-
-}
-#endif//RECORDER_MIX_EN
-
 
 /*----------------------------------------------------------------------------*/
 /**@brief    音频解码初始化
@@ -553,6 +571,7 @@ void audio_recorder_mix_init(void)
 */
 /*----------------------------------------------------------------------------*/
 extern struct audio_dac_hdl dac_hdl;
+struct audio_dac_channel default_dac;
 int audio_dec_init()
 {
     int err;
@@ -563,35 +582,63 @@ int audio_dec_init()
     err = audio_decoder_task_create(&decode_task, "audio_dec");
 
 #if (TCFG_PREVENT_TASK_FILL)
-    prevent_fill = prevent_task_fill_create("prevent");
+    prevent_fill = prevent_task_fill_create(100);
     if (prevent_fill) {
-        decode_task.prevent_fill = prevent_task_fill_ch_open(prevent_fill, 20);
+        decode_task.prevent_fill = prevent_task_fill_ch_open(prevent_fill, 200);
     }
 #endif
 
-#if TCFG_SPDIF_ENABLE
-    extern void spdif_init(void);
-    spdif_init();
+#if TCFG_DEC2TWS_TASK_ENABLE
+    audio_decoder_task_create(&localtws_decode_task, "local_dec");
 #endif
 
     app_audio_output_init();
 
+#if TCFG_KEY_TONE_EN
+    audio_key_tone_init();
+#endif
+
     /*硬件SRC模块滤波器buffer设置，可根据最大使用数量设置整体buffer*/
     audio_src_base_filt_init(audio_src_hw_filt, sizeof(audio_src_hw_filt));
 
-    clock_add(DEC_MIX_CLK);
+    if (!AUDIO_DEC_MIXER_EN) {
+#if AUDIO_OUTPUT_INCLUDE_DAC
+        audio_dac_new_channel(&dac_hdl, &default_dac);
+        struct audio_dac_channel_attr attr;
+        audio_dac_channel_get_attr(&default_dac, &attr);
+        attr.delay_time = 50;
+        attr.protect_time = 5;
+        attr.write_mode = WRITE_MODE_BLOCK;
+        audio_dac_channel_set_attr(&default_dac, &attr);
+#endif
+        goto __mixer_init_end;
+    }
     audio_mixer_open(&mixer);
     audio_mixer_set_event_handler(&mixer, mixer_event_handler);
     audio_mixer_set_check_sr_handler(&mixer, audio_mixer_check_sr);
-    /*初始化mix_buf的长度*/
-    audio_mixer_set_output_buf(&mixer, mix_buff, sizeof(mix_buff));
+    if (config_mixer_en) {
+        /*初始化mix_buf的长度*/
+        audio_mixer_set_output_buf(&mixer, mix_buff, sizeof(mix_buff));
+#ifdef CONFIG_MIXER_CYCLIC
+#define MIXER_MIN_LEN		(128*4*2)
+        audio_mixer_set_min_len(&mixer, sizeof(mix_buff) < (MIXER_MIN_LEN * 2) ? (sizeof(mix_buff) / 2) : MIXER_MIN_LEN);
+#endif
+    }
     u8 ch_num = audio_output_channel_num();
     audio_mixer_set_channel_num(&mixer, ch_num);
-    u16 sr = audio_output_nor_rate();
+    u32 sr = audio_output_nor_rate();
     if (sr) {
         // 固定采样率输出
         audio_mixer_set_sample_rate(&mixer, MIXER_SR_SPEC, sr);
     }
+
+#ifdef CONFIG_MIXER_CYCLIC
+#if TCFG_MIXER_CYCLIC_TASK_EN
+    audio_mixer_task_init(&mixer_task, "mix_out");
+    audio_mixer_task_ch_open(&mixer, &mixer_task);
+#endif
+#endif
+
     struct audio_stream_entry *entries[8] = {NULL};
 
     /*dac_last = audio_stream_dac_out_open();*/
@@ -599,10 +646,21 @@ int audio_dec_init()
 
 #if AUDIO_VOCAL_REMOVE_EN
     mix_vocal_remove_hdl = vocal_remove_open(ch_num);
+
+    u8 dac_connect_mode =  app_audio_output_mode_get();
+    if ((dac_connect_mode == DAC_OUTPUT_MONO_L)
+        || (dac_connect_mode == DAC_OUTPUT_MONO_R)
+        || (dac_connect_mode == DAC_OUTPUT_MONO_LR_DIFF)) {
+        mix_ch_switch = channel_switch_open(AUDIO_CH_DIFF, 512);
+    }
 #endif
 
 #if AUDIO_OUTPUT_AUTOMUTE
     mix_out_automute_open();
+#endif
+
+#if AUDIO_SPECTRUM_CONFIG
+    spec_hdl = spectrum_open_demo(sr, ch_num);
 #endif
 
     // 数据流串联。可以在mixer和last中间添加其他的数据流，比如eq等
@@ -618,46 +676,141 @@ int audio_dec_init()
     if (mix_vocal_remove_hdl) {
         entries[entry_cnt++] = &mix_vocal_remove_hdl->entry;
     }
+    if (mix_ch_switch) {
+        entries[entry_cnt++] = &mix_ch_switch->entry;
+    }
 #endif
 
 #if AUDIO_OUTPUT_AUTOMUTE
     entries[entry_cnt++] = mix_out_automute_entry;
 #endif
-    entries[entry_cnt++] = &dac_hdl.entry;
 
-    mixer.stream = audio_stream_open(NULL, audio_last_out_stream_resume);
+    /* #if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DAC) */
+#if AUDIO_OUTPUT_INCLUDE_DAC
+    audio_dac_new_channel(&dac_hdl, &default_dac);
+    struct audio_dac_channel_attr attr;
+    audio_dac_channel_get_attr(&default_dac, &attr);
+    attr.delay_time = 50;
+    attr.protect_time = 5;
+    attr.write_mode = WRITE_MODE_BLOCK;
+    audio_dac_channel_set_attr(&default_dac, &attr);
+    entries[entry_cnt++] = &default_dac.entry;
+    /*entries[entry_cnt++] = &dac_hdl.entry;*/
+#endif
+
+    mixer.stream = audio_stream_open(&mixer, audio_mixer_stream_resume);
     audio_stream_add_list(mixer.stream, entries, entry_cnt);
+#if AUDIO_SPECTRUM_CONFIG
+    if (spec_hdl) {
+        audio_stream_add_entry(entries[entry_cnt - 2], &spec_hdl->entry);
+    }
+#endif
+
+    /* #if (AUDIO_OUTPUT_WAY != AUDIO_OUTPUT_WAY_DAC) */
+#if (!AUDIO_OUTPUT_INCLUDE_DAC)
+    entry_cnt++;
+#endif
+
+
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_IIS)
+    audio_dig_vol_param iis_digvol_last_param = {
+        .vol_start = app_var.music_volume,
+        .vol_max = SYS_MAX_VOL,
+        .ch_total = 2,
+        .fade_en = 1,
+        .fade_points_step = 5,
+        .fade_gain_step = 10,
+        .vol_list = NULL,
+    };
+    iis_digvol_last = audio_dig_vol_open(&iis_digvol_last_param);
+    iis_digvol_last_entry = audio_dig_vol_entry_get(iis_digvol_last);
+
+    iis_last_entry = audio_iis_output_start(0);
+    struct audio_stream_entry *iis_entries_start = entries[entry_cnt - 2];
+    entry_cnt = 0;
+    entries[entry_cnt++] = iis_entries_start;
+    entries[entry_cnt++] = iis_digvol_last_entry;
+    entries[entry_cnt++] = iis_last_entry;
+    for (int i = 0; i < entry_cnt - 1; i++) {
+        audio_stream_add_entry(entries[i], entries[i + 1]);
+    }
+#endif
+
 
 #if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DONGLE)
     /* #if 1 */
+    {
+        audio_dig_vol_param dongle_digvol_last_param = {
+            .vol_start = 30,
+            .vol_max = 30,
+            .ch_total = 2,
+            .fade_en = 1,
+            .fade_points_step = 5,
+            .fade_gain_step = 10,
+            .vol_list = NULL,
+        };
+        dongle_digvol_last = audio_dig_vol_open(&dongle_digvol_last_param);
+        dongle_digvol_last_entry = audio_dig_vol_entry_get(dongle_digvol_last);
+    }
 
     audio_dongle_emitter_init();
     struct audio_stream_entry *dongle_entries_start = entries[entry_cnt - 2];
     entry_cnt = 0;
     entries[entry_cnt++] = dongle_entries_start;
+    entries[entry_cnt++] = dongle_digvol_last_entry;
     entries[entry_cnt++] = &dongle_emitter.mix_ch.entry;
     for (int i = 0; i < entry_cnt - 1; i++) {
         audio_stream_add_entry(entries[i], entries[i + 1]);
     }
 #endif
 
-#if (RECORDER_MIX_EN)
-    //audio_recorder_mix_init();
-    recorder_mix_init(&recorder_mixer, recorder_mix_buff, sizeof(recorder_mix_buff));
-#endif//RECORDER_MIX_EN
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT)
+    extern int audio_data_set_zero(struct audio_stream_entry * entry,  struct audio_data_frame * data_buf);
+    default_dac.entry.prob_handler = audio_data_set_zero;
+    audio_dig_vol_param bt_digvol_last_param = {
+        .vol_start = app_var.music_volume,
+        .vol_max = SYS_MAX_VOL,
+        .ch_total = 2,
+        .fade_en = 1,
+        .fade_points_step = 5,
+        .fade_gain_step = 10,
+        .vol_list = NULL,
+    };
+    bt_digvol_last = audio_dig_vol_open(&bt_digvol_last_param);
+    bt_digvol_last_entry = audio_dig_vol_entry_get(bt_digvol_last);
+    audio_stream_add_entry(entries[entry_cnt - 2], bt_digvol_last_entry);
 
+    audio_sbc_emitter_init();
+    audio_stream_add_entry(bt_digvol_last_entry, &sbc_emitter.entry);
+#endif
+
+#if (RECORDER_MIX_EN)
+    recorder_mix_audio_stream_entry_add(entries[entry_cnt - 2]);
+#endif
+
+__mixer_init_end:
     app_audio_volume_init();
     audio_output_set_start_volume(APP_AUDIO_STATE_MUSIC);
 
 #if TCFG_IIS_ENABLE
-    audio_link_init();
-#if TCFG_IIS_OUTPUT_EN
-    audio_link_open(TCFG_IIS_OUTPUT_PORT, ALINK_DIR_TX);
+    /* audio_link_init(); */
+    /* #if TCFG_IIS_OUTPUT_EN */
+    /* audio_link_open(TCFG_IIS_OUTPUT_PORT, ALINK_DIR_TX); */
+    /* #endif */
 #endif
+#if TCFG_SPDIF_ENABLE
+    spdif_init();
 #endif
+
     audio_dec_inited = 1;
+
+
+
     return err;
 }
+
+
+
 
 /*----------------------------------------------------------------------------*/
 /**@brief    音频解码初始化判断
@@ -669,6 +822,11 @@ int audio_dec_init()
 /*----------------------------------------------------------------------------*/
 static u8 audio_dec_init_complete()
 {
+    /*不支持Audio功能，返回idle*/
+#if (defined TCFG_AUDIO_ENABLE && (TCFG_AUDIO_ENABLE == 0))
+    return 1;
+#endif/*TCFG_AUDIO_ENABLE*/
+
     if (!audio_dec_inited) {
         return 0;
     }
@@ -767,7 +925,9 @@ void *mix_out_eq_drc_open(u16 sample_rate, u8 ch_num)
     }
 
     effect_parm.eq_name = song_eq_mode;
-
+#if TCFG_EQ_DIVIDE_ENABLE
+    effect_parm.divide_en = 1;
+#endif
 
     effect_parm.ch_num = ch_num;
     effect_parm.sr = sample_rate;
@@ -927,4 +1087,5 @@ void vocal_remove_close()
 }
 
 #endif
+
 

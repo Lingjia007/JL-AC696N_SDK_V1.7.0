@@ -1,16 +1,13 @@
 #include "smartbox/func_cmd/music_func.h"
 #include "smartbox/func_cmd_common.h"
 #include "smartbox/smartbox.h"
-#include "music/music_player.h"
 #include "smartbox/function.h"
 #include "smartbox/config.h"
-#include "app_task.h"
 
 #include "key_event_deal.h"
-#include "music/music.h"
 
-#if (SMART_BOX_EN)
-
+#if (SMART_BOX_EN && TCFG_APP_MUSIC_EN)
+#include "music/music_player.h"
 
 #pragma pack(1)
 struct _MUSIC_STATUS_info {
@@ -182,6 +179,30 @@ bool music_func_set(void *priv, u8 *data, u16 len)
                     BIT(MUSIC_INFO_ATTR_STATUS) | BIT(MUSIC_INFO_ATTR_FILE_PLAY_MODE));
 #endif
     return true;
+}
+
+void music_func_stop(void)
+{
+    if (music_player_get_play_status() != FILE_DEC_STATUS_PLAY) {
+        app_task_put_key_msg(KEY_MUSIC_PP, 0);
+    }
+}
+
+#else
+
+u32 music_func_get(void *priv, u8 *buf, u16 buf_size, u32 mask)
+{
+    return 0;
+}
+
+bool music_func_set(void *priv, u8 *data, u16 len)
+{
+    return true;
+}
+
+void music_func_stop(void)
+{
+
 }
 
 #endif

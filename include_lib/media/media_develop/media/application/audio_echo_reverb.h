@@ -8,7 +8,8 @@ void run_reverb(REVERBN_API_STRUCT *reverb_api_obj, short *in, short *out, int l
 void  close_reverb(REVERBN_API_STRUCT *reverb_api_obj);
 void pause_reverb(REVERBN_API_STRUCT *reverb_api_obj, u8 run_mark);
 
-ECHO_API_STRUCT *open_echo(ECHO_PARM_SET *echo_seting, u16 sample_rate);
+// ECHO_API_STRUCT *open_echo(ECHO_PARM_SET *echo_seting, u16 sample_rate);
+ECHO_API_STRUCT *open_echo(ECHO_PARM_SET *echo_seting, EF_REVERB_FIX_PARM *fix_parm);
 void run_echo(ECHO_API_STRUCT *p_echo_obj, short *in, short *out, int len);
 void  close_echo(ECHO_API_STRUCT *echo_api_obj);
 void  pause_echo(ECHO_API_STRUCT *echo_api_obj, u8 run_mark);

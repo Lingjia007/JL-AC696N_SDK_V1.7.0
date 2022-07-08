@@ -156,6 +156,11 @@ struct element_event_action {
     struct event_action action[0];
 };
 
+struct image_preview {
+    FILE *file;
+    int id;
+    int page;
+};
 
 struct draw_context {
     u8 ref;
@@ -170,6 +175,8 @@ struct draw_context {
     struct rect rect;
     struct rect draw;
     void *dc;
+
+    struct image_preview preview;
 
     struct rect need_draw;
     struct rect disp;
@@ -381,7 +388,7 @@ struct ui_platform_api {
 
 extern /* const */ struct ui_platform_api *platform_api;
 
-extern const struct element_event_handler dumy_handler;
+extern /* const */ struct element_event_handler dumy_handler;
 
 struct janimation {
     u8  persent[5];

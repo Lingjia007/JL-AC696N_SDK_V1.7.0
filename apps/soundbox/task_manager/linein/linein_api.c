@@ -105,6 +105,11 @@ static inline void __linein_way_analog_start()
     } else if (TCFG_LINEIN_LR_CH & (BIT(4) | BIT(5))) {
         audio_linein2_open(TCFG_LINEIN_LR_CH, 1);
     }
+
+    if (TCFG_LINEIN_LR_CH != AUDIO_LIN0_LR && TCFG_LINEIN_LR_CH != AUDIO_LIN1_LR && TCFG_LINEIN_LR_CH != AUDIO_LIN2_LR) {
+        audio_linein_ch_combine(1, 1);
+    }
+
     audio_linein_gain(1);   // high gain
     if (app_audio_get_volume(APP_AUDIO_STATE_MUSIC)) {
         audio_linein_mute(0);

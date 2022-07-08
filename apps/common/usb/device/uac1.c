@@ -18,9 +18,7 @@
 /* #define LOG_DUMP_ENABLE */
 #define LOG_CLI_ENABLE
 #include "debug.h"
-
-#if TCFG_PC_ENABLE
-
+static u32 mic_samplingfrequency;
 /*********************************************************/
 /*
 			   Audio Class
@@ -176,6 +174,7 @@ static const u8 uac_spk_as_interface_desc[] = {
     0x07,       //Length
     USB_DT_CS_ENDPOINT,       //DescriptorType:audio endpoint descriptor
     UAC_AS_GENERAL,       //DescriptorSubType:audio endpiont general
+//  0x01,        //   bmAttributes (Sampling Freq Control)
     0x00,      //Attributes
     0x00,       //LockDelayUnits
     0x00, 0x00, //LockDelay
@@ -234,13 +233,24 @@ static const u8  uac_mic_input_terminal_desc[] = {
     0,       //AssocTerminal
     MIC_CHANNEL,       //NrChannels
 #if MIC_CHANNEL == 2
-    0x03, 0x00, //wChannelConfig:Left Front
+    0x03, 0x00, //wChannelConfig:Left Front right Front
 #else
-    0x01, 0x00, //wChannelConfig:Left Front
+    0x00, 0x00, //wChannelConfig:
 #endif
     0x00,       //ChannelName String
     0x00,       //Terminal String
 };
+//SELECTOR_UNIT
+static const u8 uac_mic_selector_uint_desc[] = {
+    0x7,    //  bLength	7
+    USB_DT_CS_INTERFACE,//  bDescriptorType	CS_INTERFACE (0x24)
+    UAC_SELECTOR_UNIT,//    bDescriptorSubtype	SELECTOR_UNIT (0x05)
+    MIC_SELECTOR_UNIT_ID,//bUnitID	33
+    1,//bNrInPins	1
+    MIC_FEATURE_UNIT_ID,   //baSourceID(1)	50
+    0,//iSelector	None (0)
+};
+
 ///Audio Feature Unit Descriptor(Microphone)
 static const u8 uac_mic_feature_desc[] = {
     7 + (MIC_CHANNEL + 1) * 1,    	//Length
@@ -249,10 +259,9 @@ static const u8 uac_mic_feature_desc[] = {
     MIC_FEATURE_UNIT_ID,       //UnitID
     MIC_INPUT_TERMINAL_ID,      //SourceID: #Microphone
     0x01,      //ControlSize:1 byte
-    0x01,      //bmaControls:Master Mute
-    0x02,       //Controls(0):Left Volume
+    0x43, 0x00,  //   bmaControls[0] (Mute,Volume,Automatic)
 #if MIC_CHANNEL == 2
-    0x02,       //Controls(0):Right Volume
+    0x00,
 #endif
     0x00,       //Feature String
 };
@@ -263,8 +272,8 @@ static const u8  uac_mic_output_terminal_desc[] = {
     UAC_OUTPUT_TERMINAL,      //DescriptorSubTYpe:Output Terminal
     MIC_OUTPUT_TERMINAL_ID,      //TerminalID
     LOBYTE(UAC_TERMINAL_STREAMING), HIBYTE(UAC_TERMINAL_STREAMING), //TerminalType:USB Sreaming
-    0,       //AssocTerminal:
-    MIC_FEATURE_UNIT_ID,      //SourceID:A #Feature UNIT
+    2,       //AssocTerminal:
+    MIC_SELECTOR_UNIT_ID,      //SourceID:A #Feature UNIT
     0x00,      //Terminal String
 };
 
@@ -300,22 +309,30 @@ static const u8 uac_mic_as_interface_desc[] = {
     (MIC_AUDIO_TYPE & 0xFF), (MIC_AUDIO_TYPE >> 8),  //FormatTag:PCM
 
 ///Type 1 Format type descriptor
-    0x0b,     //Length
+    0x08 + 3 * (MIC_SamplingFrequency), //Length
     USB_DT_CS_INTERFACE,       //DescriptorType:audio interface descriptor
     UAC_FORMAT_TYPE,      //DescriptorSubType:Format_type
     UAC_FORMAT_TYPE_I_PCM,       //FormatType:Format type 1
     MIC_CHANNEL,       //NumberOfChannel:1
-    0x02,       //SubframeSize:2byte
-    MIC_AUDIO_RES,      //BitsResolution:16bit
+    MIC_AUDIO_RES / 8, //SubframeSize:2byte
+    MIC_AUDIO_RES,     //BitsResolution:16bit
+#if MIC_SamplingFrequency > 1
+    MIC_SamplingFrequency,
+    DW1BYTE(MIC_AUDIO_RATE_1), DW2BYTE(MIC_AUDIO_RATE_1), DW3BYTE(MIC_AUDIO_RATE_1),
+    DW1BYTE(MIC_AUDIO_RATE_2), DW2BYTE(MIC_AUDIO_RATE_2), DW3BYTE(MIC_AUDIO_RATE_2),
+    DW1BYTE(MIC_AUDIO_RATE), DW2BYTE(MIC_AUDIO_RATE), DW3BYTE(MIC_AUDIO_RATE),
+    DW1BYTE(MIC_AUDIO_RATE_4), DW2BYTE(MIC_AUDIO_RATE_4), DW3BYTE(MIC_AUDIO_RATE_4),
+#else
     0x01,      //SampleFreqType:One sampling frequency.
     DW1BYTE(MIC_AUDIO_RATE), DW2BYTE(MIC_AUDIO_RATE), DW3BYTE(MIC_AUDIO_RATE),
+#endif
 
 ///Endpoint 1 - Standard Descriptor:Output Endpoint1
 //Isochronous,Synchronization Type(Asynchronous)
     USB_DT_ENDPOINT_AUDIO_SIZE,      //Length
     USB_DT_ENDPOINT,       //DescriptorType:endpoint descriptor
     USB_DIR_IN | MIC_ISO_EP_IN,       //EndpointAddress:Output endpoint
-    USB_ENDPOINT_XFER_ISOC | USB_ENDPOINT_SYNC_ADAPTIVE, //0x09,
+    USB_ENDPOINT_XFER_ISOC | USB_ENDPOINT_SYNC_ASYNC,
     LOBYTE(MIC_FRAME_LEN), HIBYTE(MIC_FRAME_LEN), //MaxPacketSize
     UAC_ISO_INTERVAL,//one packet per frame   //Interval
     0x00,//unused
@@ -326,7 +343,12 @@ static const u8 uac_mic_as_interface_desc[] = {
     0x07,       //Length
     USB_DT_CS_ENDPOINT,       //DescriptorType:audio endpoint descriptor
     UAC_AS_GENERAL,       //DescriptorSubType:audio endpiont general
+#if MIC_SamplingFrequency > 1
+    0x01,        //   bmAttributes (Sampling Freq Control)
+#else
     0x00,      //Attributes
+#endif
+
     0x00,       //LockDelayUnits
     0x00, 0x00, //LockDelay
 };
@@ -361,14 +383,21 @@ const u8 *uac_get_string(u32 id)
 struct uac_info_t {
     u16 spk_left_vol;
     u16 spk_right_vol;
-    u16 max_vol;
-    u16 min_vol;
-    u16 def_vol;
-    u16 vol_res;
+    u16 spk_max_vol;
+    u16 spk_min_vol;
+    u16 spk_def_vol;
+    u16 spk_vol_res;
+
+    u16 mic_max_vol;
+    u16 mic_min_vol;
+    u16 mic_def_vol;
+    u16 mic_vol_res;
     u16 mic_vol;
+
     u8 spk_mute: 1;
     u8 mic_mute: 1;
-    u8 res: 6;
+    u8 bAGC: 1;
+    u8 res: 5;
 };
 
 
@@ -378,7 +407,35 @@ struct uac_info_t *uac_info;
 struct uac_info_t _uac_info SEC(.uac_var);
 #endif
 
-/* u16 uac_get_cur_vol(const usb_dev usb_id) */
+static u32 vol_convert(u16 v)
+{
+    const u16 vol_table[] = {
+        0xe3a0, 0xe461, 0xe519, 0xe5c8, 0xe670, 0xe711, 0xe7ac, 0xe840, 0xe8cf, 0xe959,
+        0xe9df, 0xea60, 0xeadc, 0xeb55, 0xebca, 0xec3c, 0xecab, 0xed16, 0xed7f, 0xede5,
+        0xee48, 0xeea9, 0xef08, 0xef64, 0xefbe, 0xf016, 0xf06c, 0xf0c0, 0xf113, 0xf164,
+        0xf1b3, 0xf200, 0xf24c, 0xf297, 0xf2e0, 0xf328, 0xf36e, 0xf3b4, 0xf3f8, 0xf43a,
+        0xf47c, 0xf4bd, 0xf4fc, 0xf53b, 0xf579, 0xf5b5, 0xf5f1, 0xf62c, 0xf666, 0xf69f,
+        0xf6d7, 0xf70e, 0xf745, 0xf77b, 0xf7b0, 0xf7e5, 0xf818, 0xf84b, 0xf87e, 0xf8b0,
+        0xf8e1, 0xf911, 0xf941, 0xf970, 0xf99f, 0xf9cd, 0xf9fb, 0xfa28, 0xfa55, 0xfa81,
+        0xfaad, 0xfad8, 0xfb03, 0xfb2d, 0xfb56, 0xfb80, 0xfba9, 0xfbd1, 0xfbf9, 0xfc21,
+        0xfc48, 0xfc6f, 0xfc95, 0xfcbb, 0xfce1, 0xfd06, 0xfd2b, 0xfd50, 0xfd74, 0xfd98,
+        0xfdbc, 0xfddf, 0xfe02, 0xfe25, 0xfe47, 0xfe69, 0xfe8b, 0xfead, 0xfece, 0xfeef,
+        0xff0f,
+    };
+
+    if (v <= 100) {
+        return vol_table[v];
+    }
+
+    for (int i = 0; i < sizeof(vol_table) / 2; i++) {
+        if (v <= vol_table[i]) {
+            return i;
+        }
+    }
+
+    return 0;
+}
+
 void uac_get_cur_vol(const usb_dev usb_id, u16 *l_vol, u16 *r_vol)
 {
     if (l_vol) {
@@ -390,13 +447,22 @@ void uac_get_cur_vol(const usb_dev usb_id, u16 *l_vol, u16 *r_vol)
     if (uac_info) {
         if (!uac_info->spk_mute) {
             if (l_vol) {
-                *l_vol = uac_info->spk_left_vol;
+                *l_vol = vol_convert(uac_info->spk_left_vol);
             }
             if (r_vol) {
-                *r_vol = uac_info->spk_right_vol;
+                *r_vol = vol_convert(uac_info->spk_right_vol);
             }
         }
     }
+}
+u16 uac_get_mic_vol(const usb_dev usb_id)
+{
+    if (uac_info) {
+        if (!uac_info->mic_mute) {
+            return vol_convert(uac_info->mic_vol);
+        }
+    }
+    return 0;
 }
 static u32 uac_vol_handler(struct usb_device_t *usb_device, struct usb_ctrlrequest *setup)
 {
@@ -415,7 +481,9 @@ static u32 uac_vol_handler(struct usb_device_t *usb_device, struct usb_ctrlreque
                 uac_mute_volume(SPK_FEATURE_UNIT_ID, 0, 0);
                 uac_info->spk_mute = 1;
             } else {
-                uac_mute_volume(SPK_FEATURE_UNIT_ID, uac_info->spk_left_vol, uac_info->spk_right_vol);
+                uac_mute_volume(SPK_FEATURE_UNIT_ID,
+                                vol_convert(uac_info->spk_left_vol),
+                                vol_convert(uac_info->spk_right_vol));
                 uac_info->spk_mute = 0;
             }
         } else if (HIBYTE(setup->wIndex) == MIC_FEATURE_UNIT_ID) {
@@ -424,7 +492,7 @@ static u32 uac_vol_handler(struct usb_device_t *usb_device, struct usb_ctrlreque
                 uac_mute_volume(MIC_FEATURE_UNIT_ID, 0, 0);
                 uac_info->mic_mute = 1;
             } else {
-                uac_mute_volume(MIC_FEATURE_UNIT_ID, uac_info->mic_vol, 0);
+                uac_mute_volume(MIC_FEATURE_UNIT_ID, vol_convert(uac_info->mic_vol), 0);
                 uac_info->mic_mute = 0;
             }
         }
@@ -432,29 +500,34 @@ static u32 uac_vol_handler(struct usb_device_t *usb_device, struct usb_ctrlreque
     case UAC_FU_VOLUME:
         if (HIBYTE(setup->wIndex) == SPK_FEATURE_UNIT_ID) {
             memcpy((u8 *)&volume, read_ep, setup->wLength);
-            if (volume == 0x8000) {
-                volume = 0;
-            } else if (volume >= 100) {
-                volume = 99;
-            }
             if (LOBYTE(setup->wValue) == 1) {
                 uac_info->spk_left_vol = volume;
             } else if (LOBYTE(setup->wValue) == 2) {
                 uac_info->spk_right_vol = volume;
+                /* printf("%x %d",volume,vol_convert(volume)); */
             }
             if (!uac_info->spk_mute) {
-                uac_mute_volume(SPK_FEATURE_UNIT_ID, uac_info->spk_left_vol, uac_info->spk_right_vol);
+                uac_mute_volume(SPK_FEATURE_UNIT_ID,
+                                vol_convert(uac_info->spk_left_vol),
+                                vol_convert(uac_info->spk_right_vol));
             }
         } else if (HIBYTE(setup->wIndex) == MIC_FEATURE_UNIT_ID) {
             memcpy((u8 *)&uac_info->mic_vol, read_ep, sizeof(uac_info->mic_vol));
-            if (uac_info->mic_vol == 0x8000) {
-                uac_info->mic_vol = 0;
-            } else if (uac_info->mic_vol >= 100) {
-                uac_info->mic_vol = 99;
-            }
+            /* if (uac_info->mic_vol == 0x8000) { */
+            /* uac_info->mic_vol = 0; */
+            /* } else if (uac_info->mic_vol >= 100) { */
+            /* uac_info->mic_vol = 99; */
+            /* } */
             if (!uac_info->mic_mute) {
-                uac_mute_volume(MIC_FEATURE_UNIT_ID, uac_info->mic_vol, 0);
+                uac_mute_volume(MIC_FEATURE_UNIT_ID, vol_convert(uac_info->mic_vol), 0);
             }
+        }
+        break;
+    case UAC_FU_AUTOMATIC_GAIN:
+        if (read_ep[0]) {
+            uac_info->bAGC = 1;
+        } else {
+            uac_info->bAGC = 0;
         }
         break;
     default :
@@ -467,10 +540,46 @@ static u32 uac_vol_handler(struct usb_device_t *usb_device, struct usb_ctrlreque
 #if USB_ROOT2
 static u8 SetInterface_0_Lock;
 #endif
+static u32 uac_endpoint_recv(struct usb_device_t *usb_device, struct usb_ctrlrequest *setup)
+{
+    const usb_dev usb_id = usb_device2id(usb_device);
+    u32 ret = 0;
+    u8 read_ep[8];
+
+    usb_read_ep0(usb_id, read_ep, setup->wLength);
+
+    ret = USB_EP0_STAGE_SETUP;
+    u32 ep = LOBYTE(setup->wIndex);
+    switch (ep) {
+    case  MIC_ISO_EP_IN|USB_DIR_IN:
+        memcpy(&mic_samplingfrequency, read_ep, 3);
+        break;
+    case SPK_ISO_EP_OUT|USB_DIR_OUT:
+        /* memcpy(&spk_samplingfrequency,read_ep,3); */
+        break;
+    }
+    return ret;
+}
+u32 uac_setup_endpoint(struct usb_device_t *usb_device, struct usb_ctrlrequest *req)
+{
+    u32 ret = 0;
+    const usb_dev usb_id = usb_device2id(usb_device);
+    u8 type = req->bRequestType & USB_TYPE_MASK;
+    if (type != USB_TYPE_CLASS) {
+        return ret;
+    }
+    if (req->bRequest != 0x01) {
+        return ret;
+    }
+    if (req->wValue != 0x0100) {
+        return ret;
+    }
+    usb_set_setup_recv(usb_device, uac_endpoint_recv);
+    return 1;
+}
 static u32 audio_ac_itf_handler(struct usb_device_t *usb_device, struct usb_ctrlrequest *setup)
 {
     u8 mute;
-
     if (uac_info == NULL) {
         uac_register();
     }
@@ -543,25 +652,50 @@ static u32 audio_ac_itf_handler(struct usb_device_t *usb_device, struct usb_ctrl
             tx_len = setup->wLength;
             usb_set_data_payload(usb_device, setup, tx_payload, tx_len);
             break;
+        case UAC_FU_AUTOMATIC_GAIN:
+            if (uac_info->bAGC) {
+                tx_payload[0] = 0x01;
+            } else {
+                tx_payload[0] = 0x00;
+            }
+            tx_len = setup->wLength;
+            usb_set_data_payload(usb_device, setup, tx_payload, tx_len);
+            break;
         }
         break;
     case UAC_GET_DEF:
-        tx_payload = (u8 *)&uac_info->def_vol;
+        if (HIBYTE(setup->wIndex) == SPK_FEATURE_UNIT_ID) {
+            tx_payload = (u8 *)&uac_info->spk_def_vol;
+        } else if (HIBYTE(setup->wIndex) == MIC_FEATURE_UNIT_ID) {
+            tx_payload = (u8 *)&uac_info->mic_def_vol;
+        }
         tx_len = setup->wLength;
         usb_set_data_payload(usb_device, setup, tx_payload, tx_len);
         break;
     case UAC_GET_MAX:
-        tx_payload = (u8 *)&uac_info->max_vol;
+        if (HIBYTE(setup->wIndex) == SPK_FEATURE_UNIT_ID) {
+            tx_payload = (u8 *)&uac_info->spk_max_vol;
+        } else if (HIBYTE(setup->wIndex) == MIC_FEATURE_UNIT_ID) {
+            tx_payload = (u8 *)&uac_info->mic_max_vol;
+        }
         tx_len = setup->wLength;
         usb_set_data_payload(usb_device, setup, tx_payload, tx_len);
         break;
     case UAC_GET_MIN:
-        tx_payload = (u8 *)&uac_info->min_vol;
+        if (HIBYTE(setup->wIndex) == SPK_FEATURE_UNIT_ID) {
+            tx_payload = (u8 *)&uac_info->spk_min_vol;
+        } else if (HIBYTE(setup->wIndex) == MIC_FEATURE_UNIT_ID) {
+            tx_payload = (u8 *)&uac_info->mic_min_vol;
+        }
         tx_len = setup->wLength;
         usb_set_data_payload(usb_device, setup, tx_payload, tx_len);
         break;
     case UAC_GET_RES:
-        tx_payload = (u8 *)&uac_info->vol_res;
+        if (HIBYTE(setup->wIndex) == SPK_FEATURE_UNIT_ID) {
+            tx_payload = (u8 *)&uac_info->spk_vol_res;
+        } else if (HIBYTE(setup->wIndex) == MIC_FEATURE_UNIT_ID) {
+            tx_payload = (u8 *)&uac_info->mic_vol_res;
+        }
         tx_len = setup->wLength;
         usb_set_data_payload(usb_device, setup, tx_payload, tx_len);
         break;
@@ -584,22 +718,74 @@ static u32 audio_ac_itf_handler(struct usb_device_t *usb_device, struct usb_ctrl
     }
     return ret;
 }
+#define     UAC_PLC_EN  0
+#if UAC_PLC_EN
+typedef struct _USBAUDIO_PLC_API {
+    unsigned int (*need_buf)();
+    void (*open)(unsigned char *ptr, int sr, int nch);
+    int (*run)(unsigned char *ptr, short *inbuf, short *oubuf, short len, short err_flag);
+} USBAUDIO_PLC_API;
+
+extern USBAUDIO_PLC_API *get_USBplc_api();
+
+static USBAUDIO_PLC_API *uac_plc_api = 0;
+static u8 *uac_plc_buffer;
+
+void usb_audio_plc_open()
+{
+    uac_plc_api = get_USBplc_api();
+    u32 bufsize = uac_plc_api->need_buf();
+    uac_plc_buffer = malloc(bufsize);
+    uac_plc_api->open(uac_plc_buffer, SPK_AUDIO_RATE, SPK_CHANNEL);
+}
+void usb_audio_plc_close()
+{
+    if (uac_plc_api) {
+        uac_plc_api = NULL;
+    }
+    if (uac_plc_buffer) {
+        free(uac_plc_buffer);
+        uac_plc_buffer = NULL;
+    }
+}
+#endif
+
 static void spk_transfer(struct usb_device_t *usb_device, u32 ep)
 {
     const usb_dev usb_id = usb_device2id(usb_device);
     u8 *ep_buffer = usb_get_ep_buffer(usb_id, SPK_ISO_EP_OUT);
-    usb_g_iso_read(usb_id, SPK_ISO_EP_OUT, NULL, SPK_FRAME_LEN, 0);
-    uac_speaker_stream_write(ep_buffer, SPK_FRAME_LEN);
+    u32 spk_frame_len = SPK_AUDIO_RATE * (SPK_AUDIO_RES / 8) * SPK_CHANNEL / 1000;
+    spk_frame_len += (SPK_AUDIO_RATE % 1000 ? (SPK_AUDIO_RES / 8) * SPK_CHANNEL : 0);
+    u32 rx_len = usb_g_iso_read(usb_id, SPK_ISO_EP_OUT, NULL, spk_frame_len, 0);
+
+#if UAC_PLC_EN
+    if (rx_len) {
+        uac_plc_api->run(uac_plc_buffer, ep_buffer, ep_buffer, rx_len, 0);
+    } else {
+        uac_plc_api->run(uac_plc_buffer, ep_buffer, ep_buffer, rx_len, 1);
+    }
+#endif
+
+    uac_speaker_stream_write(ep_buffer, rx_len);
 }
 static void open_spk(struct usb_device_t *usb_device)
 {
     log_info("%s", __func__);
     const usb_dev usb_id = usb_device2id(usb_device);
+    u32 spk_frame_len = SPK_AUDIO_RATE * (SPK_AUDIO_RES / 8) * SPK_CHANNEL / 1000;
+    spk_frame_len += (SPK_AUDIO_RATE % 1000 ? (SPK_AUDIO_RES / 8) * SPK_CHANNEL : 0);
     usb_enable_ep(usb_id, SPK_ISO_EP_OUT);
     u8 *ep_buffer = usb_get_ep_buffer(usb_id, SPK_ISO_EP_OUT);
     uac_speaker_stream_open(SPK_AUDIO_RATE, SPK_CHANNEL);
-    usb_g_ep_config(usb_id, SPK_ISO_EP_OUT | USB_DIR_OUT, USB_ENDPOINT_XFER_ISOC, 1, ep_buffer, SPK_FRAME_LEN);
+
+#if UAC_PLC_EN
+    usb_audio_plc_open();
+#endif
+
     usb_g_set_intr_hander(usb_id, SPK_ISO_EP_OUT | USB_DIR_OUT, spk_transfer);
+
+    usb_g_ep_config(usb_id, SPK_ISO_EP_OUT | USB_DIR_OUT, USB_ENDPOINT_XFER_ISOC, 1, ep_buffer, spk_frame_len);
+
 }
 static void close_spk(struct usb_device_t *usb_device)
 {
@@ -607,7 +793,13 @@ static void close_spk(struct usb_device_t *usb_device)
     const usb_dev usb_id = usb_device2id(usb_device);
     usb_clr_intr_rxe(usb_id, SPK_ISO_EP_OUT);
     usb_g_set_intr_hander(usb_id, SPK_ISO_EP_OUT, NULL);
+
+#if UAC_PLC_EN
+    usb_audio_plc_close();
+#endif
+
     uac_speaker_stream_close();
+
 }
 static u32 spk_as_itf_hander(struct usb_device_t *usb_device, struct usb_ctrlrequest *setup)
 {
@@ -691,7 +883,13 @@ static void mic_transfer(struct usb_device_t *usb_device, u32 ep)
     const usb_dev usb_id = usb_device2id(usb_device);
     u8 *ep_buffer = usb_get_ep_buffer(usb_id, MIC_ISO_EP_IN | USB_DIR_IN);
 
-    int len = uac_mic_stream_read(ep_buffer,  MIC_FRAME_LEN);
+    if (mic_samplingfrequency == 0) {
+        mic_samplingfrequency = MIC_AUDIO_RATE;
+    }
+    u32 mic_frame_len = ((mic_samplingfrequency * MIC_AUDIO_RES / 8 * MIC_CHANNEL) / 1000);
+    mic_frame_len += (mic_samplingfrequency % 1000 ? (MIC_AUDIO_RES / 8) * MIC_CHANNEL : 0);
+
+    int len = uac_mic_stream_read(ep_buffer,  mic_frame_len);
     usb_g_iso_write(usb_id, MIC_ISO_EP_IN, NULL, len);
 
 }
@@ -703,12 +901,19 @@ static void open_mic(struct usb_device_t *usb_device)
     u8 *ep_buffer = usb_get_ep_buffer(usb_id, MIC_ISO_EP_IN | USB_DIR_IN);
 
     usb_g_set_intr_hander(usb_id, MIC_ISO_EP_IN | USB_DIR_IN, mic_transfer);
-    uac_mic_stream_open(MIC_AUDIO_RATE, MIC_FRAME_LEN, MIC_CHANNEL);
+
+    if (mic_samplingfrequency == 0) {
+        mic_samplingfrequency = MIC_AUDIO_RATE;
+    }
+    u32 mic_frame_len = ((mic_samplingfrequency * MIC_AUDIO_RES / 8 * MIC_CHANNEL) / 1000);
+    mic_frame_len += (mic_samplingfrequency % 1000 ? (MIC_AUDIO_RES / 8) * MIC_CHANNEL : 0);
+
+    uac_mic_stream_open(mic_samplingfrequency, mic_frame_len, MIC_CHANNEL);
 
     usb_g_ep_config(usb_id,
                     MIC_ISO_EP_IN | USB_DIR_IN,
                     USB_ENDPOINT_XFER_ISOC,
-                    1, ep_buffer, MIC_FRAME_LEN);
+                    1, ep_buffer, mic_frame_len);
 
     mic_transfer(usb_device, MIC_ISO_EP_IN);
 }
@@ -813,6 +1018,8 @@ u32 uac_spk_desc_config(const usb_dev usb_id, u8 *ptr, u32 *cur_itf_num)
 {
     int i = 0;
     u8 *tptr = ptr;
+    u32 offset;
+    u32 frame_len;
 
     log_debug("spkdc:%d\n", *cur_itf_num);
     memcpy(tptr, (u8 *)uac_ac_standard_interface_desc, sizeof(uac_ac_standard_interface_desc));
@@ -838,6 +1045,12 @@ u32 uac_spk_desc_config(const usb_dev usb_id, u8 *ptr, u32 *cur_itf_num)
     memcpy(tptr, (u8 *)uac_spk_as_interface_desc, sizeof(uac_spk_as_interface_desc));
     tptr[2] = *cur_itf_num + 1;
     tptr[9 + 2] = *cur_itf_num + 1;
+    frame_len = SPK_AUDIO_RATE * (SPK_AUDIO_RES / 8) * SPK_CHANNEL / 1000;
+    frame_len += (SPK_AUDIO_RATE % 1000 ? (SPK_AUDIO_RES / 8) * SPK_CHANNEL : 0);
+    offset = 9 + 9 + 7 + 11 + 4;
+    //MaxPacketSize of spk iso out
+    tptr[offset] = LOBYTE(frame_len);
+    tptr[offset + 1] = HIBYTE(frame_len);
     tptr += sizeof(uac_spk_as_interface_desc);//0x09+0x09+0x07+0x0b+0x09+0x07
 
     if (usb_set_interface_hander(usb_id, *cur_itf_num, audio_ac_itf_handler) != *cur_itf_num) {
@@ -873,6 +1086,8 @@ u32 uac_mic_desc_config(const usb_dev usb_id, u8 *ptr, u32 *cur_itf_num)
 {
     int i = 0;
     u8 *tptr = ptr;
+    u32 offset;
+    u32 frame_len;
 
     log_debug("micdc:%d\n", *cur_itf_num);
 
@@ -891,15 +1106,45 @@ u32 uac_mic_desc_config(const usb_dev usb_id, u8 *ptr, u32 *cur_itf_num)
     memcpy(tptr, (u8 *)uac_mic_input_terminal_desc, sizeof(uac_mic_input_terminal_desc));
     tptr += sizeof(uac_mic_input_terminal_desc);//0x09
 
+    memcpy(tptr, (u8 *)uac_mic_output_terminal_desc, sizeof(uac_mic_output_terminal_desc));
+    tptr += sizeof(uac_mic_output_terminal_desc);//0x09
+
+    memcpy(tptr, (u8 *)uac_mic_selector_uint_desc, sizeof(uac_mic_selector_uint_desc));
+    tptr += sizeof(uac_mic_selector_uint_desc);
+
     memcpy(tptr, (u8 *)uac_mic_feature_desc, sizeof(uac_mic_feature_desc));
     tptr += sizeof(uac_mic_feature_desc);//0x09
 
-    memcpy(tptr, (u8 *)uac_mic_output_terminal_desc, sizeof(uac_mic_output_terminal_desc));
-    tptr += sizeof(uac_mic_output_terminal_desc);//0x09
+
 
     memcpy(tptr, (u8 *)uac_mic_as_interface_desc, sizeof(uac_mic_as_interface_desc));
     tptr[2] = *cur_itf_num + 1;
     tptr[9 + 2] = *cur_itf_num + 1;
+#if MIC_SamplingFrequency > 1
+    u32 sr = 0;
+    //find the max sample rate
+    if (sr < MIC_AUDIO_RATE_1) {
+        sr = MIC_AUDIO_RATE_1;
+    }
+    if (sr < MIC_AUDIO_RATE_2) {
+        sr = MIC_AUDIO_RATE_2;
+    }
+    if (sr < MIC_AUDIO_RATE) {
+        sr = MIC_AUDIO_RATE;
+    }
+    if (sr < MIC_AUDIO_RATE_4) {
+        sr = MIC_AUDIO_RATE_4;
+    }
+    frame_len = sr * (MIC_AUDIO_RES / 8) * MIC_CHANNEL / 1000;
+    frame_len += (sr % 1000 ? (MIC_AUDIO_RES / 8) * MIC_CHANNEL : 0);
+#else
+    frame_len = MIC_AUDIO_RATE * (MIC_AUDIO_RES / 8) * MIC_CHANNEL / 1000;
+    frame_len += (MIC_AUDIO_RATE % 1000 ? (MIC_AUDIO_RES / 8) * MIC_CHANNEL : 0);
+#endif
+    offset = 9 + 9 + 7 + (8 + 3 * MIC_SamplingFrequency) + 4;
+    //MaxPacketSize of mic iso in
+    tptr[offset] = LOBYTE(frame_len);
+    tptr[offset + 1] = HIBYTE(frame_len);
     tptr += sizeof(uac_mic_as_interface_desc);//0x09
 
     if (usb_set_interface_hander(usb_id, *cur_itf_num, audio_ac_itf_handler) != *cur_itf_num) {
@@ -937,6 +1182,8 @@ u32 uac_audio_desc_config(const usb_dev usb_id, u8 *ptr, u32 *cur_itf_num)
 {
     int i = 0;
     u8 *tptr = ptr;
+    u32 offset;
+    u32 frame_len;
 
     memcpy(tptr, (u8 *)uac_ac_standard_interface_desc, sizeof(uac_ac_standard_interface_desc));
     tptr[2] = *cur_itf_num;
@@ -956,29 +1203,64 @@ u32 uac_audio_desc_config(const usb_dev usb_id, u8 *ptr, u32 *cur_itf_num)
     memcpy(tptr, (u8 *)uac_spk_input_terminal_desc, sizeof(uac_spk_input_terminal_desc));
     tptr += sizeof(uac_spk_input_terminal_desc);//0x09
 
-    memcpy(tptr, (u8 *)uac_spk_feature_desc, sizeof(uac_spk_feature_desc));
-    tptr += sizeof(uac_spk_feature_desc);//0x09
+    memcpy(tptr, (u8 *)uac_mic_input_terminal_desc, sizeof(uac_mic_input_terminal_desc));
+    tptr += sizeof(uac_mic_input_terminal_desc);//0x09
 
     memcpy(tptr, (u8 *)uac_spk_output_terminal_desc, sizeof(uac_spk_output_terminal_desc));
     tptr += sizeof(uac_spk_output_terminal_desc);//0x09
 
-    memcpy(tptr, (u8 *)uac_mic_input_terminal_desc, sizeof(uac_mic_input_terminal_desc));
-    tptr += sizeof(uac_mic_input_terminal_desc);//0x09
+    memcpy(tptr, (u8 *)uac_mic_output_terminal_desc, sizeof(uac_mic_output_terminal_desc));
+    tptr += sizeof(uac_mic_output_terminal_desc);//0x09
+
+    memcpy(tptr, (u8 *)uac_mic_selector_uint_desc, sizeof(uac_mic_selector_uint_desc));
+    tptr += sizeof(uac_mic_selector_uint_desc);
+
+    memcpy(tptr, (u8 *)uac_spk_feature_desc, sizeof(uac_spk_feature_desc));
+    tptr += sizeof(uac_spk_feature_desc);//0x09
 
     memcpy(tptr, (u8 *)uac_mic_feature_desc, sizeof(uac_mic_feature_desc));
     tptr += sizeof(uac_mic_feature_desc);//0x09
 
-    memcpy(tptr, (u8 *)uac_mic_output_terminal_desc, sizeof(uac_mic_output_terminal_desc));
-    tptr += sizeof(uac_mic_output_terminal_desc);//0x09
 
     memcpy(tptr, (u8 *)uac_spk_as_interface_desc, sizeof(uac_spk_as_interface_desc));
     tptr[2] = *cur_itf_num + 1;
     tptr[9 + 2] = *cur_itf_num + 1;
+    frame_len = SPK_AUDIO_RATE * (SPK_AUDIO_RES / 8) * SPK_CHANNEL / 1000;
+    frame_len += (SPK_AUDIO_RATE % 1000 ? (SPK_AUDIO_RES / 8) * SPK_CHANNEL : 0);
+    offset = 9 + 9 + 7 + 11 + 4;
+    //MaxPacketSize of spk iso out
+    tptr[offset] = LOBYTE(frame_len);
+    tptr[offset + 1] = HIBYTE(frame_len);
     tptr += sizeof(uac_spk_as_interface_desc);//0x09
 
     memcpy(tptr, (u8 *)uac_mic_as_interface_desc, sizeof(uac_mic_as_interface_desc));
     tptr[2] = *cur_itf_num + 2;
     tptr[9 + 2] = *cur_itf_num + 2;
+#if MIC_SamplingFrequency > 1
+    u32 sr = 0;
+    //find the max sample rate
+    if (sr < MIC_AUDIO_RATE_1) {
+        sr = MIC_AUDIO_RATE_1;
+    }
+    if (sr < MIC_AUDIO_RATE_2) {
+        sr = MIC_AUDIO_RATE_2;
+    }
+    if (sr < MIC_AUDIO_RATE) {
+        sr = MIC_AUDIO_RATE;
+    }
+    if (sr < MIC_AUDIO_RATE_4) {
+        sr = MIC_AUDIO_RATE_4;
+    }
+    frame_len = sr * (MIC_AUDIO_RES / 8) * MIC_CHANNEL / 1000;
+    frame_len += (sr % 1000 ? (MIC_AUDIO_RES / 8) * MIC_CHANNEL : 0);
+#else
+    frame_len = MIC_AUDIO_RATE * (MIC_AUDIO_RES / 8) * MIC_CHANNEL / 1000;
+    frame_len += (MIC_AUDIO_RATE % 1000 ? (MIC_AUDIO_RES / 8) * MIC_CHANNEL : 0);
+#endif
+    offset = 9 + 9 + 7 + (8 + 3 * MIC_SamplingFrequency) + 4;
+    //MaxPacketSize of mic iso in
+    tptr[offset] = LOBYTE(frame_len);
+    tptr[offset + 1] = HIBYTE(frame_len);
     tptr += sizeof(uac_mic_as_interface_desc);//0x09
 
     log_debug("audio control interface num:%d\n", *cur_itf_num);
@@ -1020,14 +1302,19 @@ u32 uac_register()
         uac_info = &_uac_info;
 #endif
     }
-    uac_info->spk_left_vol = uac_get_spk_vol();
-    uac_info->spk_right_vol = uac_get_spk_vol();
-    uac_info->max_vol = 99;
-    uac_info->min_vol = 0;
-    uac_info->def_vol = 49;
-    uac_info->vol_res = 1;
-    uac_info->mic_vol = 13 / 14.0 * 100;
+    uac_info->spk_def_vol = vol_convert(uac_get_spk_vol());
+    uac_info->spk_left_vol = uac_info->spk_def_vol;
+    uac_info->spk_right_vol = uac_info->spk_def_vol;
+    uac_info->spk_max_vol = vol_convert(100);
+    uac_info->spk_min_vol = vol_convert(0);
+    uac_info->spk_vol_res = 0x30;
     uac_info->spk_mute = 0;
+
+    uac_info->mic_max_vol = vol_convert(100);
+    uac_info->mic_min_vol = vol_convert(0);
+    uac_info->mic_vol_res = 0x30;
+    uac_info->mic_def_vol = vol_convert(13 / 14.0 * 100);
+    uac_info->mic_vol = uac_info->mic_def_vol;
     uac_info->mic_mute = 0;
     return 0;
 }
@@ -1038,14 +1325,10 @@ void uac_release(const usb_dev usb_id)
     if (uac_info) {
         close_spk(usb_device);
         close_mic(usb_device);
-    }
 #if USB_MALLOC_ENABLE
-    if (uac_info) {
         free(uac_info);
+#endif
+        uac_info = NULL;
     }
-#endif
-    uac_info = NULL;
 }
-
-#endif
 

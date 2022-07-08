@@ -1,42 +1,48 @@
-#include "asm/iis.h"
-#include "gpio.h"
+/*****************************************************************
+>file name : lib/media/cpu/br22/audio_link.c
+>author :
+>create time : Fri 7 Dec 2018 14:59:12 PM CST
+*****************************************************************/
+#include "includes.h"
+#include "asm/includes.h"
 #include "media/includes.h"
-
+#include "system/includes.h"
 #include "app_config.h"
+#include "asm/clock.h"
+#include "asm/iis.h"
 #include "audio_link.h"
-#define alink_printf      g_printf
 
 #if TCFG_IIS_ENABLE
 
-extern u32 audio_output_rate(int input_rate);
-extern u32 audio_output_channel_num(void);
-extern int audio_output_set_start_volume(u8 state);
-extern void audio_hw_resample_close(struct audio_src_handle *hdl);
-extern struct audio_decoder_task decode_task;
-extern struct audio_mixer mixer;
+#define ALINK_TEST_ENABLE
 
-static struct s_alink_hdl *p_alink_hdl[ALINK_MODULE_NUM];
+#define ALINK_DEBUG_INFO
+#ifdef ALINK_DEBUG_INFO
+#define alink_printf  printf
+#else
+#define alink_printf(...)
+#endif
 
-#define IIS_DAC_DBG    1
-
-#define PCM_DEC_ENABLE 10
-
-typedef struct {
-    iis_param user_data;
-    u8 iis_use;
-} iis_module_param;
-
-enum {
-    MCLK_PLL_192M = 0,
-    MCLK_PLL_160M,
-    MCLK_FMCKO,
+static u32 *ALNK_BUF_ADR[] = {
+    (u32 *)(&(JL_ALNK0->ADR0)),
+    (u32 *)(&(JL_ALNK0->ADR1)),
+    (u32 *)(&(JL_ALNK0->ADR2)),
+    (u32 *)(&(JL_ALNK0->ADR3)),
 };
 
 enum {
-    PLL_DIV_17 = 0,
-    PLL_DIV_13,
-    PLL_DIV_FM_8,
-    PLL_DIV_FM_4,
+    IIS_IO_MCLK = 0u,
+    IIS_IO_SCLK 	,
+    IIS_IO_LRCK 	,
+    IIS_IO_CH0 		,
+    IIS_IO_CH1 		,
+    IIS_IO_CH2 		,
+    IIS_IO_CH3 		,
+};
+
+enum {
+    MCLK_11M2896K = 0,
+    MCLK_12M288K
 };
 
 enum {
@@ -65,1081 +71,499 @@ enum {
     MCLK_LRDIV_768FS	,
 };
 
-static iis_module_param  iis_module_data[ALINK_MODULE_NUM];
-
-
-enum {
-    IIS_IO_MCLK = 0u,
-    IIS_IO_SCLK 	,
-    IIS_IO_LRCK 	,
-    IIS_IO_CH0 		,
-    IIS_IO_CH1 		,
-    IIS_IO_CH2 		,
-    IIS_IO_CH3 		,
-};
-
 static const u8 alink0_IOS_portA[] = {
     IO_PORTA_02, IO_PORTA_03, IO_PORTA_04, IO_PORTA_00, IO_PORTA_01, IO_PORTA_05, IO_PORTA_06,
 };
 static const u8 alink0_IOS_portB[] = {
     IO_PORTC_02, IO_PORTA_05, IO_PORTA_06, IO_PORTA_00, IO_PORTA_02, IO_PORTA_03, IO_PORTA_04,
 };
-/* static const u8 alink1_IOS_portA[] = { */
-/* IO_PORTB_00, IO_PORTC_00, IO_PORTC_01, IO_PORTC_02, IO_PORTC_03, IO_PORTC_04, IO_PORTC_05, */
-/* }; */
+static u8 alink0_IOS_port[7] = {0};
 
-static void iis_set_sr(ALINK_PORT port, u32 rate, u8 soe)
+ALINK_PARM *p_alink_parm;
+
+//==================================================
+enum alnk_clock {
+    ALINK_CLOCK_12M288K,
+    ALINK_CLOCK_11M2896K,
+};
+static void audio_link_clock_sel(enum alnk_clock clk)
 {
-    u8 module = ALINK_PORT_TO_MODULE(port);
-    /* if(iis_module_data[module].user_data.rate == rate){ */
-    /*     return; */
-    /* } */
+    switch (clk) {
+    case ALINK_CLOCK_12M288K:
+        SFR(JL_CLOCK->CLK_CON2, 6, 4, 5); //160/13
+        break;
+    case ALINK_CLOCK_11M2896K:
+        SFR(JL_CLOCK->CLK_CON2, 6, 4, 0); //192 / 17
+        break;
+    default:
+        break;
+    }
+}
 
+//==================================================
+static void alink_clk_io_in_init(u8 gpio)
+{
+    gpio_set_direction(gpio, 1);
+    gpio_set_pull_down(gpio, 0);
+    gpio_set_pull_up(gpio, 1);
+    gpio_set_die(gpio, 1);
+}
+
+
+static void *alink_addr(u8 ch)
+{
+    u8 *buf_addr = NULL; //can be used
+    u32 buf_index = 0;
+    buf_addr = (u8 *)(p_alink_parm->ch_cfg[ch].buf);
+
+    u8 index_table[4] = {12, 13, 14, 15};
+    u8 bit_index = index_table[ch];
+    buf_index = (JL_ALNK0->CON0 & BIT(bit_index)) ? 0 : 1;
+    buf_addr = buf_addr + ((p_alink_parm->dma_len / 2) * buf_index);
+
+    return buf_addr;
+}
+
+___interrupt
+static void alink_isr(void)
+{
+    u16 reg;
+    s16 *buf_addr = NULL ;
+    u8 ch = 0;
+
+    reg = JL_ALNK0->CON2;
+
+    //channel 0
+    if (reg & BIT(4)) {
+        ch = 0;
+        ALINK_CLR_CH0_PND();
+        buf_addr = alink_addr(ALINK_CH0);
+        goto __isr_cb;
+    }
+    //channel 1
+    if (reg & BIT(5)) {
+        ch = 1;
+        ALINK_CLR_CH1_PND();
+        buf_addr = alink_addr(ALINK_CH1);
+        goto __isr_cb;
+    }
+    //channel 2
+    if (reg & BIT(6)) {
+        ch = 2;
+        ALINK_CLR_CH2_PND();
+        buf_addr = alink_addr(ALINK_CH2);
+        goto __isr_cb;
+    }
+    //channel 3
+    if (reg & BIT(7)) {
+        ch = 3;
+        ALINK_CLR_CH3_PND();
+        buf_addr = alink_addr(ALINK_CH3);
+        goto __isr_cb;
+    }
+
+__isr_cb:
+    if (p_alink_parm->ch_cfg[ch].isr_cb) {
+        p_alink_parm->ch_cfg[ch].isr_cb(ch, buf_addr, p_alink_parm->dma_len / 2);
+    }
+}
+
+static void alink_sr(u32 rate)
+{
     alink_printf("ALINK_SR = %d\n", rate);
-
     switch (rate) {
-    case 48000:
+    case ALINK_SR_48000:
         /*12.288Mhz 256fs*/
-        PLL_ALINK_SEL(module, MCLK_PLL_160M);
-        PLL_ALINK_DIV(module, PLL_DIV_13);
-        ALINK_MDIV(module, MCLK_DIV_1);
-        if (soe) {
-            ALINK_LRDIV(module, MCLK_LRDIV_256FS);
-        } else {
-            ALINK_LRDIV(module, MCLK_LRDIV_EX);
-        }
+        audio_link_clock_sel(ALINK_CLOCK_12M288K);
+        ALINK_MDIV(MCLK_DIV_1);
+        ALINK_LRDIV(MCLK_LRDIV_256FS);
         break ;
 
-    case 44100:
+    case ALINK_SR_44100:
         /*11.289Mhz 256fs*/
-        PLL_ALINK_SEL(module, MCLK_PLL_192M);
-        PLL_ALINK_DIV(module, PLL_DIV_17);
-        ALINK_MDIV(module, MCLK_DIV_1);
-        if (soe) {
-            ALINK_LRDIV(module, MCLK_LRDIV_256FS);
-        } else {
-            ALINK_LRDIV(module, MCLK_LRDIV_EX);
-        }
+        audio_link_clock_sel(ALINK_CLOCK_11M2896K);
+        ALINK_MDIV(MCLK_DIV_1);
+        ALINK_LRDIV(MCLK_LRDIV_256FS);
         break ;
 
-    case 32000:
+    case ALINK_SR_32000:
         /*12.288Mhz 384fs*/
-        PLL_ALINK_SEL(module, MCLK_PLL_160M);
-        PLL_ALINK_DIV(module, PLL_DIV_13);
-        ALINK_MDIV(module, MCLK_DIV_1);
-        if (soe) {
-            ALINK_LRDIV(module, MCLK_LRDIV_384FS);
-        } else {
-            ALINK_LRDIV(module, MCLK_LRDIV_EX);
-        }
+        audio_link_clock_sel(ALINK_CLOCK_12M288K);
+        ALINK_MDIV(MCLK_DIV_1);
+        ALINK_LRDIV(MCLK_LRDIV_384FS);
         break ;
 
-    case 24000:
+    case ALINK_SR_24000:
         /*12.288Mhz 512fs*/
-        PLL_ALINK_SEL(module, MCLK_PLL_160M);
-        PLL_ALINK_DIV(module, PLL_DIV_13);
-        ALINK_MDIV(module, MCLK_DIV_2);
-        if (soe) {
-            ALINK_LRDIV(module, MCLK_LRDIV_256FS);
-        } else {
-            ALINK_LRDIV(module, MCLK_LRDIV_EX);
-        }
+        audio_link_clock_sel(ALINK_CLOCK_12M288K);
+        ALINK_MDIV(MCLK_DIV_2);
+        ALINK_LRDIV(MCLK_LRDIV_256FS);
         break ;
 
-    case 22050:
+    case ALINK_SR_22050:
         /*11.289Mhz 512fs*/
-        PLL_ALINK_SEL(module, MCLK_PLL_192M);
-        PLL_ALINK_DIV(module, PLL_DIV_17);
-        ALINK_MDIV(module, MCLK_DIV_2);
-        if (soe) {
-            ALINK_LRDIV(module, MCLK_LRDIV_256FS);
-        } else {
-            ALINK_LRDIV(module, MCLK_LRDIV_EX);
-        }
+        audio_link_clock_sel(ALINK_CLOCK_11M2896K);
+        ALINK_MDIV(MCLK_DIV_2);
+        ALINK_LRDIV(MCLK_LRDIV_256FS);
         break ;
 
-    case 16000:
+    case ALINK_SR_16000:
         /*12.288/2Mhz 384fs*/
-        PLL_ALINK_SEL(module, MCLK_PLL_160M);
-        PLL_ALINK_DIV(module, PLL_DIV_13);
-        ALINK_MDIV(module, MCLK_DIV_2);
-        if (soe) {
-            ALINK_LRDIV(module, MCLK_LRDIV_384FS);
-        } else {
-            ALINK_LRDIV(module, MCLK_LRDIV_EX);
-        }
+        audio_link_clock_sel(ALINK_CLOCK_12M288K);
+        ALINK_MDIV(MCLK_DIV_2);
+        ALINK_LRDIV(MCLK_LRDIV_384FS);
         break ;
 
-    case 12000:
+    case ALINK_SR_12000:
         /*12.288/2Mhz 512fs*/
-        PLL_ALINK_SEL(module, MCLK_PLL_160M);
-        PLL_ALINK_DIV(module, PLL_DIV_13);
-        ALINK_MDIV(module, MCLK_DIV_4);
-        if (soe) {
-            ALINK_LRDIV(module, MCLK_LRDIV_256FS);
-        } else {
-            ALINK_LRDIV(module, MCLK_LRDIV_EX);
-        }
+        audio_link_clock_sel(ALINK_CLOCK_12M288K);
+        ALINK_MDIV(MCLK_DIV_4);
+        ALINK_LRDIV(MCLK_LRDIV_256FS);
         break ;
 
-    case 11025:
+    case ALINK_SR_11025:
         /*11.289/2Mhz 512fs*/
-        PLL_ALINK_SEL(module, MCLK_PLL_192M);
-        PLL_ALINK_DIV(module, PLL_DIV_17);
-        ALINK_MDIV(module, MCLK_DIV_4);
-        if (soe) {
-            ALINK_LRDIV(module, MCLK_LRDIV_256FS);
-        } else {
-            ALINK_LRDIV(module, MCLK_LRDIV_EX);
-        }
+        audio_link_clock_sel(ALINK_CLOCK_11M2896K);
+        ALINK_MDIV(MCLK_DIV_4);
+        ALINK_LRDIV(MCLK_LRDIV_256FS);
         break ;
 
-    case 8000:
+    case ALINK_SR_8000:
         /*12.288/4Mhz 384fs*/
-        PLL_ALINK_SEL(module, MCLK_PLL_160M);
-        PLL_ALINK_DIV(module, PLL_DIV_13);
-        ALINK_MDIV(module, MCLK_DIV_4);
-        if (soe) {
-            ALINK_LRDIV(module, MCLK_LRDIV_384FS);
-        } else {
-            ALINK_LRDIV(module, MCLK_LRDIV_EX);
-        }
+        audio_link_clock_sel(ALINK_CLOCK_12M288K);
+        ALINK_MDIV(MCLK_DIV_4);
+        ALINK_LRDIV(MCLK_LRDIV_384FS);
         break ;
 
     default:
         //44100
         /*11.289Mhz 256fs*/
-        PLL_ALINK_SEL(module, MCLK_PLL_192M);
-        PLL_ALINK_DIV(module, PLL_DIV_17);
-        ALINK_MDIV(module, MCLK_DIV_1);
-        if (soe) {
-            ALINK_LRDIV(module, MCLK_LRDIV_256FS);
-        } else {
-            ALINK_LRDIV(module, MCLK_LRDIV_EX);
-        }
+        audio_link_clock_sel(ALINK_CLOCK_11M2896K);
+        ALINK_MDIV(MCLK_DIV_1);
+        ALINK_LRDIV(MCLK_LRDIV_256FS);
         break;
     }
-}
-
-___interrupt
-static void alink0_isr(void)
-{
-    u16 reg;
-    u8  i = 0;
-    s16 *buf_addr = NULL ;
-
-    reg = JL_ALNK0->CON2;
-
-    ALINK_CPND(0, 0xf);/*clear pending*/
-
-    for (; i < ALINK_CH_MAX; i++) {
-        if ((iis_module_data[0].user_data.ch[i].enable) && (reg & BIT(i + 4))) {
-            if (iis_module_data[0].user_data.isr_cbfun) {
-                buf_addr = (JL_ALNK0->CON0 & BIT(i + 12)) ? (iis_module_data[0].user_data.ch[i].dma_adr) : (iis_module_data[0].user_data.ch[i].dma_adr) + iis_module_data[0].user_data.frame_len * 2;
-                iis_module_data[0].user_data.isr_cbfun(i, buf_addr, iis_module_data[0].user_data.frame_len);
-            }
-        }
+    if (p_alink_parm->role == ALINK_ROLE_SLAVE) {
+        ALINK_LRDIV(MCLK_LRDIV_EX);
     }
 }
 
-___interrupt
-static void alink1_isr(void)
+
+void alink_channel_init(u8 ch_idx, u8 dir, void (*handle)(u8 ch, s16 *buf, u32 len))
 {
-    u16 reg;
-    u8 i = 0;
-    s16 *buf_addr = NULL ;
-
-    reg = JL_ALNK1->CON2;
-
-    ALINK_CPND(1, 0xf);/*clear pending*/
-
-    for (; i < ALINK_CH_MAX; i++) {
-        if ((iis_module_data[1].user_data.ch[i].enable) && (reg & BIT(i + 4))) {
-            if (iis_module_data[1].user_data.isr_cbfun) {
-                buf_addr = (JL_ALNK1->CON0 & BIT(i + 12)) ? (iis_module_data[1].user_data.ch[i].dma_adr) : (iis_module_data[1].user_data.ch[i].dma_adr) + iis_module_data[1].user_data.frame_len * 2;
-                iis_module_data[1].user_data.isr_cbfun(i, buf_addr, iis_module_data[1].user_data.frame_len);
-            }
-        }
+    if (!p_alink_parm->ch_cfg[ch_idx].enable) {
+        return;
     }
-}
-
-static void iis_ch_en(iis_param *param)
-{
-    u16 ch_mode = 0;
-    u16 ch_dir = 0;/*0:Send 1:Receive*/
-    u16 ch_len = 0;/*0:16bit,1:24bit*/
-    u8  i = 0;
-
-    for (; i < ALINK_CH_MAX; i++) {
-        if (param->ch[i].enable) {
-            alink_printf("iis ch%d en \n", i);
-            /* ch_mode |= param->ch[i].ch_md    << (i * 4 + 0); #<{(|TxMOD|)}># */
-            /* ch_len  |= param->ch[i].bit_wide << (i * 4 + 1); #<{(|TxLEN|)}># */
-            /* ch_dir  |= param->ch[i].dir  	   << (i * 4 + 3); #<{(|TxDIR|)}># */
-
-            ch_mode |= (param->ch[i].ch_md & 0x03)    << (i * 4 + 0); /*TxMOD*/
-            ch_len  |= (param->ch[i].bit_wide & 0x01) << (i * 4 + 2); /*TxLEN*/
-            ch_dir  |= (param->ch[i].dir &  0x01)	      << (i * 4 + 3); /*TxDIR*/
-        }
-    }
-
-    if (ALINK_PORT_TO_MODULE(param->port) == 0) {
-        JL_ALNK0->CON1 = 0; /*reset ch reg*/
-        JL_ALNK0->CON1 |= (ch_mode | ch_len | ch_dir);
+    p_alink_parm->ch_cfg[ch_idx].dir = dir;
+    p_alink_parm->ch_cfg[ch_idx].isr_cb = handle;
+    p_alink_parm->ch_cfg[ch_idx].buf = malloc(p_alink_parm->dma_len);
+    memset(p_alink_parm->ch_cfg[ch_idx].buf, 0xFF, p_alink_parm->dma_len);
+    u32 *buf_addr;
+    //===================================//
+    //           ALNK工作模式            //
+    //===================================//
+    if (p_alink_parm->mode > ALINK_MD_IIS_RALIGN) {
+        ALINK_CHx_MODE_SEL((p_alink_parm->mode - ALINK_MD_IIS_RALIGN), ch_idx);
     } else {
-        JL_ALNK1->CON1 = 0; /*reset ch reg*/
-        JL_ALNK1->CON1 |= (ch_mode | ch_len | ch_dir);
+        ALINK_CHx_MODE_SEL(p_alink_parm->mode, ch_idx);
+    }
+    //===================================//
+    //           ALNK CH DMA BUF         //
+    //===================================//
+    buf_addr = ALNK_BUF_ADR[ch_idx];
+    *buf_addr = (u32)(p_alink_parm->ch_cfg[ch_idx].buf);
+    //===================================//
+    //          ALNK CH DAT IO INIT      //
+    //===================================//
+    if (p_alink_parm->ch_cfg[ch_idx].dir == ALINK_DIR_RX) {
+        gpio_set_direction(alink0_IOS_port[IIS_IO_CH0 + ch_idx], 1);
+        gpio_set_pull_down(alink0_IOS_port[IIS_IO_CH0 + ch_idx], 0);
+        gpio_set_pull_up(alink0_IOS_port[IIS_IO_CH0 + ch_idx], 1);
+        gpio_set_die(alink0_IOS_port[IIS_IO_CH0 + ch_idx], 1);
+        ALINK_CHx_DIR_RX_MODE(ch_idx);
+    } else {
+        gpio_direction_output(alink0_IOS_port[IIS_IO_CH0 + ch_idx], 1);
+        ALINK_CHx_DIR_TX_MODE(ch_idx);
     }
 }
 
-int iis_open(iis_param *param)
+static void alink_info_dump()
 {
-    u8 i = 0;
-    u8 module = 0;
+    alink_printf("JL_ALNK0->CON0 = 0x%x", JL_ALNK0->CON0);
+    alink_printf("JL_ALNK0->CON1 = 0x%x", JL_ALNK0->CON1);
+    alink_printf("JL_ALNK0->CON2 = 0x%x", JL_ALNK0->CON2);
+    alink_printf("JL_ALNK0->CON3 = 0x%x", JL_ALNK0->CON3);
+    alink_printf("JL_ALNK0->LEN  = 0x%x", JL_ALNK0->LEN);
+    alink_printf("JL_ALNK0->ADR0 = 0x%x", JL_ALNK0->ADR0);
+    alink_printf("JL_ALNK0->ADR1 = 0x%x", JL_ALNK0->ADR1);
+    alink_printf("JL_ALNK0->ADR2 = 0x%x", JL_ALNK0->ADR2);
+    alink_printf("JL_ALNK0->ADR3 = 0x%x", JL_ALNK0->ADR3);
+    alink_printf("JL_CLOCK->CLK_CON2 = 0x%x", JL_CLOCK->CLK_CON2);
+}
 
-    if (param == NULL) {
+int alink_init(ALINK_PARM *parm)
+{
+    if (parm == NULL) {
         return -1;
     }
 
-    module = ALINK_PORT_TO_MODULE(param->port);
+    ALNK_CON_RESET();
 
-    g_printf("iis module:%d", module);
-    if (iis_module_data[module].iis_use == 0) {
-        memcpy(&(iis_module_data[module].user_data), param, sizeof(iis_param));
-        iis_module_data[module].iis_use = 1;
+    p_alink_parm = parm;
+    if (p_alink_parm->port_select == ALINK0_PORTA) {
+        for (int i = 0; i < 7; i++) {
+            alink0_IOS_port[i] = alink0_IOS_portA[i];
+        }
+        JL_IOMAP->CON1 &= ~BIT(23);
+        r_printf("iis_portA init\n");
     } else {
-        alink_printf("iis already use!");
-        return -1;
+        for (int i = 0; i < 7; i++) {
+            alink0_IOS_port[i] = alink0_IOS_portB[i];
+        }
+        JL_IOMAP->CON1 |= BIT(23);
+        r_printf("iis_portB init\n");
     }
-    switch (param->port) {
-    case ALINK0_PORTA: //MCLK:PA8  SCLK:PA2  lRCK:PA3  CH0:PA4  CH1:PA5  CH2:PA6  CH3:PA7
-        if (param->soe) {
-            gpio_set_direction(alink0_IOS_portA[IIS_IO_SCLK], 0);
-            gpio_set_direction(alink0_IOS_portA[IIS_IO_LRCK], 0);
-            gpio_set_die(alink0_IOS_portA[IIS_IO_SCLK], 1);
-            gpio_set_die(alink0_IOS_portA[IIS_IO_LRCK], 1);
-        } else {
-            gpio_set_direction(alink0_IOS_portA[IIS_IO_SCLK], 1);
-            gpio_set_direction(alink0_IOS_portA[IIS_IO_LRCK], 1);
-            /* gpio_set_die(alink0_IOS_portA[IIS_IO_SCLK], 1); */
-            /* gpio_set_die(alink0_IOS_portA[IIS_IO_LRCK], 1);			 */
-        }
-        if (param->moe) {
-            gpio_set_direction(alink0_IOS_portA[IIS_IO_MCLK], 0);
-            gpio_set_die(alink0_IOS_portA[IIS_IO_MCLK], 1);
-        } else {
-            /* gpio_set_direction(alink0_IOS_portA[IIS_IO_MCLK], 1); */
-        }
-        for (i = 0; i < ALINK_CH_MAX; i++) {
-            if (param->ch[i].enable) {
-                gpio_set_direction(alink0_IOS_portA[IIS_IO_CH0 + i], param->ch[i].dir);
+    request_irq(IRQ_ALINK0_IDX, 3, alink_isr, 0);
+    ALINK_MSRC(MCLK_PLL_CLK);	/*MCLK source*/
 
-                gpio_set_die(alink0_IOS_portA[IIS_IO_CH0 + i], 1);
-                ALINK_SET_ADR(module, i, (volatile unsigned int)param->ch[i].dma_adr);
-            }
-        }
-        JL_IOMAP->CON0 &= ~BIT(11);/*ALINK0_IO_SEL_PORTA*/
-        request_irq(IRQ_ALINK0_IDX, 3, alink0_isr, 0) ;
-        break;
-
-    case ALINK0_PORTB: //MCLK:PA15 SCLK:PA9  LRCK:PA10 CH0:PA11 CH1:PA12 CH2:PA13 CH3:PA14
-        if (param->soe) {
-            gpio_set_direction(alink0_IOS_portB[IIS_IO_SCLK], 0);
-            gpio_set_direction(alink0_IOS_portB[IIS_IO_LRCK], 0);
-            gpio_set_die(alink0_IOS_portB[IIS_IO_SCLK], 1);
-            gpio_set_die(alink0_IOS_portB[IIS_IO_LRCK], 1);
-        } else {
-            gpio_set_direction(alink0_IOS_portB[IIS_IO_SCLK], 1);
-            gpio_set_direction(alink0_IOS_portB[IIS_IO_LRCK], 1);
-        }
-        if (param->moe) {
-            gpio_set_direction(alink0_IOS_portB[IIS_IO_MCLK], 0);
-            gpio_set_die(alink0_IOS_portB[IIS_IO_MCLK], 1);
-        }
-        for (i = 0; i < ALINK_CH_MAX; i++) {
-            if (param->ch[i].enable) {
-                gpio_set_direction(alink0_IOS_portB[IIS_IO_CH0 + i], param->ch[i].dir);
-                gpio_set_die(alink0_IOS_portB[IIS_IO_CH0 + i], 1);
-                ALINK_SET_ADR(module, i, (volatile unsigned int)param->ch[i].dma_adr);
-            }
-        }
-        JL_IOMAP->CON0 |=  BIT(11);/*ALINK_IO_SEL_PORTB*/
-        request_irq(IRQ_ALINK0_IDX, 3, alink0_isr, 0) ;
-        break;
-    default:
-        alink_printf("unkown alink port!\n");
-        return -1;
-    }
-    ALINK_MSRC(module, MCLK_PLL_CLK);	/*MCLK source*/
-    ALINK_SOE(module, param->soe);   //使能alink soe
-    ALINK_MOE(module, param->moe);   //使能alink moe
-    ALINK_DSPE(module, param->dsp);   //选择alink模式，0:普通模式   1:扩展模式
-    ALINK_SET_LEN(module, param->frame_len);
-    iis_set_sr(param->port, param->rate, param->soe);              //设置采样率
-    iis_ch_en(param);
-
-    ALINK_EN(module, 1);
-#if 0
-    if (!module) {
-        alink_printf("ALINK0_CON0:0x%x \n", JL_ALNK0->CON0);
-        alink_printf("ALINK0_CON1:0x%x \n", JL_ALNK0->CON1);
-        alink_printf("ALINK0_CON2:0x%x \n", JL_ALNK0->CON2);
-        alink_printf("ALINK0_CON3:0x%x \n", JL_ALNK0->CON3);
+    //===================================//
+    //        输出时钟配置               //
+    //===================================//
+    if (parm->role == ALINK_ROLE_MASTER) {
+        //主机输出时钟
+        gpio_direction_output(alink0_IOS_port[IIS_IO_MCLK], 1);
+        ALINK_MOE(1);				/*MCLK output to IO*/
+        gpio_direction_output(alink0_IOS_port[IIS_IO_LRCK], 1);
+        gpio_direction_output(alink0_IOS_port[IIS_IO_SCLK], 1);
+        ALINK_SOE(1);				/*SCLK/LRCK output to IO*/
     } else {
-        alink_printf("ALINK1_CON0:0x%x", JL_ALNK1->CON0);
-        alink_printf("ALINK1_CON1:0x%x", JL_ALNK1->CON1);
-        alink_printf("ALINK1_CON2:0x%x", JL_ALNK1->CON2);
-        alink_printf("ALINK1_CON3:0x%x", JL_ALNK1->CON3);
+        //从机输入时钟
+        alink_clk_io_in_init(alink0_IOS_port[IIS_IO_MCLK]);
+        ALINK_MOE(0);				/*MCLK input to IO*/
+        alink_clk_io_in_init(alink0_IOS_port[IIS_IO_LRCK]);
+        alink_clk_io_in_init(alink0_IOS_port[IIS_IO_SCLK]);
+        ALINK_SOE(0);				/*SCLK/LRCK output to IO*/
     }
-    alink_printf("CLK_CON2 :0x%x", JL_CLOCK->CLK_CON2);
-    alink_printf("PLL_CON1 :0x%x", JL_CLOCK-> PLL_CON1);
-#endif
+    //===================================//
+    //        基本模式/扩展模式          //
+    //===================================//
+    ALINK_DSPE(p_alink_parm->mode >> 2);
+
+    //===================================//
+    //         数据位宽16/32bit          //
+    //===================================//
+    //注意: 配置了24bit, 一定要选ALINK_FRAME_64SCLK, 因为sclk32 x 2才会有24bit;
+    if (p_alink_parm->bitwide == ALINK_LEN_24BIT) {
+        ASSERT(p_alink_parm->sclk_per_frame == ALINK_FRAME_64SCLK);
+        ALINK_24BIT_MODE();
+        //一个点需要4bytes, LR = 2, 双buf = 2
+        JL_ALNK0->LEN = p_alink_parm->dma_len / 8; //点数
+    } else {
+        ALINK_16BIT_MODE();
+        //一个点需要2bytes, LR = 2, 双buf = 2
+        JL_ALNK0->LEN = p_alink_parm->dma_len / 8; //点数
+    }
+    //===================================//
+    //             时钟边沿选择          //
+    //===================================//
+    if (p_alink_parm->clk_mode == ALINK_CLK_FALL_UPDATE_RAISE_SAMPLE) {
+        SCLKINV(0);
+    } else {
+        SCLKINV(1);
+    }
+    //===================================//
+    //            每帧数据sclk个数       //
+    //===================================//
+    if (p_alink_parm->sclk_per_frame == ALINK_FRAME_64SCLK) {
+        F32_EN(0);
+    } else {
+        F32_EN(1);
+    }
+
+    //===================================//
+    //            设置数据采样率       	 //
+    //===================================//
+    alink_sr(p_alink_parm->sample_rate);
+
     return 0;
 }
-int close(u8 module)
-{
-    ALINK_EN((module ? 1 : 0), 0);
-    iis_module_data[module].iis_use = 0;
-    return 0;
-}
-void iis0_cb(u8 ch_idx, void *buf, u32 len)
-{
-    int rlen = 0;
-    int wlen = 0;
-    if (iis_module_data[0].user_data.ch[ch_idx].dir == ALINK_DIR_TX) {
-        if (p_alink_hdl[0]->param.dsp == 0) { //只支持立体声
-            rlen = cbuf_read(&p_alink_hdl[0]->pcm_cbuf[ch_idx], buf, len * 2 * 2);
-            if (!rlen) {
-                memset(buf, 0x0, len * 2 * 2);
-            } else {
-                /* printf("iis0 ch:%d read success%d \n",ch_idx,len*2);	 */
-            }
-        } else { //单声道
-            rlen = cbuf_read(&p_alink_hdl[0]->pcm_cbuf[ch_idx], buf, len * 2);
-            if (!rlen) {
-                memset(buf, 0x0, len * 2);
-            } else {
-                /* printf("iis0 ch:%d read success%d \n",ch_idx,len*2);	 */
-            }
-        }
 
-    } else {
-        if (p_alink_hdl[0]->param.dsp == 0) { //立体声
-            wlen =	cbuf_write(&p_alink_hdl[0]->pcm_cbuf[ch_idx], buf, len * 2 * 2);
-            if (!wlen) {
-                putchar('W');
-            } else {
-                /* printf("w len %d\n",len*4);	 */
-            }
-        } else {
-            cbuf_write(&p_alink_hdl[0]->pcm_cbuf[ch_idx], buf, len * 2);
-        }
+void alink_channel_close(u8 ch_idx)
+{
+    gpio_set_pull_up(alink0_IOS_port[IIS_IO_CH0 + ch_idx], 0);
+    gpio_set_pull_down(alink0_IOS_port[IIS_IO_CH0 + ch_idx], 0);
+    gpio_set_direction(alink0_IOS_port[IIS_IO_CH0 + ch_idx], 1);
+    gpio_set_die(alink0_IOS_port[IIS_IO_CH0 + ch_idx], 0);
+    ALINK_CHx_CLOSE(0, ch_idx);
+    if (p_alink_parm->ch_cfg[ch_idx].buf) {
+        free(p_alink_parm->ch_cfg[ch_idx].buf);
+        p_alink_parm->ch_cfg[ch_idx].buf = NULL;
     }
+    r_printf("alink_ch %d closed\n", ch_idx);
 }
 
-void iis1_cb(u8 ch_idx, void *buf, u32 len)
+
+int alink_start(void)
 {
-    int rlen = 0;
-    /* printf("ch:%d, dir:%d ", ch_idx, iis_module_data[1].user_data.ch[ch_idx].dir); */
-    if (iis_module_data[1].user_data.ch[ch_idx].dir == ALINK_DIR_TX) {
-        if (p_alink_hdl[1]->param.dsp == 0) { //只支持立体声
-            rlen = cbuf_read(&p_alink_hdl[1]->pcm_cbuf[ch_idx], buf, len * 2 * 2);
-            if (!rlen) {
-                memset(buf, 0x0, len * 2 * 2);
-            } else {
-                /* printf("iis1 ch:%d read success%d \n",ch_idx,len*2);	 */
-            }
-        } else {
-            rlen = cbuf_read(&p_alink_hdl[1]->pcm_cbuf[ch_idx], buf, len * 2);
-            if (!rlen) {
-                memset(buf, 0x0, len * 2);
-            } else {
-                /* printf("iis1 ch:%d read success%d \n",ch_idx,len*2);	 */
-            }
-        }
-
-    } else {
-        if (p_alink_hdl[1]->param.dsp == 0) { //只支持立体声
-            cbuf_write(&p_alink_hdl[1]->pcm_cbuf[ch_idx], buf, len * 2 * 2);
-#if PCM_DEC_ENABLE
-            audio_decoder_resume(&p_alink_hdl[1]->dec->decoder);
-#endif
-            /* printf("iis receive len %d",len*4); */
-        } else {
-            cbuf_write(&p_alink_hdl[1]->pcm_cbuf[ch_idx], buf, len * 2);
-#if PCM_DEC_ENABLE
-            audio_decoder_resume(&p_alink_hdl[1]->dec->decoder);
-#endif
-        }
-    }
-}
-
-#define CH_CBUF_DATA_LEN   (1024*4)
-#define IIS_POINT_NUM      (32)
-#if 0
-static s16 alink_dma_buf0[2][IIS_POINT_NUM * 2] __attribute__((aligned(4)));
-static s16 alink_dma_buf1[2][IIS_POINT_NUM * 2] __attribute__((aligned(4)));
-static s16 alink_dma_buf2[2][IIS_POINT_NUM * 2] __attribute__((aligned(4)));
-static s16 alink_dma_buf3[2][IIS_POINT_NUM * 2] __attribute__((aligned(4)));
-static s16 *p_alink_dma_buf[ALINK_CH_MAX] = {(s16 *)alink_dma_buf0, (s16 *)alink_dma_buf1, (s16 *)alink_dma_buf2, (s16 *)alink_dma_buf3};
-#endif
-
-static u8 ch_en_bitmap[ALINK_MODULE_NUM] = {0};
-// RX TX 单通道立体声
-/* static u8 ch_en_bitmap = BIT(0); */
-/* static u8 ch_en_bitmap = BIT(1); */
-/* static u8 ch_en_bitmap = BIT(2); */
-/* static u8 ch_en_bitmap = BIT(3); */
-
-//双通道输出立体声
-/* u8 static ch_en_bitmap = BIT(0)|BIT(1); */
-
-//4声道(前L前R后L后R) 4通道输出
-/* u8 static ch_en_bitmap = BIT(0)|BIT(1)|BIT(2)|BIT(3); */
-
-
-/* static struct s_alink_hdl *p_alink_hdl[ALINK_MODULE_NUM]; */
-
-
-/******************pcm dec ***************************/
-#if PCM_DEC_ENABLE
-#define PCM_RATE_MAX_STEP		50
-#define PCM_RATE_INC_STEP       5
-#define PCM_RATE_DEC_STEP       5
-
-static u8 pcm_dec_maigc = 0;
-static void pcm_dec_close(u8 module);
-static int alink_src_output_handler(void *priv, void *buf, int len)
-{
-    int wlen = 0;
-    int rlen = len;
-    struct s_pcm_dec *dec = (struct s_pcm_dec *) priv;
-    s16 *data = (s16 *)buf;
-    /* return len;		 */
-    do {
-        wlen = audio_mixer_ch_write(&dec->mix_ch, data, rlen);
-        if (!wlen) {
-            break;
-        }
-        data += wlen / 2 ;
-        rlen -= wlen;
-    } while (rlen);
-    /* printf("src,l:%d, wl:%d \n", len, len-rlen); */
-    return (len - rlen);
-}
-
-static int pcm_dec_sync_init(struct s_pcm_dec *dec)
-{
-#if 10
-    dec->sync_start = 0;
-    dec->begin_size = dec->dec_pcm_cbuf->total_len * 60 / 100;
-    dec->top_size = dec->dec_pcm_cbuf->total_len * 70 / 100;
-    dec->bottom_size = dec->dec_pcm_cbuf->total_len * 40 / 100;
-
-    u16 out_sr = dec->src_out_sr;
-    printf("out_sr:%d, dsr:%d, dch:%d \n", out_sr, dec->source_sr, dec->out_ch_num);
-    dec->audio_new_rate = out_sr;
-    dec->audio_max_speed = out_sr + PCM_RATE_MAX_STEP;
-    dec->audio_min_speed = out_sr - PCM_RATE_MAX_STEP;
-
-    /* return 0; */
-    dec->src_sync = zalloc(sizeof(struct audio_src_handle));
-    if (!dec->src_sync) {
-        return -ENODEV;
-    }
-    audio_hw_src_open(dec->src_sync, dec->out_ch_num, SRC_TYPE_AUDIO_SYNC);
-
-    audio_hw_src_set_rate(dec->src_sync, dec->source_sr, dec->audio_new_rate);
-
-    audio_src_set_output_handler(dec->src_sync, dec, alink_src_output_handler);
-#endif
-    return 0;
-}
-static void pcm_dec_event_handler(struct audio_decoder *decoder, int argc, int *argv)
-{
-    switch (argv[0]) {
-    case AUDIO_DEC_EVENT_END:
-        if ((u8)argv[1] != (u8)(pcm_dec_maigc - 1)) {
-            log_i("maigc err, %s\n", __FUNCTION__);
-            break;
-        }
-        /* pcm_dec_close(); */
-        break;
-    }
-}
-static int pcm_dec_stream_sync(struct s_pcm_dec *dec, int data_size)
-{
-    if (!dec->src_sync) {
+    if (p_alink_parm) {
+        ALINK_EN(1);
         return 0;
-    }
-
-    if (data_size < dec->bottom_size) {
-        dec->audio_new_rate += PCM_RATE_INC_STEP;
-        /*printf("rate inc\n");*/
-    }
-
-    if (data_size > dec->top_size) {
-        dec->audio_new_rate -= PCM_RATE_DEC_STEP;
-        /*printf("rate dec : %d\n", __this->audio_new_rate);*/
-    }
-
-    if (dec->audio_new_rate < dec->audio_min_speed) {
-        dec->audio_new_rate = dec->audio_min_speed;
-    } else if (dec->audio_new_rate > dec->audio_max_speed) {
-        dec->audio_new_rate = dec->audio_max_speed;
-    }
-
-    audio_hw_src_set_rate(dec->src_sync, dec->source_sr, dec->audio_new_rate);
-
-    return 0;
-}
-
-static int pcm_dec_probe_handler(struct audio_decoder *decoder)
-{
-    struct s_pcm_dec *dec = container_of(decoder, struct s_pcm_dec, decoder);
-#if 10
-    if (!dec->sync_start) {
-        if (cbuf_get_data_len(dec->dec_pcm_cbuf) > dec->begin_size) {
-            dec->sync_start = 1;
-            /* printf("sync start \n"); */
-            return 0;
-        } else {
-            /* printf("decode suspend \n"); */
-            audio_decoder_suspend(&dec->decoder, 0);
-            return -EINVAL;
-        }
-    }
-
-    pcm_dec_stream_sync(dec, cbuf_get_data_len(dec->dec_pcm_cbuf));
-#endif
-    /* printf("bs%d;data len %d",dec->begin_size,cbuf_get_data_len(dec->dec_pcm_cbuf)); */
-    return 0;
-}
-
-static int pcm_dec_output_handler(struct audio_decoder *decoder, s16 *data, int len, void *priv)
-{
-    int wlen = 0;
-    int rlen = len;
-    struct s_pcm_dec *dec = container_of(decoder, struct s_pcm_dec, decoder);
-    do {
-        /* wlen = pcm_dec_output(decoder, data, rlen, priv); */
-        /* wlen = audio_mixer_ch_write(&p_alink_hdl[module]->dec->mix_ch, data, rlen); */
-        if (dec->src_sync) {
-            wlen = audio_src_resample_write(dec->src_sync, data, rlen);
-        } else {
-            wlen = audio_mixer_ch_write(&dec->mix_ch, data, rlen);
-        }
-
-        if (!wlen) {
-            /* putchar('O'); */
-            break;
-        }
-        data += wlen / 2 ;
-        rlen -= wlen;
-    } while (rlen);
-    /* printf("iis dec,l:%d, wl:%d \n", len, len-rlen); */
-    return (len - rlen);
-}
-
-static const struct audio_dec_handler pcm_dec_handler = {
-    .dec_probe = pcm_dec_probe_handler,
-    .dec_output = pcm_dec_output_handler,
-    /* .dec_post   = linein_dec_post_handler, */
-};
-static int pcm_fread(struct audio_decoder *decoder, void *buf, u32 len)
-{
-    int rlen = 0;
-    int i, j;
-    s16 *data = (s16 *)buf;
-    u8 module = ALINK_PORT_TO_MODULE(TCFG_IIS_INPUT_PORT);
-    struct s_pcm_dec *dec = container_of(decoder, struct s_pcm_dec, decoder);
-
-    switch (dec->source_ch_num) {
-    case 0://1通道  立体声数据
-    case 1://1通道  单声道数据
-#if 10
-        /* rlen = cbuf_read(&dec->pcm_cbuf[], (void *)((int)buf + (len / 2)), len / 2); */
-        if (ch_en_bitmap[module]&BIT(0)) {
-            rlen = cbuf_read(&p_alink_hdl[module]->pcm_cbuf[0], buf, len);
-        }
-        if (ch_en_bitmap[module]&BIT(1)) {
-            rlen = cbuf_read(&p_alink_hdl[module]->pcm_cbuf[1], buf, len);
-        }
-        if (ch_en_bitmap[module]&BIT(2)) {
-            rlen = cbuf_read(&p_alink_hdl[module]->pcm_cbuf[2], buf, len);
-        }
-        if (ch_en_bitmap[module]&BIT(3)) {
-            rlen = cbuf_read(&p_alink_hdl[module]->pcm_cbuf[3], buf, len);
-        }
-#endif
-        break;
-    case 2:
-        j = 0;
-        if (ch_en_bitmap[module]&BIT(0)) {
-            rlen = cbuf_read(&p_alink_hdl[module]->pcm_cbuf[0], dec->dec_pcm_buf, len / 3);
-            if (rlen) {
-                for (i = 0; i < rlen / 2; i++) {
-                    data[i * 3] = dec->dec_pcm_buf[i];
-                }
-                j++;
-            }
-
-        }
-        if (ch_en_bitmap[module]&BIT(1)) {
-            rlen = cbuf_read(&p_alink_hdl[module]->pcm_cbuf[1], dec->dec_pcm_buf, len / 3);
-            if (rlen) {
-                for (i = 0; i < rlen / 2; i++) {
-                    data[i * 2 + j] = dec->dec_pcm_buf[i];
-                }
-            }
-            j++;
-        }
-        if (j == dec->source_ch_num) {
-            break;
-        }
-        if (ch_en_bitmap[module]&BIT(2)) {
-            rlen = cbuf_read(&p_alink_hdl[module]->pcm_cbuf[2], dec->dec_pcm_buf, len / 3);
-            if (rlen) {
-                for (i = 0; i < rlen / 2; i++) {
-                    data[i * 2 + j] = dec->dec_pcm_buf[i];
-                }
-            }
-            j++;
-        }
-        if (j == dec->source_ch_num) {
-            break;
-        }
-        if (ch_en_bitmap[module]&BIT(3)) {
-            rlen = cbuf_read(&p_alink_hdl[module]->pcm_cbuf[3], dec->dec_pcm_buf, len / 3);
-            if (rlen) {
-                for (i = 0; i < rlen / 2; i++) {
-                    data[i * 2 + j] = dec->dec_pcm_buf[i];
-                }
-            }
-        }
-        break;
-    case 3:
-        j = 0;
-        if (ch_en_bitmap[module]&BIT(0)) {
-            rlen = cbuf_read(&p_alink_hdl[module]->pcm_cbuf[0], dec->dec_pcm_buf, len / 2);
-            if (rlen) {
-                for (i = 0; i < rlen / 2; i++) {
-                    data[i * 3] = dec->dec_pcm_buf[i];
-                }
-                j++;
-            }
-
-        }
-        if (ch_en_bitmap[module]&BIT(1)) {
-            rlen = cbuf_read(&p_alink_hdl[module]->pcm_cbuf[1], dec->dec_pcm_buf, len / 2);
-            if (rlen) {
-                for (i = 0; i < rlen / 2; i++) {
-                    data[i * 3 + j] = dec->dec_pcm_buf[i];
-                }
-            }
-            j++;
-        }
-        if (ch_en_bitmap[module]&BIT(2)) {
-            rlen = cbuf_read(&p_alink_hdl[module]->pcm_cbuf[2], dec->dec_pcm_buf, len / 2);
-            if (rlen) {
-                for (i = 0; i < rlen / 2; i++) {
-                    data[i * 3 + j] = dec->dec_pcm_buf[i];
-                }
-            }
-            j++;
-        }
-        if (j == dec->source_ch_num) {
-            break;
-        }
-        if (ch_en_bitmap[module]&BIT(3)) {
-            rlen = cbuf_read(&p_alink_hdl[module]->pcm_cbuf[3], dec->dec_pcm_buf, len / 2);
-            if (rlen) {
-                for (i = 0; i < rlen / 2; i++) {
-                    data[i * 3 + j] = dec->dec_pcm_buf[i];
-                }
-            }
-        }
-        break;
-    case 4:
-        if (ch_en_bitmap[module]&BIT(0)) {
-            rlen = cbuf_read(&p_alink_hdl[module]->pcm_cbuf[0], dec->dec_pcm_buf, len / 4);
-            if (rlen) {
-                for (i = 0; i < rlen / 2; i++) {
-                    data[i * 4] = dec->dec_pcm_buf[i];
-                }
-            }
-
-        }
-        if (ch_en_bitmap[module]&BIT(1)) {
-            rlen = cbuf_read(&p_alink_hdl[module]->pcm_cbuf[1], dec->dec_pcm_buf, len / 4);
-            if (rlen) {
-                for (i = 0; i < rlen / 2; i++) {
-                    data[i * 4 + 1] = dec->dec_pcm_buf[i];
-                }
-            }
-
-        }
-        if (ch_en_bitmap[module]&BIT(2)) {
-            rlen = cbuf_read(&p_alink_hdl[module]->pcm_cbuf[2], dec->dec_pcm_buf, len / 4);
-            if (rlen) {
-                for (i = 0; i < rlen / 2; i++) {
-                    data[i * 4 + 2] = dec->dec_pcm_buf[i];
-                }
-            }
-
-        }
-        if (ch_en_bitmap[module]&BIT(3)) {
-            rlen = cbuf_read(&p_alink_hdl[module]->pcm_cbuf[3], dec->dec_pcm_buf, len / 4);
-            if (rlen) {
-                for (i = 0; i < rlen / 2; i++) {
-                    data[i * 4 + 3] = dec->dec_pcm_buf[i];
-                }
-            }
-
-        }
-        break;
-    }
-
-    if (rlen == 0) {
-        /* putchar('R'); */
-        /* memset(buf,0,len); */
-        /* return len; */
-        return -1;
-    }
-    /* printf("fread len %d %d\n",len,rlen); */
-    return rlen;
-}
-static const struct audio_dec_input pcm_input = {
-    .coding_type = AUDIO_CODING_PCM,
-    .data_type   = AUDIO_INPUT_FILE,
-    .ops = {
-        .file = {
-#if VFS_ENABLE == 0
-#undef fread
-#undef fseek
-#undef flen
-#endif
-            .fread = pcm_fread,
-            /* .fseek = file_fseek, */
-            /* .flen  = linein_flen, */
-        }
-    }
-};
-
-static int pcm_dec_start(void)
-{
-    int err;
-    struct audio_fmt f;
-    u8 module = ALINK_PORT_TO_MODULE(TCFG_IIS_INPUT_PORT);
-    struct s_pcm_dec *dec = p_alink_hdl[module]->dec;
-
-    printf("\n--func=%s\n", __FUNCTION__);
-    err = audio_decoder_open(&dec->decoder, &pcm_input, &decode_task);
-    if (err) {
-        goto __err1;
-    }
-    dec->out_ch_num = audio_output_channel_num();//AUDIO_CH_MAX;
-
-    audio_decoder_set_handler(&dec->decoder, &pcm_dec_handler);
-    audio_decoder_set_event_handler(&dec->decoder, pcm_dec_event_handler, pcm_dec_maigc++);
-
-
-    f.coding_type = AUDIO_CODING_PCM;
-    f.sample_rate = TCFG_IIS_INPUT_SR;
-    f.channel = (dec->source_ch_num == 0) ? 2 : dec->source_ch_num;
-    printf("iis dec ch %d \n", f.channel);
-    err = audio_decoder_set_fmt(&dec->decoder, &f);
-    if (err) {
-        goto __err2;
-    }
-
-    audio_mixer_ch_open(&dec->mix_ch, &mixer);
-    /* audio_mixer_ch_set_sample_rate(&dec->mix_ch, audio_output_rate(f.sample_rate)); */
-
-    dec->src_out_sr = audio_output_rate(f.sample_rate);
-    /* dec->src_out_sr = audio_output_rate(audio_mixer_get_sample_rate(&mixer)); */
-    audio_mixer_ch_set_sample_rate(&dec->mix_ch, dec->src_out_sr);
-    printf("s sr%d; d sr%d", f.sample_rate, dec->src_out_sr);
-    pcm_dec_sync_init(dec);
-
-    audio_output_set_start_volume(APP_AUDIO_STATE_MUSIC);
-
-    /* audio_adc_mic_start(&dec->mic_ch); */
-    printf("\n\n audio decoder start \n");
-    audio_decoder_set_run_max(&dec->decoder, 10);
-    err = audio_decoder_start(&dec->decoder);
-    if (err) {
-        goto __err3;
-    }
-    /* dec->status = REVERB_STATUS_START; */
-    /* printf("\n\n audio mic start  1 \n"); */
-    return 0;
-__err3:
-    if (dec->src_sync) {
-        audio_hw_resample_close(dec->src_sync);
-        dec->src_sync = NULL;
-    }
-__err2:
-    /* audio_decoder_close(&dec->decoder); */
-__err1:
-    audio_decoder_task_del_wait(&decode_task, &dec->wait);
-    return err;
-}
-
-
-static int pcmdec_wait_res_handler(struct audio_res_wait *wait, int event)
-{
-    int err = 0;;
-    log_i("pcmdec_wait_res_handler, event:%d;status:; \n", event);
-    u8 module = ALINK_PORT_TO_MODULE(TCFG_IIS_INPUT_PORT);
-    if (event == AUDIO_RES_GET) {
-        err = pcm_dec_start();
-    } else if (event == AUDIO_RES_PUT) {
-        pcm_dec_close(module);
-    }
-
-    return err;
-}
-static void pcm_dec_relaese(u8 module)
-{
-    struct s_pcm_dec *dec = p_alink_hdl[module]->dec;
-    if (dec) {
-        audio_decoder_task_del_wait(&decode_task, &dec->wait);
-    }
-}
-static void pcm_dec_close(u8 module)
-{
-    struct s_pcm_dec *dec = p_alink_hdl[module]->dec;
-    printf("\n--func=%s\n", __FUNCTION__);
-    if (dec) {
-        audio_decoder_close(&dec->decoder);
-        if (dec->src_sync) {
-            audio_hw_resample_close(dec->src_sync);
-            dec->src_sync = NULL;
-        }
-        audio_mixer_ch_close(&dec->mix_ch);
-    }
-}
-
-#endif
-/*************************pcm dec end*********************************/
-/*********************alink api**************************************/
-// alink 输出数据的写入接口解
-
-/* int audio_link0_write_stereodata(s16 *buf,int len) */
-int audio_link_write_stereodata(s16 *buf, int len, u8 alink_port)
-{
-    u8 module = ALINK_PORT_TO_MODULE(alink_port);
-    int wlen = 0;
-    if (!p_alink_hdl[module]) {
-        printf("alink module [%d] not open \n", module);
-        return 0;
-    }
-    if (ch_en_bitmap[module]&BIT(0)) {
-        wlen = cbuf_write(&p_alink_hdl[module]->pcm_cbuf[0], buf, len);
-    }
-    if (ch_en_bitmap[module]&BIT(1)) {
-        wlen = cbuf_write(&p_alink_hdl[module]->pcm_cbuf[1], buf, len);
-    }
-    if (ch_en_bitmap[module]&BIT(2)) {
-        wlen = cbuf_write(&p_alink_hdl[module]->pcm_cbuf[2], buf, len);
-    }
-    if (ch_en_bitmap[module]&BIT(3)) {
-        wlen = cbuf_write(&p_alink_hdl[module]->pcm_cbuf[3], buf, len);
-    }
-    /* printf("alink write data len:%d,success%d \n",len,wlen); */
-    return wlen;
-}
-
-
-int audio_link_write_monodata(s16 *front_ldata, s16 *front_rdata, s16 *rear_ldata, s16 *rear_rdata, int len, u8 alink_port)
-{
-    int wlen = 0;
-    u8 module = ALINK_PORT_TO_MODULE(alink_port);
-    if (!p_alink_hdl[module]) {
-        printf("alink module 1 not open \n");
-        return 0;
-    }
-    if (front_ldata && (ch_en_bitmap[module]&BIT(0))) {
-        wlen = cbuf_write(&p_alink_hdl[module]->pcm_cbuf[0], front_ldata, len);
-    }
-    if (front_rdata && (ch_en_bitmap[module]&BIT(1))) {
-        wlen = cbuf_write(&p_alink_hdl[module]->pcm_cbuf[1], front_rdata, len);
-    }
-    if (rear_ldata && (ch_en_bitmap[module]&BIT(2))) {
-        wlen = cbuf_write(&p_alink_hdl[module]->pcm_cbuf[2], rear_ldata, len);
-    }
-    if (rear_rdata && (ch_en_bitmap[module]&BIT(3))) {
-        wlen = cbuf_write(&p_alink_hdl[module]->pcm_cbuf[3], rear_rdata, len);
-    }
-
-    return wlen;
-}
-
-///////////////////////////
-
-int audio_link_init(void)
-{
-    u8 i;
-    for (i = 0; i < ALINK_MODULE_NUM; i++) {
-        p_alink_hdl[i] = NULL;
-    }
-    return 0;
-}
-
-int audio_link_open(u8 alink_port, u8 dir)
-{
-    u8 i;
-    int err;
-    u8 module = ALINK_PORT_TO_MODULE(alink_port);
-    if (p_alink_hdl[module]) {
-        printf("iis module:%d is working or not close \n");
-        return -1;
-    }
-    struct s_alink_hdl *alink_hdl = zalloc(sizeof(struct s_alink_hdl));
-    if (!alink_hdl) {
-        printf("iis malloc err \n");
-        return -1;
-    }
-    p_alink_hdl[module] =  alink_hdl;
-    alink_hdl->param.isr_cbfun = (alink_port < 2) ? iis0_cb : iis1_cb;
-    alink_hdl->param.port = alink_port;
-    /* alink_hdl->param.rate = 44100; */
-    /* alink_hdl->param.soe = 1; */
-    alink_hdl->param.moe = 0,
-                     /* alink_hdl->param.dsp = 0;//基本模式 只支持双声道	 */
-                     alink_hdl->param.frame_len = IIS_POINT_NUM;
-    struct s_pcm_dec *dec = NULL;
-    if (dir == ALINK_DIR_RX) { //输入暂时只支持单通道 立体声输入
-        printf("iss rx mode ");
-        alink_hdl->param.soe = 0;//从机
-        alink_hdl->param.rate = TCFG_IIS_INPUT_SR;
-        alink_hdl->param.dsp = TCFG_IIS_INPUT_CH_NUM ? 0 : 1; //基本模式 只支持双声道
-        ch_en_bitmap[module] = TCFG_IIS_INPUT_DATAPORT_SEL;
-#if PCM_DEC_ENABLE
-        //open pcm dec
-        dec = zalloc(sizeof(struct s_pcm_dec));
-        if (!dec) {
-            printf("iis dec malloc err\n");
-            goto err;
-        }
-        /* cbuf_init(&dec->dec_pcm_cbuf,dec->dec_pcm_buf,4*1024); */
-        dec->source_sr = alink_hdl->param.rate;
-        alink_hdl->dec = dec;
-        //0: 立体声；    1个通道
-        //1：单声道数据  1个通道
-        //2：单声道数据  2个通道
-        //3：单声道数据  3个通道
-        //4：单声道数据  4个通道
-        // 通道数 要与 TCFG_IIS_INPUT_DATAPORT_SEL 选择bit数对应
-        dec->source_ch_num = 0;
-
-        dec->wait.priority = 1;
-        dec->wait.preemption = 1;
-        dec->wait.protect = 0;
-        dec->wait.handler = pcmdec_wait_res_handler;
-#endif
-    } else {
-        /* alink_hdl->param.rate = 44100; */
-        alink_hdl->param.rate = TCFG_IIS_OUTPUT_SR;
-        alink_hdl->param.soe = 1;//主机
-        alink_hdl->param.dsp = TCFG_IIS_OUTPUT_CH_NUM ? 0 : 1; //立体声走基本模式:0; 单声道走扩展模式:1
-        ch_en_bitmap[module] = TCFG_IIS_OUTPUT_DATAPORT_SEL;
-    }
-
-    for (i = 0; i < ALINK_CH_MAX; i++) {
-        if (BIT(i)&ch_en_bitmap[module]) {
-            printf("iis ch[%d] enable", i);
-            alink_hdl->ch_idx = i;
-            alink_hdl->p_data_buf[i] = malloc(CH_CBUF_DATA_LEN);
-            alink_hdl->p16_dma_buf[i] = malloc(2 * IIS_POINT_NUM * 2 * 2); //双buf + 16bit + 立体声
-            /* alink_hdl->p32_dma_buf[i] = malloc(2*IIS_POINT_NUM*4*2);//双buf + 32bit + 立体声  */
-            if (!alink_hdl->p_data_buf[i] || !alink_hdl->p16_dma_buf[i]) {
-                goto err;
-            }
-            cbuf_init(&alink_hdl->pcm_cbuf[i], alink_hdl->p_data_buf[i], CH_CBUF_DATA_LEN);
-            if (dec) {
-                /* memcpy(&dec->dec_pcm_cbuf,&alink_hdl->pcm_cbuf[i],sizeof(cbuffer_t)); */
-                dec->dec_pcm_cbuf = &alink_hdl->pcm_cbuf[i];
-                printf("\n\n\n-----cbuf total len:%d -------\n\n\n", dec->dec_pcm_cbuf->total_len);
-            }
-            alink_hdl->param.ch[i].enable = 1;
-            alink_hdl->param.ch[i].dir = dir ? ALINK_DIR_RX : ALINK_DIR_TX;
-            alink_hdl->param.ch[i].bit_wide = ALINK_LEN_16BIT;
-            if (alink_hdl->param.dsp) {
-                alink_hdl->param.ch[i].ch_md = ALINK_MD_DSP0;
-            } else {
-                alink_hdl->param.ch[i].ch_md = ALINK_MD_IIS;
-            }
-
-            alink_hdl->param.ch[i].dma_adr = alink_hdl->p16_dma_buf[i];
-        }
-    }
-
-    if (dec) {
-        err = audio_decoder_task_add_wait(&decode_task, &dec->wait);
-    }
-    if (iis_open(&alink_hdl->param) == 0) {
-        g_printf("iis open succes\n");
-    } else {
-        g_printf("iis open error \n");
-    }
-    alink_hdl->state = ALINK_STATUS_START;
-    return 0;
-err:
-    for (i = 0; i < ALINK_CH_MAX; i++) {
-        if (alink_hdl->p_data_buf[i]) {
-            free(alink_hdl->p_data_buf[i]);
-        }
-        if (alink_hdl->p16_dma_buf[i]) {
-            free(alink_hdl->p_data_buf[i]);
-        }
     }
     return -1;
 }
 
-int audio_link_close(u8 alink_port, u8 dir)
+void alink_uninit(void)
 {
-    u8 i;
-    int err;
-    u8 module = ALINK_PORT_TO_MODULE(alink_port);
-    ch_en_bitmap[module] = 0;
-    close(module);
-    printf("\n--func=%s\n", __FUNCTION__);
-    if (!p_alink_hdl[module]) {
-        return 0;
+    ALINK_EN(0);
+    for (int i = 0; i < 4; i++) {
+        if (p_alink_parm->ch_cfg[i].buf) {
+            alink_channel_close(i);
+        }
     }
-    if (dir == ALINK_DIR_RX) {
-#if PCM_DEC_ENABLE
-        pcm_dec_close(module);
-        pcm_dec_relaese(module);
-        free(p_alink_hdl[module]->dec);
-#endif
-    } else {
+    p_alink_parm = NULL;
+    alink_printf("audio_link_exit OK\n");
+}
 
+int alink_sr_set(u16 sr)
+{
+    if (p_alink_parm) {
+        ALINK_EN(0);
+        alink_sr(sr);
+        ALINK_EN(1);
+        return 0;
+    } else {
+        return -1;
     }
-    struct s_alink_hdl *alink_hdl = p_alink_hdl[module];
-    for (i = 0; i < ALINK_CH_MAX; i++) {
-        if (alink_hdl->p_data_buf[i]) {
-            free(alink_hdl->p_data_buf[i]);
-        }
-        if (alink_hdl->p16_dma_buf[i]) {
-            free(alink_hdl->p16_dma_buf[i]);
-        }
+}
+
+extern ALINK_PARM alink_param;
+static u8 alink_init_cnt = 0;
+void audio_link_init(void)
+{
+    if (alink_init_cnt == 0) {
+        alink_init(&alink_param);
+        alink_start();
     }
-    p_alink_hdl[module] = NULL;
-    free(alink_hdl);
-    iis_module_data[module].iis_use  = 0;
+    alink_init_cnt++;
+}
+
+void audio_link_uninit(void)
+{
+    alink_init_cnt--;
+    if (alink_init_cnt == 0) {
+        alink_uninit();
+    }
+}
+
+
+//===============================================//
+//			     for APP use demo                //
+//===============================================//
+
+#ifdef ALINK_TEST_ENABLE
+
+short const tsin_441k[441] = {
+    0x0000, 0x122d, 0x23fb, 0x350f, 0x450f, 0x53aa, 0x6092, 0x6b85, 0x744b, 0x7ab5, 0x7ea2, 0x7fff, 0x7ec3, 0x7af6, 0x74ab, 0x6c03,
+    0x612a, 0x545a, 0x45d4, 0x35e3, 0x24db, 0x1314, 0x00e9, 0xeeba, 0xdce5, 0xcbc6, 0xbbb6, 0xad08, 0xa008, 0x94fa, 0x8c18, 0x858f,
+    0x8181, 0x8003, 0x811d, 0x84ca, 0x8af5, 0x9380, 0x9e3e, 0xaaf7, 0xb969, 0xc94a, 0xda46, 0xec06, 0xfe2d, 0x105e, 0x223a, 0x3365,
+    0x4385, 0x5246, 0x5f5d, 0x6a85, 0x7384, 0x7a2d, 0x7e5b, 0x7ffa, 0x7f01, 0x7b75, 0x7568, 0x6cfb, 0x6258, 0x55b7, 0x4759, 0x3789,
+    0x2699, 0x14e1, 0x02bc, 0xf089, 0xdea7, 0xcd71, 0xbd42, 0xae6d, 0xa13f, 0x95fd, 0x8ce1, 0x861a, 0x81cb, 0x800b, 0x80e3, 0x844e,
+    0x8a3c, 0x928c, 0x9d13, 0xa99c, 0xb7e6, 0xc7a5, 0xd889, 0xea39, 0xfc5a, 0x0e8f, 0x2077, 0x31b8, 0x41f6, 0x50de, 0x5e23, 0x697f,
+    0x72b8, 0x799e, 0x7e0d, 0x7fee, 0x7f37, 0x7bed, 0x761f, 0x6ded, 0x6380, 0x570f, 0x48db, 0x392c, 0x2855, 0x16ad, 0x048f, 0xf259,
+    0xe06b, 0xcf20, 0xbed2, 0xafd7, 0xa27c, 0x9705, 0x8db0, 0x86ab, 0x821c, 0x801a, 0x80b0, 0x83da, 0x8988, 0x919c, 0x9bee, 0xa846,
+    0xb666, 0xc603, 0xd6ce, 0xe86e, 0xfa88, 0x0cbf, 0x1eb3, 0x3008, 0x4064, 0x4f73, 0x5ce4, 0x6874, 0x71e6, 0x790a, 0x7db9, 0x7fdc,
+    0x7f68, 0x7c5e, 0x76d0, 0x6ed9, 0x64a3, 0x5863, 0x4a59, 0x3acc, 0x2a0f, 0x1878, 0x0661, 0xf42a, 0xe230, 0xd0d0, 0xc066, 0xb145,
+    0xa3bd, 0x9813, 0x8e85, 0x8743, 0x8274, 0x8030, 0x8083, 0x836b, 0x88da, 0x90b3, 0x9acd, 0xa6f5, 0xb4ea, 0xc465, 0xd515, 0xe6a3,
+    0xf8b6, 0x0aee, 0x1ced, 0x2e56, 0x3ecf, 0x4e02, 0x5ba1, 0x6764, 0x710e, 0x786f, 0x7d5e, 0x7fc3, 0x7f91, 0x7cc9, 0x777a, 0x6fc0,
+    0x65c1, 0x59b3, 0x4bd3, 0x3c6a, 0x2bc7, 0x1a41, 0x0833, 0xf5fb, 0xe3f6, 0xd283, 0xc1fc, 0xb2b7, 0xa503, 0x9926, 0x8f60, 0x87e1,
+    0x82d2, 0x804c, 0x805d, 0x8303, 0x8833, 0x8fcf, 0x99b2, 0xa5a8, 0xb372, 0xc2c9, 0xd35e, 0xe4da, 0xf6e4, 0x091c, 0x1b26, 0x2ca2,
+    0x3d37, 0x4c8e, 0x5a58, 0x664e, 0x7031, 0x77cd, 0x7cfd, 0x7fa3, 0x7fb4, 0x7d2e, 0x781f, 0x70a0, 0x66da, 0x5afd, 0x4d49, 0x3e04,
+    0x2d7d, 0x1c0a, 0x0a05, 0xf7cd, 0xe5bf, 0xd439, 0xc396, 0xb42d, 0xa64d, 0x9a3f, 0x9040, 0x8886, 0x8337, 0x806f, 0x803d, 0x82a2,
+    0x8791, 0x8ef2, 0x989c, 0xa45f, 0xb1fe, 0xc131, 0xd1aa, 0xe313, 0xf512, 0x074a, 0x195d, 0x2aeb, 0x3b9b, 0x4b16, 0x590b, 0x6533,
+    0x6f4d, 0x7726, 0x7c95, 0x7f7d, 0x7fd0, 0x7d8c, 0x78bd, 0x717b, 0x67ed, 0x5c43, 0x4ebb, 0x3f9a, 0x2f30, 0x1dd0, 0x0bd6, 0xf99f,
+    0xe788, 0xd5f1, 0xc534, 0xb5a7, 0xa79d, 0x9b5d, 0x9127, 0x8930, 0x83a2, 0x8098, 0x8024, 0x8247, 0x86f6, 0x8e1a, 0x978c, 0xa31c,
+    0xb08d, 0xbf9c, 0xcff8, 0xe14d, 0xf341, 0x0578, 0x1792, 0x2932, 0x39fd, 0x499a, 0x57ba, 0x6412, 0x6e64, 0x7678, 0x7c26, 0x7f50,
+    0x7fe6, 0x7de4, 0x7955, 0x7250, 0x68fb, 0x5d84, 0x5029, 0x412e, 0x30e0, 0x1f95, 0x0da7, 0xfb71, 0xe953, 0xd7ab, 0xc6d4, 0xb725,
+    0xa8f1, 0x9c80, 0x9213, 0x89e1, 0x8413, 0x80c9, 0x8012, 0x81f3, 0x8662, 0x8d48, 0x9681, 0xa1dd, 0xaf22, 0xbe0a, 0xce48, 0xdf89,
+    0xf171, 0x03a6, 0x15c7, 0x2777, 0x385b, 0x481a, 0x5664, 0x62ed, 0x6d74, 0x75c4, 0x7bb2, 0x7f1d, 0x7ff5, 0x7e35, 0x79e6, 0x731f,
+    0x6a03, 0x5ec1, 0x5193, 0x42be, 0x328f, 0x2159, 0x0f77, 0xfd44, 0xeb1f, 0xd967, 0xc877, 0xb8a7, 0xaa49, 0x9da8, 0x9305, 0x8a98,
+    0x848b, 0x80ff, 0x8006, 0x81a5, 0x85d3, 0x8c7c, 0x957b, 0xa0a3, 0xadba, 0xbc7b, 0xcc9b, 0xddc6, 0xefa2, 0x01d3, 0x13fa, 0x25ba,
+    0x36b6, 0x4697, 0x5509, 0x61c2, 0x6c80, 0x750b, 0x7b36, 0x7ee3, 0x7ffd, 0x7e7f, 0x7a71, 0x73e8, 0x6b06, 0x5ff8, 0x52f8, 0x444a,
+    0x343a, 0x231b, 0x1146, 0xff17, 0xecec, 0xdb25, 0xca1d, 0xba2c, 0xaba6, 0x9ed6, 0x93fd, 0x8b55, 0x850a, 0x813d, 0x8001, 0x815e,
+    0x854b, 0x8bb5, 0x947b, 0x9f6e, 0xac56, 0xbaf1, 0xcaf1, 0xdc05, 0xedd3
+};
+static u16 tx_s_cnt = 0;
+int get_sine_data(u16 *s_cnt, s16 *data, u16 points, u8 ch)
+{
+    while (points--) {
+        if (*s_cnt >= 441) {
+            *s_cnt = 0;
+        }
+        *data++ = tsin_441k[*s_cnt];
+        if (ch == 2) {
+            *data++ = tsin_441k[*s_cnt];
+        }
+        (*s_cnt)++;
+    }
     return 0;
 }
-void audio_link_switch_sr(u8 alink_port, u32 rate)
+
+u32 data_buf[2][ALNK_BUF_POINTS_NUM * 2] __attribute__((aligned(4)));
+
+void handle_tx(u8 ch, void *buf, u16 len)
 {
-    u8 module = ALINK_PORT_TO_MODULE(alink_port);
-    if (!p_alink_hdl[module]) {
-        return;
+    get_sine_data(&tx_s_cnt, buf, len / 2 / 2, 2);
+    /* put_buf(buf, 32); */
+#if 0
+    s16 *data_tx = (s16 *)buf;
+    s16 *data = (s16 *)data_buf;
+    for (int i = 0; i < len / sizeof(s16) ; i++) {
+        /* data_tx[i] = data[i]; */
+        data_tx[i] = 0x5a5a;
     }
-    ALINK_EN((module ? 1 : 0), 0);
-    iis_set_sr(alink_port, rate, p_alink_hdl[module]->param.soe);              //设置采样率
-    ALINK_EN((module ? 1 : 0), 1);
-}
 #endif
+}
+
+void handle_rx(u8 ch, void *buf, u16 len)
+{
+    /* put_buf(buf, 32); */
+#if 0
+    s16 *data_rx = (s16 *)buf;
+    s16 *data_b = (s16 *)data_buf;
+    for (int i = 0; i < len / sizeof(s16) ; i++) {
+        data_b[i] = data_rx[i];
+    }
+#endif
+}
+
+ALINK_PARM	test_alink = {
+    .port_select = ALINK0_PORTA,            //MCLK:PA2 SCLK:PA3  LRCK:PA4 CH0:PA0 CH1:PA1 CH2:PA5 CH3:PA6
+    /* .port_select = ALINK0_PORTB,            //MCLK:PC2 SCLK:PA5  LRCK:PA6 CH0:PA0 CH1:PA2 CH2:PA3 CH3:PA4 */
+    .ch_cfg[0].enable = 1,
+    .ch_cfg[1].enable = 1,
+    .mode = ALINK_MD_IIS,
+    /* .role = ALINK_ROLE_SLAVE, */
+    .role = ALINK_ROLE_MASTER,
+    .clk_mode = ALINK_CLK_FALL_UPDATE_RAISE_SAMPLE,
+    .bitwide = ALINK_LEN_16BIT,
+    .sclk_per_frame = ALINK_FRAME_64SCLK,
+    /* .sclk_per_frame = ALINK_FRAME_32SCLK, */
+    .dma_len = ALNK_BUF_POINTS_NUM * 2 * 2 * 2,
+    .sample_rate = 44100,
+};
+
+void audio_link_test(void)
+{
+    alink_init(&test_alink);
+    alink_channel_init(0, ALINK_DIR_RX, handle_rx);
+    alink_channel_init(1, ALINK_DIR_TX, handle_tx);
+    alink_start();
+    alink_info_dump();
+}
+
+
+#endif
+
+
+#endif
+

@@ -22,8 +22,12 @@
 #define LOG_CLI_ENABLE
 #include "debug.h"
 
-#if TCFG_UDISK_ENABLE || TCFG_ADB_ENABLE ||TCFG_AOA_ENABLE
+#if TCFG_UDISK_ENABLE || TCFG_ADB_ENABLE ||TCFG_AOA_ENABLE||TCFG_HOST_AUDIO_ENABLE
 
+_WEAK_
+void usb_dis_ep0_txdly(const usb_dev id)
+{
+}
 static void ep0_h_isr(struct usb_host_device *host_dev, u32 ep)
 {
     usb_dev usb_id = host_device2id(host_dev);
@@ -149,6 +153,7 @@ static int usb_ctlXfer(struct usb_host_device *host_dev, struct ctlXfer *urb)
     }
 __exit:
     usb_clr_intr_txe(usb_id, 0);
+    usb_dis_ep0_txdly(usb_id);
     return ret;
 }
 /**
@@ -330,6 +335,10 @@ int set_configuration(struct usb_host_device *host_dev)
 {
     return  usb_control_msg(host_dev, USB_REQ_SET_CONFIGURATION, 0, 1, 0, NULL, 0);
 }
+int set_configuration_add_value(struct usb_host_device *host_dev, u16 value)
+{
+    return  usb_control_msg(host_dev, USB_REQ_SET_CONFIGURATION, 0, value, 0, NULL, 0);
+}
 int get_config_descriptor(struct usb_host_device *host_dev, void *cfg_desc, u32 len)
 {
     return usb_control_msg(host_dev,
@@ -340,6 +349,18 @@ int get_config_descriptor(struct usb_host_device *host_dev, void *cfg_desc, u32 
                            cfg_desc,
                            len);
 }
+
+int get_config_descriptor_add_value_l(struct usb_host_device *host_dev, void *cfg_desc, u32 len, u8 value_l)
+{
+    return usb_control_msg(host_dev,
+                           USB_REQ_GET_DESCRIPTOR,
+                           USB_DIR_IN,
+                           (USB_DT_CONFIG << 8) | value_l,
+                           0,
+                           cfg_desc,
+                           len);
+}
+
 
 int get_msd_max_lun(struct usb_host_device *host_dev, void *lun)
 {
@@ -444,6 +465,16 @@ int usb_switch2aoa(struct usb_host_device *host_dev)
                            NULL,
                            0);
 }
+int usb_switch2slave(struct usb_host_device *host_dev)
+{
+    return usb_control_msg(host_dev,
+                           0x51,
+                           USB_DIR_OUT | USB_TYPE_VENDOR,
+                           0,
+                           0,
+                           NULL,
+                           0);
+}
 /* Control request for registering a HID device.
  * Upon registering, a unique ID is sent by the accessory in the
  * value parameter. This ID will be used for future commands for
@@ -539,5 +570,53 @@ int get_ms_extended_compat_id(struct usb_host_device *host_dev,  u8 *buffer)
                            4,
                            buffer,
                            0x28);
+}
+
+
+int usb_set_interface(struct usb_host_device *host_dev, u8 interface, u8 alternateSetting)
+{
+    log_info("%s Set Interface:%d AlternateSetting:%d", __func__, interface, alternateSetting);
+    return usb_control_msg(host_dev,
+                           USB_REQ_SET_INTERFACE,
+                           USB_RECIP_INTERFACE,
+                           alternateSetting,
+                           interface,
+                           NULL,
+                           0);
+
+}
+
+int usb_audio_sampling_frequency_control(struct usb_host_device *host_dev, u32 ep, u32 sampe_rate)
+{
+    log_info("%s ep:%d sampe_rate:%d", __func__, ep, sampe_rate);
+    return usb_control_msg(host_dev,
+                           1,
+                           USB_TYPE_CLASS | USB_RECIP_ENDPOINT,
+                           0x0100,
+                           ep,
+                           &sampe_rate,
+                           3);
+}
+int usb_audio_volume_control(struct usb_host_device *host_dev, u8 feature_id, u8 channel_num, u16 volume)
+{
+    log_info("%s featureID:%d vol:%x", __func__, feature_id, volume);
+    return usb_control_msg(host_dev,
+                           1,
+                           USB_TYPE_CLASS | USB_RECIP_INTERFACE,
+                           (0x02 << 8) | channel_num,
+                           feature_id << 8,
+                           &volume,
+                           2);
+}
+int usb_audio_mute_control(struct usb_host_device *host_dev, u8 feature_id, u8 mute)
+{
+    log_info("%s featureID:%d mute:%d", __func__, feature_id, mute);
+    return usb_control_msg(host_dev,
+                           1,
+                           USB_TYPE_CLASS | USB_RECIP_INTERFACE,
+                           0x0100,
+                           feature_id << 8,
+                           &mute,
+                           1);
 }
 #endif

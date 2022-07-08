@@ -9,6 +9,7 @@
 #include "chgbox_ctrl.h"
 #include "device/chargebox.h"
 #include "asm/power/p33.h"
+#include "chgbox_det.h"
 
 #if(TCFG_CHARGE_BOX_ENABLE)
 
@@ -22,13 +23,9 @@
 
 
 #define CHGBOX_THR_NAME   "chgbox_n"
+OS_MUTEX power_mutex;
 
-//芯片封装是否绑定的LDO_IN脚
-#define BINDING_WITH_LDO_IN  1
-
-
-
-///电池参数，电池不同，参数不同
+//电池参数，电池不同，参数不同
 //使用不同的电池要更新此表，不然数据可能会不准确
 #define POWER_TOP_LVL   4200
 #define POWER_BOOT_LVL  3100
@@ -51,7 +48,7 @@ u8 get_box_power_lvl()
     u16 max, min, power;
     u8 i;
 
-    power = chargeIc_get_vbat();
+    power = get_vbat_voltage();
 
     if (power <= POWER_BOOT_LVL) {
         return 0;
@@ -70,6 +67,17 @@ u8 get_box_power_lvl()
     return ((u8)(((power - min) * 10 / (max - min)) + voltage_table[0][i - 1]));
 }
 
+//通信的时候不能进入低功耗
+static volatile u8 is_comm_active = 0;
+static u8 comm_idle_query(void)
+{
+    return (!is_comm_active);
+}
+REGISTER_LP_TARGET(comm_lp_target) = {
+    .name = "chgbox_comm",
+    .is_idle = comm_idle_query,
+};
+
 /*------------------------------------------------------------------------------------*/
 /**@brief    进入发送数据关处理
    @param    无
@@ -80,12 +88,13 @@ u8 get_box_power_lvl()
 void enter_hook(void)
 {
     //进入发送数据前,先关闭升压输出
+    os_mutex_pend(&power_mutex, 0);
     if (sys_info.charge) {
-        chargeIc_vol_ctrl(0);
-        chargeIc_vor_ctrl(0);
+        chargeIc_pwr_ctrl(0);
     }
     chargebox_api_open_port(EAR_L);
     chargebox_api_open_port(EAR_R);
+    is_comm_active = 1;
 }
 
 /*------------------------------------------------------------------------------------*/
@@ -98,12 +107,16 @@ void enter_hook(void)
 void exit_hook(void)
 {
     //退出发送数据后,是否需要打开升压输出
-    if (sys_info.charge) {
+    if (sys_info.charge && (sys_info.temperature_limit == 0)) {
+        chargebox_api_shutdown_port(EAR_L);
+        chargebox_api_shutdown_port(EAR_R);
+        chargeIc_pwr_ctrl(1);
+    } else {
         chargebox_api_close_port(EAR_L);
-        chargeIc_vol_ctrl(1);
         chargebox_api_close_port(EAR_R);
-        chargeIc_vor_ctrl(1);
     }
+    is_comm_active = 0;
+    os_mutex_post(&power_mutex);
 }
 
 /*------------------------------------------------------------------------------------*/
@@ -199,7 +212,10 @@ u8 app_chargebox_api_send_shutdown(void)
     ret1 = chargebox_send_shut_down(EAR_R);
     exit_hook();
     if ((ret0 == TRUE) && (ret1 == TRUE)) {
+        log_debug("send shutdown ok!\n");
         return TRUE;
+    } else {
+        log_error("shut down, L:%d,R:%d\n", ret0, ret1);
     }
     return FALSE;
 }
@@ -230,7 +246,7 @@ u8 app_chargebox_api_send_close_cid(void)
         log_debug("send close CID ok\n");
         return TRUE;
     } else {
-        log_error("L:%d,R:%d\n", ret0, ret1);
+        log_error("LID close, L:%d,R:%d\n", ret0, ret1);
     }
     return FALSE;
 }
@@ -358,7 +374,6 @@ u8 chgbox_adv_addr_scan(void)
     return 1;
 }
 
-
 /*------------------------------------------------------------------------------------*/
 /**@brief    充电仓交换地址app
    @param    无
@@ -382,8 +397,34 @@ u8 app_chargebox_api_exchange_addr(void)
     return ret;
 }
 
-
-
+/*------------------------------------------------------------------------------------*/
+/**@brief    私有命令例子
+ * @param    无
+ * @return   无
+ * @note     1、自定义命令必须在0xC0和0xFE之间
+ *           2、发送长度必须小于32字节
+ *           3、读回来的数据在lr_buf 长度在lr_len
+ */
+/*------------------------------------------------------------------------------------*/
+void app_chargebox_api_send_cmd_demo(void)
+{
+    extern u8 lr_buf[2][32];
+    extern u8 lr_len[2];
+    u8 buf[3];
+    buf[0] = CMD_USER;
+    buf[1] = 0x12;
+    buf[2] = 0x34;
+    enter_hook();
+    if (chargebox_api_write_read(EAR_L, buf, 3, 4) == TRUE) {
+        //耳机有回复数据
+        log_dump(lr_buf[EAR_L], lr_len[EAR_L]);
+    }
+    if (chargebox_api_write_read(EAR_R, buf, 3, 4) == TRUE) {
+        //耳机有回复数据
+        log_dump(lr_buf[EAR_R], lr_len[EAR_R]);
+    }
+    exit_hook();
+}
 
 /*------------------------------------------------------------------------------------*/
 /**@brief    充电仓发送电量命令获取电量
@@ -412,18 +453,17 @@ void app_chargebox_api_send_power(u8 flag)
     app_chargebox_api_check_online(ret0, ret1);
     if (ret0 == TRUE) {
         ear_info.power[EAR_L] = chargebox_get_power(EAR_L);
-        log_info("Ear_L:%d_%d \n", ear_info.power[EAR_L]&BIT(7) ? 1 : 0, ear_info.power[EAR_L] & (~BIT(7)));
+        log_info("Ear_L:%d_%d", ear_info.power[EAR_L]&BIT(7) ? 1 : 0, ear_info.power[EAR_L] & (~BIT(7)));
     } else {
         /* log_error("Can't got L\n"); */
     }
     if (ret1 == TRUE) {
         ear_info.power[EAR_R] = chargebox_get_power(EAR_R);
-        log_info("Ear_R:%d_%d\n", ear_info.power[EAR_R]&BIT(7) ? 1 : 0, ear_info.power[EAR_R] & (~BIT(7)));
+        log_info("Ear_R:%d_%d", ear_info.power[EAR_R]&BIT(7) ? 1 : 0, ear_info.power[EAR_R] & (~BIT(7)));
     } else {
         /* log_error("Can't got R\n"); */
     }
 }
-
 
 /*------------------------------------------------------------------------------------*/
 /**@brief    充电仓通信线程
@@ -436,6 +476,7 @@ void app_chargebox_task_handler(void *priv)
 {
     int msg[32];
     log_info("data thread running! \n");
+
     while (1) {
         if (os_task_pend("taskq", msg, ARRAY_SIZE(msg)) != OS_TASKQ) {
             continue;
@@ -509,13 +550,8 @@ int chargebox_advanced_init(void)
     chgbox_addr_read_from_vm();
     chargebox_api_init(&chargebox_data);
     task_create(app_chargebox_task_handler, NULL, CHGBOX_THR_NAME);
+    os_mutex_create(&power_mutex);
     sys_timer_add(NULL, app_chargebox_timer_handle, 100);//推事件处理
-
-///若与LDOIN 邦定
-#if BINDING_WITH_LDO_IN
-    CHGBG_EN(0);
-    CHARGE_EN(0);
-#endif
     return 0;
 }
 

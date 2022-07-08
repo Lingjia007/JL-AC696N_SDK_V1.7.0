@@ -25,6 +25,9 @@ static const u8 app_task_list[] = {
 #if TCFG_APP_RTC_EN
     APP_RTC_TASK,
 #endif
+#if TCFG_APP_SLEEP_EN
+    APP_SLEEP_TASK,
+#endif
 #if TCFG_APP_PC_EN
     APP_PC_TASK,
 #endif
@@ -37,7 +40,6 @@ u8 app_prev_task = 0;
 u8 app_curr_task = 0;
 u8 app_next_task = 0;
 
-
 //*----------------------------------------------------------------------------*/
 /**@brief    模式按键映射处理
    @param    e:按键事件
@@ -45,26 +47,37 @@ u8 app_next_task = 0;
    @note
 */
 /*----------------------------------------------------------------------------*/
-int key_event_remap(struct sys_event *e)
+
+int app_key_event_remap(struct sys_event *e)
 {
     struct key_event *key = &e->u.key;
     int msg = KEY_NULL;
     switch (key->type) {
     case KEY_DRIVER_TYPE_IO:
+#if TCFG_IOKEY_ENABLE
         msg = iokey_event_to_msg(app_curr_task, key);
+#endif
         break;
     case KEY_DRIVER_TYPE_AD:
     case KEY_DRIVER_TYPE_RTCVDD_AD:
+#if TCFG_ADKEY_ENABLE
         msg = adkey_event_to_msg(app_curr_task, key);
+#endif
         break;
     case KEY_DRIVER_TYPE_IR:
+#if TCFG_IRKEY_ENABLE
         msg = irkey_event_to_msg(app_curr_task, key);
+#endif
         break;
     case KEY_DRIVER_TYPE_TOUCH:
+#if TCFG_TOUCH_KEY_ENABLE
         msg = touch_key_event_to_msg(app_curr_task, key);
+#endif
         break;
     case KEY_DRIVER_TYPE_RDEC:
+#if TCFG_RDEC_KEY_ENABLE
         msg = rdec_key_event_to_msg(app_curr_task, key);
+#endif
         break;
 
     case KEY_DRIVER_TYPE_SOFTKEY:
@@ -73,13 +86,17 @@ int key_event_remap(struct sys_event *e)
     default:
         break;
     }
+
     if (msg == KEY_NULL) {
+        e->consumed = 1;//接管按键消息,app应用不会收到消息
         return FALSE;
     }
+
     e->u.key.event = msg;
     e->u.key.value = 0;//
     return TRUE;//notify数据
 }
+SYS_EVENT_HANDLER(SYS_KEY_EVENT,  app_key_event_remap, 3);
 //*----------------------------------------------------------------------------*/
 /**@brief    模式退出检查
    @param    curr_task:当前模式

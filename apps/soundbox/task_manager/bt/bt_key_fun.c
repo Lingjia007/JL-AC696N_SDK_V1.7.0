@@ -177,8 +177,11 @@ void volume_up(void)
         if (get_call_status() != BT_CALL_HANGUP) {
             /*本地音量最大，如果手机音量还没最大，继续加，以防显示不同步*/
             if (bt_user_priv_var.phone_vol < 15) {
-                user_send_cmd_prepare(USER_CTRL_HFP_CALL_VOLUME_UP, 0, NULL);
-                /* user_send_cmd_prepare(USER_CTRL_HID_VOL_UP, 0, NULL);     //使用HID调音量 */
+                if (get_curr_channel_state() & HID_CH) {
+                    user_send_cmd_prepare(USER_CTRL_HID_VOL_UP, 0, NULL);     //使用HID调音量
+                } else {
+                    user_send_cmd_prepare(USER_CTRL_HFP_CALL_VOLUME_UP, 0, NULL);
+                }
             }
             return;
         }
@@ -208,8 +211,11 @@ void volume_up(void)
 #endif/*BT_SUPPORT_MUSIC_VOL_SYNC*/
     log_info("vol+: %d", app_audio_get_volume(APP_AUDIO_CURRENT_STATE));
     if (get_call_status() != BT_CALL_HANGUP) {
-        user_send_cmd_prepare(USER_CTRL_HFP_CALL_VOLUME_UP, 0, NULL);
-        /* user_send_cmd_prepare(USER_CTRL_HID_VOL_UP, 0, NULL);     //使用HID调音量 */
+        if (get_curr_channel_state() & HID_CH) {
+            user_send_cmd_prepare(USER_CTRL_HID_VOL_UP, 0, NULL);     //使用HID调音量
+        } else {
+            user_send_cmd_prepare(USER_CTRL_HFP_CALL_VOLUME_UP, 0, NULL);
+        }
     } else {
 #if BT_SUPPORT_MUSIC_VOL_SYNC
 #if (TCFG_DEC2TWS_ENABLE)
@@ -260,8 +266,11 @@ void volume_down(void)
              *注意：有些手机通话最小音量是1(GREE G0245D)
              */
             if (bt_user_priv_var.phone_vol > 1) {
-                user_send_cmd_prepare(USER_CTRL_HFP_CALL_VOLUME_UP, 0, NULL);
-                /* user_send_cmd_prepare(USER_CTRL_HID_VOL_DOWN, 0, NULL);     //使用HID调音量 */
+                if (get_curr_channel_state() & HID_CH) {
+                    user_send_cmd_prepare(USER_CTRL_HID_VOL_DOWN, 0, NULL);     //使用HID调音量
+                } else {
+                    user_send_cmd_prepare(USER_CTRL_HFP_CALL_VOLUME_DOWN, 0, NULL);
+                }
             }
             return;
         }
@@ -291,8 +300,11 @@ void volume_down(void)
 #endif/*BT_SUPPORT_MUSIC_VOL_SYNC*/
     log_info("vol-: %d", app_audio_get_volume(APP_AUDIO_CURRENT_STATE));
     if (get_call_status() != BT_CALL_HANGUP) {
-        user_send_cmd_prepare(USER_CTRL_HFP_CALL_VOLUME_DOWN, 0, NULL);
-        /* user_send_cmd_prepare(USER_CTRL_HID_VOL_DOWN, 0, NULL); */
+        if (get_curr_channel_state() & HID_CH) {
+            user_send_cmd_prepare(USER_CTRL_HID_VOL_DOWN, 0, NULL);     //使用HID调音量
+        } else {
+            user_send_cmd_prepare(USER_CTRL_HFP_CALL_VOLUME_DOWN, 0, NULL);
+        }
     } else {
 #if BT_SUPPORT_MUSIC_VOL_SYNC
 #if (TCFG_DEC2TWS_ENABLE)
@@ -388,6 +400,7 @@ void key_tws_lr_diff_deal(struct sys_event *event, u8 opt)
    @note
 */
 /*----------------------------------------------------------------------------*/
+#if (USER_SUPPORT_PROFILE_HID==1)
 void user_change_profile_mode(u8 flag)
 {
     user_send_cmd_prepare(USER_CTRL_POWER_OFF, 0, NULL);
@@ -409,6 +422,7 @@ void user_change_profile_mode(u8 flag)
         user_send_cmd_prepare(USER_CTRL_WRITE_CONN_ENABLE, 0, NULL);
     }
 }
+#endif
 
 /*----------------------------------------------------------------------------*/
 /**@brief    蓝牙模式 pp 按键处理
@@ -479,7 +493,7 @@ void bt_key_vol_up()
     volume_up();
     vol = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);
     UI_SHOW_MENU(MENU_MAIN_VOL, 1000, vol, NULL);
-
+    UI_MSG_POST("music_vol:vol=%4", vol);
 }
 
 /*----------------------------------------------------------------------------*/
@@ -498,6 +512,7 @@ void bt_key_vol_down()
     volume_down();
     vol = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);
     UI_SHOW_MENU(MENU_MAIN_VOL, 1000, vol, NULL);
+    UI_MSG_POST("music_vol:vol=%4", vol);
 }
 
 /*----------------------------------------------------------------------------*/

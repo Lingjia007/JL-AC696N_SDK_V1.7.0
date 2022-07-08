@@ -31,19 +31,17 @@ enum {
     VBAT_LOWPOWER,
 } VBAT_STATUS;
 
-enum {
-    VBAT_TIMER_2_MS = 0,
-    VBAT_TIMER_10_S,
-} VBAT_CHECK_TIME;
-
-static int vbat_timer = 0;
-static u8 vbat_check_idle = 1;
+#define VBAT_DETECT_CNT     6
+static int vbat_slow_timer = 0;
+static int vbat_fast_timer = 0;
+static int lowpower_timer = 0;
 static u8 old_battery_level = 9;
 static u16 bat_val = 0;
 static volatile u8 cur_battery_level = 0;
 static u16 battery_full_value = 0;
 static u8 tws_sibling_bat_level = 0xff;
 static u8 tws_sibling_bat_percent_level = 0xff;
+static u8 cur_bat_st = VBAT_NORMAL;
 
 void vbat_check(void *priv);
 void sys_enter_soft_poweroff(void *priv);
@@ -140,15 +138,24 @@ int app_power_event_handler(struct device_event *dev)
     switch (dev->event) {
     case POWER_EVENT_POWER_NORMAL:
         ui_update_status(STATUS_EXIT_LOWPOWER);
+        if (lowpower_timer) {
+            sys_timer_del(lowpower_timer);
+            lowpower_timer = 0 ;
+        }
         break;
     case POWER_EVENT_POWER_WARNING:
-        ui_update_status(STATUS_LOWPOWER);
-        /* tone_play(TONE_LOW_POWER); */
-        STATUS *p_tone = get_tone_config();
-        tone_play_index(p_tone->lowpower, 0);
+        /* ui_update_status(STATUS_LOWPOWER); */
+        if (lowpower_timer == 0) {
+            lowpower_timer = sys_timer_add((void *)POWER_EVENT_POWER_WARNING, (void (*)(void *))power_event_to_user, LOW_POWER_WARN_TIME);
+        }
         break;
     case POWER_EVENT_POWER_LOW:
         r_printf(" POWER_EVENT_POWER_LOW");
+        vbat_timer_delete();
+        if (lowpower_timer) {
+            sys_timer_del(lowpower_timer);
+            lowpower_timer = 0 ;
+        }
 #if TCFG_APP_BT_EN
 #if (RCSP_ADV_EN)
         extern u8 adv_tws_both_in_charge_box(u8 type);
@@ -159,6 +166,10 @@ int app_power_event_handler(struct device_event *dev)
 #else
         void app_entry_idle() ;
         app_entry_idle() ;
+#ifdef CONFIG_BOARD_AC6083A
+        power_set_soft_poweroff();
+#endif
+
 #endif
         break;
 #if TCFG_APP_BT_EN
@@ -182,6 +193,12 @@ int app_power_event_handler(struct device_event *dev)
 #endif
         user_send_cmd_prepare(USER_CTRL_HFP_CMD_UPDATE_BATTARY, 0, NULL);
 #endif
+        break;
+    case POWER_EVENT_POWER_CHARGE:
+        if (lowpower_timer) {
+            sys_timer_del(lowpower_timer);
+            lowpower_timer = 0 ;
+        }
         break;
     default:
         break;
@@ -288,37 +305,45 @@ u8  get_cur_battery_level(void)
 #endif
 }
 
-void vbat_check_init(void)
+void vbat_check_slow(void *priv)
 {
-    if (vbat_timer == 0) {
-        vbat_timer = sys_timer_add(NULL, vbat_check, 20);
-        vbat_check_idle = 0;
+    if (vbat_fast_timer == 0) {
+        vbat_fast_timer = usr_timer_add(NULL, vbat_check, 10, 1);
+    }
+    if (get_charge_online_flag()) {
+        sys_timer_modify(vbat_slow_timer, 60 * 1000);
+    } else {
+        sys_timer_modify(vbat_slow_timer, 10 * 1000);
     }
 }
 
-void vbat_timer_update(u32 msec)
+void vbat_check_init(void)
 {
-    if (vbat_timer) {
-        sys_timer_modify(vbat_timer, msec);
-        /* sys_timer_del(vbat_timer); */
-        /* vbat_timer = sys_timer_add(NULL, vbat_check, msec); */
+    if (vbat_slow_timer == 0) {
+        vbat_slow_timer = sys_timer_add(NULL, vbat_check_slow, 10 * 1000);
+    } else {
+        sys_timer_modify(vbat_slow_timer, 10 * 1000);
+    }
+
+    if (vbat_fast_timer == 0) {
+        vbat_fast_timer = usr_timer_add(NULL, vbat_check, 10, 1);
     }
 }
 
 void vbat_timer_delete(void)
 {
-    if (vbat_timer) {
-        sys_timer_del(vbat_timer);
-        vbat_timer = 0;
-        vbat_check_idle = 1;
+    if (vbat_slow_timer) {
+        sys_timer_del(vbat_slow_timer);
+        vbat_slow_timer = 0;
+    }
+    if (vbat_fast_timer) {
+        usr_timer_del(vbat_fast_timer);
+        vbat_fast_timer = 0;
     }
 }
 
-static u8 cur_bat_st = VBAT_NORMAL;
-static u8 lowpower_timer;
 void vbat_check(void *priv)
 {
-    static u8 cur_timer_period = VBAT_TIMER_2_MS;
     static u8 unit_cnt = 0;
     static u8 low_warn_cnt = 0;
     static u8 low_off_cnt = 0;
@@ -329,14 +354,6 @@ void vbat_check(void *priv)
     static u8 charge_online_flag = 0;
     static u8 low_voice_first_flag = 1;//进入低电后先提醒一次
 
-    u8 detect_cnt = 6;
-
-    if (cur_timer_period == VBAT_TIMER_10_S) {
-        vbat_timer_update(20);
-        cur_timer_period = VBAT_TIMER_2_MS;
-        vbat_check_idle = 0;
-    }
-
     if (!bat_val) {
         bat_val = get_vbat_level();
     } else {
@@ -345,12 +362,12 @@ void vbat_check(void *priv)
 
     cur_battery_level = battery_value_to_phone_level(bat_val);
 
-    /* printf("bv:%d, bl:%d , check_vbat:%d\n", bat_val, cur_battery_level, adc_check_vbat_lowpower()); */
+    //printf("bv:%d, bl:%d , check_vbat:%d\n", bat_val, cur_battery_level, adc_check_vbat_lowpower());
 
     unit_cnt++;
 
     /* if (bat_val < LOW_POWER_OFF_VAL) { */
-    if ((bat_val <= app_var.poweroff_tone_v) || adc_check_vbat_lowpower()) {
+    if (adc_check_vbat_lowpower() || (bat_val <= app_var.poweroff_tone_v)) {
         low_off_cnt++;
     }
     /* if (bat_val < LOW_POWER_WARN_VAL) { */
@@ -365,25 +382,23 @@ void vbat_check(void *priv)
 
     /* log_info("unit_cnt:%d\n", unit_cnt); */
 
-    if (unit_cnt >= detect_cnt) {
+    if (unit_cnt >= VBAT_DETECT_CNT) {
 
         if (get_charge_online_flag() == 0) {
-            if (low_off_cnt > (detect_cnt / 2)) { //低电关机
+            if (low_off_cnt > (VBAT_DETECT_CNT / 2)) { //低电关机
                 low_power_cnt++;
                 low_voice_cnt = 0;
                 power_normal_cnt = 0;
                 cur_bat_st = VBAT_LOWPOWER;
                 if (low_power_cnt > 6) {
                     log_info("\n*******Low Power,enter softpoweroff********\n");
+
                     low_power_cnt = 0;
-                    sys_timer_del(vbat_timer);
-                    if (lowpower_timer) {
-                        sys_timer_del(lowpower_timer);
-                        lowpower_timer = 0 ;
-                    }
                     power_event_to_user(POWER_EVENT_POWER_LOW);
+                    usr_timer_del(vbat_fast_timer);
+                    vbat_fast_timer = 0;
                 }
-            } else if (low_warn_cnt > (detect_cnt / 2)) { //低电提醒
+            } else if (low_warn_cnt > (VBAT_DETECT_CNT / 2)) { //低电提醒
                 low_voice_cnt ++;
                 low_power_cnt = 0;
                 power_normal_cnt = 0;
@@ -395,7 +410,6 @@ void vbat_check(void *priv)
                     if (!lowpower_timer) {
                         log_info("\n**Low Power,Please Charge Soon!!!**\n");
                         power_event_to_user(POWER_EVENT_POWER_WARNING);
-                        lowpower_timer = sys_timer_add((void *)POWER_EVENT_POWER_WARNING, (void (*)(void *))power_event_to_user, LOW_POWER_WARN_TIME);
                     }
                 }
             } else {
@@ -411,12 +425,9 @@ void vbat_check(void *priv)
                 }
             }
         } else {
-            if (lowpower_timer) {
-                sys_timer_del(lowpower_timer);
-                lowpower_timer = 0 ;
-            }
+            power_event_to_user(POWER_EVENT_POWER_CHARGE);
 #if TCFG_CHARGE_ENABLE
-            if (charge_ccvol_v_cnt > (detect_cnt / 2)) {
+            if (charge_ccvol_v_cnt > (VBAT_DETECT_CNT / 2)) {
                 set_charge_mA(get_charge_mA_config());
             }
 #endif
@@ -427,14 +438,9 @@ void vbat_check(void *priv)
         low_warn_cnt = 0;
         charge_ccvol_v_cnt = 0;
 
-        if ((cur_bat_st != VBAT_LOWPOWER) && (cur_timer_period == VBAT_TIMER_2_MS)) {
-            if (get_charge_online_flag()) {
-                vbat_timer_update(60 * 1000);
-            } else {
-                vbat_timer_update(10 * 1000);
-            }
-            cur_timer_period = VBAT_TIMER_10_S;
-            vbat_check_idle = 1;
+        if (cur_bat_st != VBAT_LOWPOWER) {
+            usr_timer_del(vbat_fast_timer);
+            vbat_fast_timer = 0;
             cur_battery_level = battery_value_to_phone_level(bat_val);
             if (cur_battery_level != old_battery_level) {
                 power_event_to_user(POWER_EVENT_POWER_CHANGE);
@@ -454,17 +460,6 @@ bool vbat_is_low_power(void)
 {
     return (cur_bat_st != VBAT_NORMAL);
 }
-
-static u8 vbat_check_idle_query(void)
-{
-    return vbat_check_idle;
-}
-
-REGISTER_LP_TARGET(vbat_check_lp_target) = {
-    .name = "vbat_check",
-    .is_idle = vbat_check_idle_query,
-};
-
 
 void check_power_on_voltage(void)
 {

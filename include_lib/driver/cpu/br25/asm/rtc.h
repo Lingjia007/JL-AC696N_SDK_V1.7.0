@@ -35,6 +35,7 @@ struct rtc_dev_data {
 
 
 extern const struct device_operations rtc_dev_ops;
+extern const struct device_operations rtc_simulate_ops ;
 
 int rtc_port_pr_in(u8 port);
 

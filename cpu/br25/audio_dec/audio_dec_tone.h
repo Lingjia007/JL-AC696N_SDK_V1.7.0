@@ -14,18 +14,25 @@
 #define TONE_DEC_STOP_NOR				0 // 正常播放关闭
 #define TONE_DEC_STOP_BY_OTHER_PLAY		1 // 被其他播放打断关闭
 
+#define TONE_DEC_PROTECT_LIST_PLAY		1 // 保护链表播放
+
 struct tone_dec_list_handle {
     struct list_head list_entry;	// 链表
     u8 preemption : 1;		// 打断
     u8 idx;					// 循环播放序号
     u8 repeat_begin;		// 循环播放起始序号
+    u8 dec_ok_cnt;			// 正常播放计数
     u16 loop;				// 循环播放次数
+    int sync_confirm_time;
     char **file_list;		// 文件名
     const char *evt_owner;				// 事件接受任务
     void (*evt_handler)(void *priv, int flag);	// 事件回调
     void *evt_priv;						// 事件回调私有句柄
     void (*stream_handler)(void *priv, int event, struct audio_dec_app_hdl *);	// 数据流设置回调
     void *stream_priv;						// 数据流设置回调私有句柄
+#if TONE_DEC_PROTECT_LIST_PLAY
+    void *list_protect;
+#endif
 };
 
 struct tone_dec_handle {

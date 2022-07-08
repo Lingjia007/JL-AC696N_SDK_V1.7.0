@@ -5,6 +5,9 @@
 
 #if (TCFG_UI_ENABLE &&TCFG_SPI_LCD_ENABLE )
 
+#include "ui/ui_sys_param.h"
+#include "ui/res_config.h"
+
 #define CURR_WINDOW_MAIN (0)
 
 #define UI_NO_ARG (-1)
@@ -16,6 +19,8 @@ enum {
     UI_MSG_TOUCH,
     UI_MSG_SHOW,
     UI_MSG_HIDE,
+    UI_TIME_TOUCH_RESUME,
+    UI_TIME_TOUCH_SUPEND,
     UI_MSG_EXIT,
 };
 
@@ -26,10 +31,15 @@ struct ui_server_env {
     OS_SEM start_sem;
     int (*touch_event_call)(void);
     int touch_event_interval;
+    u16 timer;
 };
 
 int lcd_backlight_status();
 int lcd_backlight_ctrl(u8 on);
+void ui_backlight_open(void);
+void ui_backlight_close(void);
+int lcd_sleep_ctrl(u8 enter);
+
 static struct ui_server_env __ui_display = {0};
 
 int key_is_ui_takeover()
@@ -49,25 +59,23 @@ static int post_ui_msg(int *msg, u8 len)
     if (!__ui_display.init) {
         return -1;
     }
-__try:
-        err =  os_taskq_post_type(UI_TASK_NAME, msg[0], len - 1, &msg[1]);
+__retry:
+    err =  os_taskq_post_type(UI_TASK_NAME, msg[0], len - 1, &msg[1]);
 
     if (cpu_in_irq() || cpu_irq_disabled()) {
         return err;
     }
 
     if (err) {
-
         if (!strcmp(os_current_task(), UI_TASK_NAME)) {
             return err;
         }
-
         if (count > 20) {
             return -1;
         }
         count++;
         os_time_dly(1);
-        goto __try;
+        goto __retry;
     }
     return err;
 }
@@ -79,10 +87,15 @@ __try:
 //=================================================================================//
 int ui_show_main(int id)
 {
+    u32 rets;//, reti;
+    __asm__ volatile("%0 = rets":"=r"(rets));
+    printf("__func__ %s %x\n", __func__, rets);
+
     static u32 mem_id[8] = {0};
-    OS_SEM sem;// = zalloc(sizeof(OS_SEM));
+    static OS_SEM sem;// = zalloc(sizeof(OS_SEM));
     int msg[8];
     int i;
+
 
     if (id <= 0) {
         if (mem_id[7 + id]) {
@@ -91,14 +104,15 @@ int ui_show_main(int id)
             printf("[ui_show_main] id %d is invalid.\n", id);
             return 0;
         }
-    } else {
-        if (mem_id[7] != id) {
-            for (i = 1; i <= 7; i++) {
-                mem_id[i - 1] = mem_id[i];
-            }
-            mem_id[7] = id;
-        }
     }
+    //else {
+    if (mem_id[7] != id) {
+        for (i = 1; i <= 7; i++) {
+            mem_id[i - 1] = mem_id[i];
+        }
+        mem_id[7] = id;
+    }
+    //}
 
     printf("[ui_show_main] id = 0x%x\n", id);
 
@@ -111,8 +125,19 @@ int ui_show_main(int id)
     msg[1] = id;
     msg[2] = (int)&sem;
     if (!post_ui_msg(msg, 3)) {
-        os_sem_pend(&sem, 0);
+        if (!(cpu_in_irq() || cpu_irq_disabled())) {
+            os_sem_pend(&sem, 0);
+        }
     }
+
+
+    if (!lcd_backlight_status()) {
+        printf("backlight is close ... ui_show_main_now\n");
+        ui_auto_shut_down_enable();
+        ui_touch_timer_start();
+    }
+
+
     return 0;
 }
 
@@ -123,7 +148,12 @@ int ui_show_main(int id)
 //=================================================================================//
 int ui_hide_main(int id)
 {
-    OS_SEM sem;// = zalloc(sizeof(OS_SEM));
+    u32 rets;//, reti;
+    __asm__ volatile("%0 = rets":"=r"(rets));
+    printf("__func__ %s %x\n", __func__, rets);
+
+
+    static OS_SEM sem;// = zalloc(sizeof(OS_SEM));
     int msg[8];
     if (!strcmp(os_current_task(), UI_TASK_NAME)) {
         if (CURR_WINDOW_MAIN == id) {
@@ -137,7 +167,9 @@ int ui_hide_main(int id)
     msg[1] = id;
     msg[2] = (int)&sem;
     if (!post_ui_msg(msg, 3)) {
-        os_sem_pend(&sem, 0);
+        if (!(cpu_in_irq() || cpu_irq_disabled())) {
+            os_sem_pend(&sem, 0);
+        }
     }
     return 0;
 }
@@ -181,14 +213,16 @@ int ui_key_msg_post(int key)
 {
     u8 count = 0;
     int msg[8];
-    if (!lcd_backlight_status()) {
-        lcd_backlight_ctrl(true);
-        return 0;
+
+    if (key >= 0x80) {
+        return -1;
     }
+
     msg[0] = UI_MSG_KEY;
     msg[1] = key;
     return post_ui_msg(msg, 2);
 }
+
 
 //=================================================================================//
 // @brief: 应用往ui发送触摸消息，由ui控件分配
@@ -197,13 +231,28 @@ int ui_touch_msg_post(struct touch_event *event)
 {
     int msg[8];
     int i = 0;
+    ui_auto_shut_down_modify();
     if (!lcd_backlight_status()) {
-        lcd_backlight_ctrl(true);
+        ui_backlight_open();
         return 0;
     }
     msg[0] = UI_MSG_TOUCH;
-    memcpy(&msg[1], event, sizeof(struct touch_event));
-    return post_ui_msg(msg, sizeof(struct touch_event) / 4 + 1);
+    msg[1] = (int)NULL;
+    memcpy(&msg[2], event, sizeof(struct touch_event));
+    return post_ui_msg(msg, sizeof(struct touch_event) / 4 + 2);
+}
+
+//=================================================================================//
+// @brief: 应用往ui发送触摸消息，由ui控件分配
+//=================================================================================//
+int ui_touch_msg_post_withcallback(struct touch_event *event, void (*cb)(u8 finish))
+{
+    int msg[8];
+    int i = 0;
+    msg[0] = UI_MSG_TOUCH;
+    msg[1] = (int)cb;
+    memcpy(&msg[2], event, sizeof(struct touch_event));
+    return post_ui_msg(msg, sizeof(struct touch_event) / 4 + 2);
 }
 
 
@@ -266,6 +315,7 @@ static int do_msg_handler(const char *msg, va_list *pargptr, int (*handler)(cons
                 m[2] = arg;
                 handler((char *)&m[3], m[2]);
                 t = (char *)&m[3];
+                step = 0;
                 break;
             case '=':
                 *t = '\0';
@@ -312,6 +362,43 @@ int ui_message_handler(int id, const char *msg, va_list argptr)
 
 extern void sys_param_init(void);
 
+void ui_touch_timer_delete()
+{
+    if (!__ui_display.init) {
+        return;
+    }
+
+#if UI_WATCH_RES_ENABLE
+    local_irq_disable();
+    if (!__ui_display.timer) {
+        local_irq_enable();
+        return;
+    }
+    local_irq_enable();
+#endif
+    int msg[8];
+    msg[0] = UI_TIME_TOUCH_SUPEND;
+    post_ui_msg(msg, 1);
+
+}
+
+
+void ui_touch_timer_start()
+{
+    if (!__ui_display.init) {
+        return;
+    }
+
+    local_irq_disable();
+    if (__ui_display.timer) {
+        local_irq_enable();
+        return;
+    }
+    local_irq_enable();
+    int msg[8];
+    msg[0] = UI_TIME_TOUCH_RESUME;
+    post_ui_msg(msg, 1);
+}
 
 void ui_set_touch_event(int (*touch_event)(void), int interval)
 {
@@ -319,28 +406,108 @@ void ui_set_touch_event(int (*touch_event)(void), int interval)
     __ui_display.touch_event_interval = interval;
 }
 
+
+void ui_auto_shut_down_enable(void);
+void ui_auto_shut_down_disable(void);
+static int ui_auto_shut_down_timer = 0;
+void ui_backlight_open(void)
+{
+
+    u32 rets;//, reti;
+    __asm__ volatile("%0 = rets":"=r"(rets));
+
+    if (!__ui_display.init) {
+        return;
+    }
+
+    printf("__func__ %s %x\n", __func__, rets);
+    if (!lcd_backlight_status()) {
+
+
+        /* UI_MSG_POST("ui_lp_cb:exit=%4", 1); */
+        /* sys_key_event_enable();//关闭按键 */
+        ui_auto_shut_down_enable();
+        //lcd_sleep_ctrl(0);//屏幕退出低功耗
+#if UI_WATCH_RES_ENABLE
+        ui_show_main(0);//恢复当前ui
+#endif
+        ui_touch_timer_start();
+    }
+}
+
+void ui_backlight_close(void)
+{
+
+    if (!__ui_display.init) {
+        return;
+    }
+
+    if (lcd_backlight_status()) {
+        /* UI_MSG_POST("ui_lp_cb:enter=%4", 0); */
+        /* sys_key_event_disable();//关闭按键 */
+#if UI_WATCH_RES_ENABLE
+        ui_hide_curr_main();//关闭当前页面
+#endif
+        ui_auto_shut_down_disable();
+        ui_touch_timer_delete();
+    }
+}
+
+
+void ui_auto_shut_down_enable(void)
+{
+#if TCFG_UI_SHUT_DOWN_TIME
+    if (!__ui_display.init) {
+        return;
+    }
+    if (ui_auto_shut_down_timer == 0) {
+        ui_auto_shut_down_timer = sys_timeout_add(NULL, ui_backlight_close, TCFG_UI_SHUT_DOWN_TIME * 1000);
+    }
+#endif
+}
+
+void ui_auto_shut_down_disable(void)
+{
+#if TCFG_UI_SHUT_DOWN_TIME
+    if (ui_auto_shut_down_timer) {
+        sys_timeout_del(ui_auto_shut_down_timer);
+        ui_auto_shut_down_timer = 0;
+    }
+#endif
+}
+
+void ui_auto_shut_down_modify(void)
+{
+#if TCFG_UI_SHUT_DOWN_TIME
+    if (ui_auto_shut_down_timer) {
+        sys_timer_modify(ui_auto_shut_down_timer, TCFG_UI_SHUT_DOWN_TIME * 1000);
+    }
+#endif
+}
+
 static void ui_task(void *p)
 {
     int msg[32];
     int ret;
     struct element_key_event e = {0};
-    struct ui_style style;
-    style.file = NULL;
+
+    sys_param_init();
+    /* struct ui_style style; */
+    /* style.file = NULL; */
 
     ui_framework_init(p);
-    ret =  ui_set_style_file(&style);
-    if (ret) {
-        printf("ui task fail!\n");
-        return;
-    }
-    sys_param_init();
+    /* ret =  ui_set_style_file(&style); */
+    /* if (ret) { */
+    /* printf("ui task fail!\n"); */
+    /* return; */
+    /* } */
     __ui_display.init = 1;
     os_sem_post(&(__ui_display.start_sem));
     struct touch_event *touch;
     struct element_touch_event t;
 
     if (__ui_display.touch_event_call && __ui_display.touch_event_interval) {
-        sys_timer_add((void *)NULL, __ui_display.touch_event_call, __ui_display.touch_event_interval); //注册按键扫描定时器
+        __ui_display.timer = sys_timer_add((void *)NULL, __ui_display.touch_event_call, __ui_display.touch_event_interval); //注册按键扫描定时器
     }
 
     while (1) {
@@ -362,14 +529,26 @@ static void ui_task(void *p)
             ui_event_onkey(&e);
             break;
         case UI_MSG_TOUCH:
-            touch = (struct touch_event *)&msg[1];
+            touch = (struct touch_event *)&msg[2];
             t.event = touch->event;
             t.pos.x = touch->x;
             t.pos.y = touch->y;
             /* printf("event = %d %d %d \n", t.event, t.pos.x, t.pos.y); */
+            if (msg[1]) {
+                ((void(*)(u8))msg[1])(0);
+            }
             ui_event_ontouch(&t);
+            if (msg[1]) {
+                ((void(*)(u8))msg[1])(1);
+            }
+
             break;
         case UI_MSG_SHOW:
+
+            if (!lcd_backlight_status()) {
+                lcd_sleep_ctrl(0);//退出低功耗
+            }
+
             ui_show(msg[1]);
             os_sem_post((OS_SEM *)msg[2]);
             break;
@@ -382,15 +561,45 @@ static void ui_task(void *p)
 
             os_sem_post((OS_SEM *)msg[2]);
             break;
+        case UI_TIME_TOUCH_RESUME:
+            lcd_backlight_ctrl(true);
+            if (__ui_display.timer) {
+                break;
+            }
+            if (__ui_display.touch_event_call && __ui_display.touch_event_interval) {
+                __ui_display.timer = sys_timer_add((void *)NULL, __ui_display.touch_event_call, __ui_display.touch_event_interval); //注册按键扫描定时器
+            }
+            break;
+        case UI_TIME_TOUCH_SUPEND:
+            if (__ui_display.timer) {
+                sys_timeout_del(__ui_display.timer);
+                __ui_display.timer = 0;
+            }
+            lcd_backlight_ctrl(false);
+            break;
         default:
             break;
         }
     }
 }
 
+
+extern int ui_file_check_valid();
+extern int ui_upgrade_file_check_valid();
+
 int lcd_ui_init(void *arg)
 {
     int err = 0;
+
+    printf("open_resouece_start...\n");
+    if (ui_file_check_valid()) {
+        printf("ui_file_check_valid fail!!!\n");
+        if (ui_upgrade_file_check_valid()) {
+            printf("ui_upgrade_file_check_valid fail!!!\n");
+            return -1;
+        }
+    }
+
     os_sem_create(&(__ui_display.start_sem), 0);
     err = task_create(ui_task, arg, UI_TASK_NAME);
     os_sem_pend(&(__ui_display.start_sem), 0);
@@ -418,6 +627,26 @@ int ui_key_msg_post(int key)
 int ui_touch_msg_post(struct touch_event *event)
 {
     return 0;
+}
+
+int ui_touch_msg_post_withcallback(struct touch_event *event, void (*cb)(u8 finish))
+{
+    return 0;
+}
+
+void ui_touch_timer_delete()
+{
+
+}
+
+void ui_touch_timer_start()
+{
+
+}
+
+void ui_backlight_ctrl(u8 lcd_open_flag)
+{
+
 }
 #endif
 

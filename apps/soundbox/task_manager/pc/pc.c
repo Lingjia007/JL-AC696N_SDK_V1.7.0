@@ -46,6 +46,7 @@
 #include "usb/otg.h"
 #include "bt_tws.h"
 #include "clock_cfg.h"
+#include "user_api/app_status_api.h"
 
 
 #if TCFG_APP_PC_EN
@@ -80,8 +81,7 @@ static void pc_start()
     __this->onoff = 1;
     log_info("App Start - PC");
 
-    clock_idle(PC_IDLE_CLOCK);
-
+    app_status_handler(APP_STATUS_PC);
     usb_start();
 }
 
@@ -183,11 +183,6 @@ static void pc_task_start(void)
 #if TCFG_USB_DM_MULTIPLEX_WITH_SD_DAT0
     pc_dm_multiplex_init();
 #endif
-    UI_SHOW_WINDOW(ID_WINDOW_PC);
-    UI_SHOW_MENU(MENU_PC, 1000, 0, NULL);
-    ui_update_status(STATUS_PC_MODE);
-    /* 按键消息使能 */
-    sys_key_event_enable();
 
     __this->volume =  app_audio_get_volume(APP_AUDIO_STATE_MUSIC);
 
@@ -215,12 +210,17 @@ static void pc_app_uninit(void)
         pc_hold();
     }
 
-    tone_play_stop();
+    /* tone_play_stop(); */
+    tone_play_stop_by_path(tone_table[IDEX_TONE_PC]);//停止播放提示音
 #if TCFG_USB_DM_MULTIPLEX_WITH_SD_DAT0
     pc_dm_multiplex_exit();
 #endif
 
+#if (TCFG_DEV_MANAGER_ENABLE)
     dev_manager_list_check_mount();
+#endif/*TCFG_DEV_MANAGER_ENABLE*/
+
+    UI_HIDE_CURR_WINDOW();
 }
 
 
@@ -335,6 +335,18 @@ static void  pc_tone_play_end_callback(void *priv, int flag)
     }
 }
 
+void pc_app_init()
+{
+    /* 按键消息使能 */
+    sys_key_event_enable();
+
+    clock_idle(PC_IDLE_CLOCK);
+
+    UI_SHOW_WINDOW(ID_WINDOW_PC);
+    UI_SHOW_MENU(MENU_PC, 1000, 0, NULL);
+    ui_update_status(STATUS_PC_MODE);
+
+}
 //*----------------------------------------------------------------------------*/
 /**@brief    pc 主任务
    @param    无
@@ -346,6 +358,9 @@ void app_pc_task()
 {
     int res;
     int msg[32];
+
+    pc_app_init();
+
     tone_play_with_callback_by_name(tone_table[IDEX_TONE_PC], 1, pc_tone_play_end_callback, (void *)IDEX_TONE_PC);
 
     while (1) {

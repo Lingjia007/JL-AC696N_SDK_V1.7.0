@@ -15,9 +15,11 @@ enum {
     APP_RECORD_TASK   = 6,
     APP_LINEIN_TASK   = 7,
     APP_RTC_TASK      = 8,
-    APP_PC_TASK       = 9,
-    APP_SPDIF_TASK    = 10,
-    APP_IDLE_TASK     = 11,
+    APP_SLEEP_TASK    = 9,
+    APP_IDLE_TASK	  = 10,
+    APP_PC_TASK       = 11,
+    APP_SPDIF_TASK    = 12,
+    APP_WATCH_UPDATE_TASK     = 13,
     APP_TASK_MAX_INDEX,
 };
 
@@ -79,6 +81,7 @@ extern void app_fm_task();
 extern void app_idle_task();
 extern void app_poweroff_task();
 extern void app_poweron_task();
+extern void app_sleep_task();
 
 
 

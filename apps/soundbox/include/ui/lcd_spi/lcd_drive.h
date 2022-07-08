@@ -35,10 +35,15 @@ typedef struct {
 
 struct spi_lcd_init {
     char *name;			// 名称
+    u8 spi_pending;
+    u8 soft_spi;
     u16 lcd_width;
     u16 lcd_height;
     u8  color_format;
     u8  interface;
+    u8  column_addr_align;
+    u8  row_addr_align;
+    u8  backlight_status;
     u8  *dispbuf;
     u32 bufsize;
     InitCode *initcode;	// 初始化代码
@@ -50,6 +55,8 @@ struct spi_lcd_init {
     void (*SetDrawArea)(int, int, int, int);
     void (*Reset)(void);
     void (*BackLightCtrl)(u8);
+    void (*EnterSleep)();
+    void (*ExitSleep)();
 };
 
 
@@ -90,14 +97,18 @@ struct lcd_info {
     u16 height;
     u8 color_format;
     u8 interface;
+    u8 col_align;
+    u8 row_align;
+    u8 bl_status;
 };
+
 
 struct lcd_interface {
     void (*init)(void *);
     void (*get_screen_info)(struct lcd_info *info);
-    void (*buffer_malloc)(u8 **buf, u16 *size);
+    void (*buffer_malloc)(u8 **buf, u32 *size);
     void (*buffer_free)(u8 *buf);
-    void (*draw)(u8 *buf, u16 len);
+    void (*draw)(u8 *buf, u32 len, u8 wait);
     void (*set_draw_area)(u16 xs, u16 xe, u16 ys, u16 ye);
     void (*clear_screen)(u16 color);
     int (*backlight_ctrl)(u8 on);
@@ -126,7 +137,11 @@ void lcd_rs_l();
 void lcd_rs_h();
 void lcd_bl_l();
 void lcd_bl_h();
+u8   lcd_bl_io();
 
+extern int lcd_backlight_status();
+u8 lcd_spi_recv_byte();
+int lcd_spi_send_byte(u8 byte);
 
 #endif
 

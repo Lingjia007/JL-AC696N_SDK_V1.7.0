@@ -30,11 +30,14 @@ typedef struct _audio_energy_detect_param {
     u8  dcc: 1;
 } audio_energy_detect_param;
 
+
 extern void *audio_energy_detect_entry_get(void *_hdl);
 extern void *audio_energy_detect_open(audio_energy_detect_param *param);
 extern int audio_energy_detect_run(void *_hdl, s16 *data, u32 len);
 extern int audio_energy_detect_close(void *_hdl);
 extern int audio_energy_detect_skip(void *_hdl, u32 channel, u8 skip);
+extern int audio_energy_detect_energy_get(void *_hdl, u8 ch);
+extern int audio_energy_detect_sample_rate_update(void *_hdl, u32 sample_rate);
 
 
 /******************************************************************************

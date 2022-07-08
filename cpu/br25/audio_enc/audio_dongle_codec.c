@@ -9,9 +9,9 @@
 #include "clock_cfg.h"
 #include "media/pcm_decoder.h"
 
-/* #if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DONGLE) */
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DONGLE)
 
-#define DONGLE_USE_PCM_DEC				0 //使用单独的pcm解码做节拍
+#define DONGLE_USE_PCM_DEC				1 //使用单独的pcm解码做节拍
 
 #define DONGLE_FILL_ZERO_MS				800 //填0
 
@@ -19,7 +19,7 @@ struct dongle_codec_hdl {
     struct audio_encoder encoder;
     s16 output_frame[1152 / 2];             //align 4Bytes
     int pcm_frame[64];                 //align 4Bytes
-    u8 pcm_buf[3 * 1024];
+    u8 pcm_buf[1 * 1024];
     /* u8 pcm_buf[8 * 1024]; */
     cbuffer_t pcm_cbuf;
     u32 start : 1;
@@ -42,7 +42,11 @@ struct dongle_codec_hdl {
 static struct dongle_codec_hdl *p_dongle = NULL;
 struct dongle_emitter_hdl dongle_emitter = {0};
 
+#ifdef CONFIG_MIXER_CYCLIC
+static s16 dongle_mix_buff[128 * 2 * 2];
+#else
 static s16 dongle_mix_buff[8];
+#endif
 
 extern struct audio_encoder_task *encode_task;
 
@@ -143,6 +147,11 @@ static int pcm_dec_open(struct dongle_codec_hdl *stream, struct audio_fmt *pfmt)
 {
     stream->pcm_dec.output_ch_num = stream->pcm_dec.ch_num = pfmt->channel;
     stream->pcm_dec.sample_rate = pfmt->sample_rate;
+    if (stream->pcm_dec.output_ch_num == 2) {
+        stream->pcm_dec.output_ch_type = AUDIO_CH_LR;
+    } else {
+        stream->pcm_dec.output_ch_type = AUDIO_CH_DIFF;
+    }
 
     stream->wait.priority = 0;
     stream->wait.preemption = 0;
@@ -328,16 +337,16 @@ static int audio_stream_dongle_emitter_data_handler(struct audio_stream_entry *e
 
     local_irq_disable();
     if (p_dongle && p_dongle->start) {
-        len = cbuf_write(&p_dongle->pcm_cbuf, in->data, len);
+        u32 wlen = cbuf_write(&p_dongle->pcm_cbuf, in->data, len);
+        if (wlen != len) {
+            log_w("wlen = %d, len = %d", wlen, len);
+            /* y_printf(">>>[test]:len = %d, wlen = %d\n", len, wlen); */
+        }
         audio_encoder_resume(&p_dongle->encoder);
     }
     local_irq_enable();
 
     return len;
-}
-
-static void audio_last_out_stream_resume(void *p)
-{
 }
 
 void audio_dongle_emitter_init(void)
@@ -358,7 +367,7 @@ void audio_dongle_emitter_init(void)
     entries[entry_cnt++] = &dongle_emitter.mixer.entry;
     entries[entry_cnt++] = &dongle_emitter.entry;
 
-    dongle_emitter.mixer.stream = audio_stream_open(NULL, audio_last_out_stream_resume);
+    dongle_emitter.mixer.stream = audio_stream_open(&dongle_emitter.mixer, audio_mixer_stream_resume);
     audio_stream_add_list(dongle_emitter.mixer.stream, entries, entry_cnt);
 
     audio_mixer_ch_open(&dongle_emitter.mix_ch, &dongle_emitter.mixer);
@@ -384,28 +393,43 @@ static int dg_out_cb(void *priv, void *buf, int len)
     return len;
 }
 
-void clear_enc_cbuf()
+void dongle_clear_enc_cbuf()
 {
-    cbuf_clear(&p_dongle->pcm_cbuf);
-    /* memset(&p_dongle->pcm_buf, 0, 3 * 1024); */
-    /* memset(&p_dongle->output_frame, 0, 1152/2 ); */
-    /* memset(&p_dongle->pcm_frame, 0, 64); */
+    if (p_dongle) {
+        cbuf_clear(&p_dongle->pcm_cbuf);
+        /* memset(&p_dongle->pcm_buf, 0, 3 * 1024); */
+        /* memset(&p_dongle->output_frame, 0, 1152/2 ); */
+        /* memset(&p_dongle->pcm_frame, 0, 64); */
+    }
 
 }
 
-void enc_start_ex()
+void dongle_enc_start_ex()
 {
-    p_dongle->start = 1;
+    if (p_dongle) {
+        p_dongle->start = 1;
+    }
 }
 
-void enc_stop_ex()
+void dongle_enc_stop_ex()
 {
-    p_dongle->start = 0;
+    if (p_dongle) {
+        p_dongle->start = 0;
+    }
 }
 
 void audio_dongle_reset()
 {
     audio_dongle_enc_open(NULL, dg_out_cb, NULL);
+}
+
+void dongle_enc_close()
+{
+    if (p_dongle)  {
+        y_printf("dongle close \n");
+        audio_dongle_enc_close();
+        printf("dg_file_len :%d ", dg_file_len);
+    }
 }
 
 void audio_usbdongle_ctrl(void)
@@ -421,6 +445,19 @@ void audio_usbdongle_ctrl(void)
         audio_dongle_enc_open(NULL, dg_out_cb, NULL);
     }
 
+}
+
+
+static int dg_out_cb_test(void *priv, void *buf, int len)
+{
+    putchar('@');
+
+    /* virtual_mp3_file_write(buf, len); */
+    if (dg_file) {
+        fwrite(dg_file, buf, len);
+    }
+    dg_file_len += len;
+    return len;
 }
 
 void audio_dongle_test(void)
@@ -466,10 +503,10 @@ void audio_dongle_test(void)
         dg_file = fopen(name, "w+");
 #endif
         printf("fopen:0x%x \n", dg_file);
-        audio_dongle_enc_open(NULL, dg_out_cb, NULL);
+        audio_dongle_enc_open(NULL, dg_out_cb_test, NULL);
     }
 }
 #endif
 
-/* #endif #<{(| (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DONGLE) |)}># */
+#endif /* (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DONGLE) */
 

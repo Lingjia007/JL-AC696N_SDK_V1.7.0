@@ -44,6 +44,7 @@
 static u8 goto_poweroff_cnt = 0;
 u8 goto_poweroff_first_flag = 0;
 static u8 goto_poweroff_flag = 0;
+static u8 power_off_tone_play_flag = 0;
 
 //*----------------------------------------------------------------------------*/
 /**@brief   poweroff 长按等待 关闭蓝牙
@@ -118,6 +119,7 @@ void power_off_deal(struct sys_event *event, u8 step)
                         tws_api_sync_call_by_uuid('T', SYNC_CMD_POWER_OFF_TOGETHER, TWS_SYNC_TIME_DO);
                     }
                 } else {
+                    power_off_tone_play_flag = 1;
                     sys_enter_soft_poweroff(NULL);
                 }
             }
@@ -127,6 +129,7 @@ void power_off_deal(struct sys_event *event, u8 step)
 #if TCFG_APP_BT_EN
                 sys_enter_soft_poweroff(NULL);
 #else
+                app_var.goto_poweroff_flag = 1;
                 app_task_switch_to(APP_POWEROFF_TASK);
 #endif
             }
@@ -169,14 +172,31 @@ static inline void poweroff_wait_ui()
 {
 #if TCFG_UI_ENABLE
     u8 count = 0;
-__try:
-        if (UI_GET_WINDOW_ID() != ID_WINDOW_POWER_OFF) {
-            os_time_dly(10);//增加延时防止没有关显示
-            if (count < 3) {
-                goto __try;
-            }
-            count++;
+__retry:
+    if (UI_GET_WINDOW_ID() != ID_WINDOW_POWER_OFF) {
+        os_time_dly(10);//增加延时防止没有关显示
+        if (count < 3) {
+            goto __retry;
         }
+        count++;
+    }
+#endif
+}
+
+static void poweroff_done(void)
+{
+    poweroff_wait_ui();//等待关机显示完毕
+    while (get_ui_busy_status()) {
+    }
+#if (TCFG_CHARGE_ENABLE && TCFG_CHARGE_POWERON_ENABLE)
+    extern u8 get_charge_online_flag(void);
+    if (get_charge_online_flag()) {
+        cpu_reset();
+    } else {
+        power_set_soft_poweroff();
+    }
+#else
+    power_set_soft_poweroff();
 #endif
 }
 
@@ -186,20 +206,7 @@ void poweroff_tone_end(void *priv, int flag)
 {
     if (app_var.goto_poweroff_flag) {
         log_info("audio_play_event_end,enter soft poweroff");
-        extern void timer(void *p);
-        poweroff_wait_ui();//等待关机显示完毕
-        while (get_ui_busy_status()) {
-        }
-#if (TCFG_CHARGE_ENABLE && TCFG_CHARGE_POWERON_ENABLE)
-        extern u8 get_charge_online_flag(void);
-        if (get_charge_online_flag()) {
-            cpu_reset();
-        } else {
-            power_set_soft_poweroff();
-        }
-#else
-        power_set_soft_poweroff();
-#endif
+        poweroff_done();
     }
 }
 
@@ -218,16 +225,19 @@ static void poweroff_app_start()
         syscfg_write(CFG_MUSIC_VOL, &app_var.music_volume, 1);
         os_taskq_flush();
 
-        ret = tone_play_with_callback_by_name(tone_table[IDEX_TONE_POWER_OFF], 1,
-                                              poweroff_tone_end, (void *)IDEX_TONE_POWER_OFF);
-        if (ret) {
-            y_printf("power_off tone play err,enter soft poweroff");
-            poweroff_wait_ui();
-            //等待关机显示完毕
-            while (get_ui_busy_status()) {
-                log_info("ui_status:%d\n", get_ui_busy_status());
+#if (CONFIG_TWS_POWEROFF_SAME_TIME)
+        if (power_off_tone_play_flag == 0) {
+            //不在这里播放提示音
+            poweroff_done();
+        } else
+#endif/*CONFIG_TWS_POWEROFF_SAME_TIME*/
+        {
+            ret = tone_play_with_callback_by_name(tone_table[IDEX_TONE_POWER_OFF], 1,
+                                                  poweroff_tone_end, (void *)IDEX_TONE_POWER_OFF);
+            if (ret) {
+                y_printf("power_off tone play err,enter soft poweroff");
+                poweroff_done();
             }
-            power_set_soft_poweroff();
         }
     }
 }
@@ -263,4 +273,17 @@ void app_poweroff_task()
         } */
     }
 }
+
+extern void sdx_dev_entry_lowpower(const char *sdx_name);
+u8 poweroff_entry_cbfun(void)
+{
+#if TCFG_SD0_ENABLE
+    sdx_dev_entry_lowpower("sd0");
+#endif
+#if TCFG_SD1_ENABLE
+    sdx_dev_entry_lowpower("sd1");
+#endif
+    return 0;
+}
+
 

@@ -828,6 +828,7 @@ u8 alarm_add(PT_ALARM p, u8 index)
         alarm_printf("set the %dth alarm!\n", p->index);
         alarm_map.map_sw |= BIT(p->index);
     }
+    alarm_tab[index].index      = p->index;
     alarm_tab[index].sw         = p->sw;
     alarm_tab[index].mode       = p->mode;
     alarm_tab[index].time.hour = p->time.hour;
@@ -910,7 +911,8 @@ void alarm_init()
         sys_timeout_add(NULL, alarm_check, 100);
     }
 
-    register_sys_event_handler(SYS_ALL_EVENT, 0, NULL, alarm_event_handler);
+
+    /* register_sys_event_handler(SYS_ALL_EVENT, 1, NULL, alarm_event_handler); */
 }
 
 #endif  //end of RTC_ALM_EN

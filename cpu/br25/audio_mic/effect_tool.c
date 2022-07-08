@@ -158,7 +158,7 @@ static int effect_tool_get_cfg_filedata(EFFECTS_ONLINE_PACKET *packet)
 }
 static int effect_tool_get_eq_section_num(EFFECTS_ONLINE_PACKET *packet)
 {
-    uint8_t hw_section = EQ_SECTION_MAX;
+    uint8_t hw_section = EFFECT_EQ_SECTION_MAX;
     u32 id = packet->cmd;
     ci_send_packet(id, (u8 *)&hw_section, sizeof(uint8_t));
     log_i("id %x, hw_section %d\n", id, hw_section);
@@ -302,6 +302,13 @@ static int effect_tool_mode_seq_number(EFFECTS_ONLINE_PACKET *packet)
     /* log_info("id = %d, seq = %x\n", cmd.modeId, seq_number); */
     return 0;
 }
+static int effect_tool_cmd_inquire(EFFECTS_ONLINE_PACKET *packet)
+{
+    u32 id = packet->cmd;
+    ci_send_packet(id, (u8 *)"NO", 2);//OK表示需要重传，NO表示不需要重传,ER还是表示未知命令
+    return 0;
+}
+
 static int effect_tool_normal_cmd(EFFECTS_ONLINE_PACKET *packet)
 {
     if (__this == NULL) {
@@ -351,6 +358,10 @@ static int effect_tool_normal_cmd(EFFECTS_ONLINE_PACKET *packet)
     case EFFECTS_ONLINE_CMD_MODE_SEQ_NUMBER:
         res = effect_tool_mode_seq_number(packet);
         break;
+    case EFFECTS_ONLINE_CMD_INQUIRE://pc 查询小鸡是否在线
+        res = effect_tool_cmd_inquire(packet);
+        break;
+
     default:
         break;
     }

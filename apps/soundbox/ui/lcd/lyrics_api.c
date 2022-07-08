@@ -6,14 +6,16 @@
 #if (TCFG_LRC_LYRICS_ENABLE)
 
 
-u8 lrc_info_buf[2324] __attribute__((aligned(4)));
-volatile u8 lrc_analysis_flag = 0;
+static u8 *lrc_info_buf = NULL; //[2324] __attribute__((aligned(4)));
+static volatile u8 lrc_analysis_flag = 0;
 
 static LRC_FILE_IO lrc_file_io = {
     .seek = fseek,
     .read = fread,
 };
 
+
+static OS_MUTEX	 mutex;
 
 /*----------------------------------------------------------------------------*/
 /**@brief 配置翻屏的速度
@@ -78,9 +80,13 @@ int lrc_init(void)
                         + LRC_SIZEOF_ALIN(t_lrc_cfg.once_read_len, 4);
     printf("---lrc need_buf_size=%d---\n", need_buf_size);
     /* ASSERT(sizeof(lrc_info_buf) >= need_buf_size); */
+    if (!lrc_info_buf) {
+        lrc_info_buf = zalloc(need_buf_size);
+    }
 
-    memset(lrc_info_buf, 0, sizeof(lrc_info_buf));
+    /* memset(lrc_info_buf, 0, sizeof(lrc_info_buf)); */
 
+    os_mutex_create(&mutex);
 
     return lrc_param_init(&t_lrc_cfg, lrc_info_buf);
 }
@@ -95,7 +101,13 @@ int lrc_init(void)
 /*----------------------------------------------------------------------------*/
 void lrc_exit(void)
 {
+    os_mutex_pend(&mutex, 0);
     lrc_destroy();
+    if (lrc_info_buf) {
+        free(lrc_info_buf);
+        lrc_info_buf = NULL;
+    }
+    os_mutex_post(&mutex);
 }
 
 /*----------------------------------------------------------------------------*/
@@ -121,23 +133,42 @@ int lrc_find(FILE *file, FILE **newFile, void *ext_name)
 
 void lrc_set_analysis_flag(u8 flag)
 {
+    if (!lrc_info_buf) {
+        return;
+    }
+    os_mutex_pend(&mutex, 0);
     lrc_analysis_flag = flag;
+    os_mutex_post(&mutex);
 }
 
 bool lrc_show_api(int text_id, u16 dbtime_s, u8 btime_100ms)
 {
+    bool ret = 0;
+    if (!lrc_info_buf) {
+        return false;
+    }
+    os_mutex_pend(&mutex, 0);
     if (lrc_analysis_flag == 1) {
-        return lrc_show(text_id, dbtime_s, btime_100ms);
+        ret = lrc_show(text_id, dbtime_s, btime_100ms);
+        os_mutex_post(&mutex);
+        return ret ;
     } else {
+        os_mutex_post(&mutex);
         return false;
     }
 }
 
 bool lrc_get_api(u16 dbtime_s, u8 btime_100ms)
 {
+    bool ret = 0;
+    os_mutex_pend(&mutex, 0);
     if (lrc_analysis_flag == 1) {
-        return lrc_get(dbtime_s, btime_100ms);
+        ret = lrc_get(dbtime_s, btime_100ms);
+        return ret ;
+        os_mutex_post(&mutex);
+        return ret;
     } else {
+        os_mutex_post(&mutex);
         return false;
     }
 }
@@ -146,7 +177,10 @@ bool lrc_analysis_api(FILE *file, FILE **newFile)
 {
     void *ext_name = "LRC";
     LRC_FILE_IO *p_lrc_file_io = &lrc_file_io;
-
+    if (!lrc_info_buf) {
+        return false;
+    }
+    os_mutex_pend(&mutex, 0);
     if (*newFile) {
         fclose(*newFile);
         *newFile = NULL;
@@ -155,16 +189,35 @@ bool lrc_analysis_api(FILE *file, FILE **newFile)
     if (0 == lrc_find(file, newFile, ext_name)) {
         if (false == lrc_analysis(*newFile, p_lrc_file_io)) {
             printf("lrc analazy err \n");
+            os_mutex_post(&mutex);
             return false;
         } else {
             printf("lrc analazy succ \n");
+            os_mutex_post(&mutex);
             return true;
         }
     } else {
         printf("lrc_find err\n");
+        os_mutex_post(&mutex);
         return false;
     }
 }
+
+bool lrc_ui_show(int text_id, u8 encode_type, u8 *buf, int len)
+{
+    if (LRC_UTF16_S == encode_type) {
+        ui_text_set_textw_by_id(text_id, buf, len, FONT_ENDIAN_SMALL, FONT_DEFAULT);
+    } else if (LRC_UTF16_B == encode_type) {
+        ui_text_set_textw_by_id(text_id, buf, len, FONT_ENDIAN_BIG, FONT_DEFAULT);
+    } else if (LRC_UTF8 == encode_type) {
+        ui_text_set_textw_by_id(text_id, buf, len, FONT_ENDIAN_SMALL, FONT_DEFAULT | FONT_SHOW_MULTI_LINE);
+        /* disp_txt.flags = UNICODE_LE;//UNICODE_BE;//ANSI; */
+    } else {
+        ui_text_set_text_by_id(text_id, buf, len, FONT_DEFAULT);
+    }
+    return true;
+}
+
 
 #endif //TCFG_LRC_LYRICS_ENABLE
 

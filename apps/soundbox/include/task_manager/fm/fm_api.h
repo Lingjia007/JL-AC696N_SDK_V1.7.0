@@ -13,6 +13,7 @@ void fm_volume_up();//声音调节
 void fm_volume_down();//声音调整
 void fm_next_freq();//上下频点
 void fm_prev_freq();//上下频点
+void fm_scan_stop(void);//停止搜索，停止后会自动跳到最后一个台
 
 
 void fm_api_init();//资源申请，读取vm

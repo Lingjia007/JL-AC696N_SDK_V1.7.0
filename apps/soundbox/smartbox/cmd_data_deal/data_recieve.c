@@ -1,6 +1,5 @@
 #include "smartbox/config.h"
 #include "smartbox/event.h"
-#include "btstack_3th_protocol_user.h"
 
 ///>>>>>>>>设备接收到APP下发需要设备回复的数据
 #if (SMART_BOX_EN)

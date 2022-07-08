@@ -70,9 +70,26 @@ struct lp_ws_t lp_winsize = {
     .osc_change_mode = 0,
 };
 
+#if CONFIG_TWS_PAIR_BY_BOTH_SIDES
+static u8 tws_pair_by_both_sides_en = 0;
+
+void bt_set_pair_code_en(u8 en)
+{
+    tws_pair_by_both_sides_en = en;
+}
+#endif
+
 u16 bt_get_tws_device_indicate(u8 *tws_device_indicate)
 {
+#if CONFIG_TWS_PAIR_BY_BOTH_SIDES
+    if (tws_pair_by_both_sides_en) {
+        return bt_cfg.tws_device_indicate;
+    } else {
+        return bt_cfg.tws_device_indicate + 1;
+    }
+#else
     return bt_cfg.tws_device_indicate;
+#endif
 }
 
 const u8 *bt_get_mac_addr()
@@ -116,6 +133,17 @@ const char *bt_get_pin_code()
 {
     return "0000";
 }
+
+
+void bt_reset_and_get_mac_addr(u8 *addr)
+{
+    get_random_number(addr, 6);
+    syscfg_write(CFG_BT_MAC_ADDR, addr, 6);
+    memcpy(bt_cfg.mac_addr, addr, 6);
+}
+
+
+
 
 extern STATUS_CONFIG status_config;
 extern struct charge_platform_data charge_data;
@@ -388,6 +416,16 @@ void cfg_file_parse(u8 idx)
     log_info("auto_off_time:%d\n", app_var.auto_off_time);
 #endif
 
+#if TCFG_APP_MUSIC_EN
+    ret = syscfg_read(CFG_MUSIC_MODE, &app_var.cycle_mode, 1);
+    if (ret < 0) {
+        log_info("read music play mode err\n");
+    }
+    if (app_var.cycle_mode >= FCYCLE_MAX || app_var.cycle_mode == 0) {
+        app_var.cycle_mode = FCYCLE_ALL;
+    }
+#endif
+
     /*************************************************************************/
     /*                      CFG READ IN VM                                   */
     /*************************************************************************/
@@ -420,14 +458,16 @@ void cfg_file_parse(u8 idx)
         } while (0);
 
 
-#if CONFIG_TWS_USE_COMMMON_ADDR
     syscfg_read(CFG_BT_MAC_ADDR, bt_mac_addr_for_testbox, 6);
+
+#if CONFIG_TWS_USE_COMMMON_ADDR
     if (!memcmp(bt_mac_addr_for_testbox, mac_buf_tmp, 6)) {
         get_random_number(bt_mac_addr_for_testbox, 6);
         syscfg_write(CFG_BT_MAC_ADDR, bt_mac_addr_for_testbox, 6);
         log_info(">>>init mac addr!!!\n");
     }
 #endif
+
 
     log_info("mac:");
     log_info_hexdump(mac_buf, sizeof(mac_buf));
@@ -477,6 +517,15 @@ int bt_modify_name(u8 *new_name)
     }
     return 0;
 }
+
+
+char *get_edr_name(void)
+{
+    return bt_cfg.edr_name;
+}
+
+
+
 
 
 

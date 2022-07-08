@@ -1,17 +1,13 @@
-#include "app_config.h"
+#include "smartbox/config.h"
 #include "syscfg_id.h"
 #include "le_smartbox_module.h"
+#include "smartbox_adv_bluetooth.h"
 
 #include "smartbox_setting_sync.h"
 #include "smartbox_setting_opt.h"
 #include "smartbox_music_info_setting.h"
 #include "btstack/avctp_user.h"
 #include "bt_tws.h"
-
-#include "smartbox_setting_opt.h"
-#include "smartbox_adv_bluetooth.h"
-#include "smartbox_bt_manage.h"
-#include "smartbox/config.h"
 
 #if (SMART_BOX_EN && RCSP_ADV_MUSIC_INFO_ENABLE)
 
@@ -387,10 +383,12 @@ void rcsp_adv_music_info_deal(u8 type, u32 time, u8 *info, u16 len)
     if (1 == smart->A_platform && rcsp_adv_music_info_vaild()) {
         return;
     }
+#if RCSP_ADV_FIND_DEVICE_ENABLE
     extern u8 smartbox_find_device_key_flag_get(void);
     if (smartbox_find_device_key_flag_get()) {
         return ;
     }
+#endif
     static u32 deal_type = 0;
     static u32 final_type = 0;
     switch (type) {

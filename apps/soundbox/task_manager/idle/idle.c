@@ -75,6 +75,7 @@ struct timer_hdl {
 };
 
 static struct timer_hdl hdl;
+static u8 suspend_flag = 0;
 
 #define __this  (&hdl)
 
@@ -165,6 +166,10 @@ void resume_some_peripheral()
 {
     u32 *regs_ptr = regs_buf;
 
+    if (!suspend_flag) {
+        return;
+    }
+
     clk_set("sys", 24 * 1000000L);
 
     JL_ANA->DAA_CON0 = *regs_ptr++ ;
@@ -178,11 +183,17 @@ void resume_some_peripheral()
     JL_ANA->ADA_CON2 = *regs_ptr++ ;
     JL_ANA->ADA_CON3 = *regs_ptr++ ;
     JL_ANA->ADA_CON4 = *regs_ptr++ ;
+
+    suspend_flag = 0;
 }
 
 void suspend_some_peripheral()
 {
     u32 *regs_ptr = regs_buf;
+
+    if (suspend_flag) {
+        return;
+    }
 
     clk_set("sys", 6 * 1000000L);
     SYSVDD_VOL_SEL(SYSVDD_VOL_SEL_102V);
@@ -211,17 +222,20 @@ void suspend_some_peripheral()
     JL_ANA->ADA_CON2 = 0;
     JL_ANA->ADA_CON3 = 0;
     JL_ANA->ADA_CON4 = 0;
+
+    suspend_flag = 1;
 }
 
 static u8 is_idle_query(void)
 {
     return is_idle_flag;
 }
-
+#if 0
 REGISTER_LP_TARGET(idle_lp_target) = {
     .name = "not_idle",
     .is_idle = is_idle_query,
 };
+#endif
 
 #endif
 
@@ -270,7 +284,7 @@ static void poweron_task_switch_to_bt(void *priv) //超时还没有设备挂载�
 /*----------------------------------------------------------------------------*/
 static int idle_key_event_opr(struct sys_event *event)
 {
-    int ret = true;
+    int ret = false;
     int key_event = event->u.key.event;
     int key_value = event->u.key.value;
 
@@ -280,6 +294,7 @@ static int idle_key_event_opr(struct sys_event *event)
     case KEY_POWER_ON:
     case KEY_POWER_ON_HOLD:
         idle_key_poweron_deal(key_event - KEY_POWER_ON);
+        ret = true;
         break;
     }
     return ret;
@@ -337,7 +352,7 @@ static void idle_app_open_module()
 {
 #if LOW_POWER_IN_IDLE
     is_idle_flag = 0;
-#if ((TCFG_LOWPOWER_LOWPOWER_SEL == 0) || (TCFG_BT_SNIFF_ENABLE == 0))
+#if (TCFG_LOWPOWER_LOWPOWER_SEL == 0)
     resume_some_peripheral();
 #endif
 
@@ -379,10 +394,10 @@ static void idle_app_close_module()
     sdx_dev_detect_timer_del();
 #endif
 
-#if (TCFG_PC_ENABLE || TCFG_UDISK_ENABLE)
+#if (((TCFG_PC_ENABLE) && (!TCFG_USB_PORT_CHARGE)) || ((TCFG_UDISK_ENABLE) && (!TCFG_PC_ENABLE)))
     extern void usb_detect_timer_del();
     extern u32 usb_otg_online(const usb_dev usb_id);
-    extern int usb_mount_offline(usb_dev usb_id);
+    /* extern int usb_mount_offline(usb_dev usb_id); */
     extern void usb_pause();
     extern int dev_manager_del(char *logo);
     usb_detect_timer_del();
@@ -409,7 +424,7 @@ static void idle_app_close_module()
         gpio_set_pull_down(IO_PORT_DM, 1);
         gpio_set_direction(IO_PORT_DM, 1);
 
-        usb_mount_offline(0);
+        /* usb_mount_offline(0); */
 #endif
     } else if (usb_otg_online(0) == SLAVE_MODE) {
 #if TCFG_PC_ENABLE
@@ -434,7 +449,7 @@ static void idle_app_close_module()
     linein_detect_timer_del();
 #endif
 
-#if ((TCFG_LOWPOWER_LOWPOWER_SEL == 0) || (TCFG_BT_SNIFF_ENABLE == 0))
+#if (TCFG_LOWPOWER_LOWPOWER_SEL == 0)
     suspend_some_peripheral();
 #endif
 #endif

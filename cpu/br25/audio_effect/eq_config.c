@@ -12,13 +12,19 @@
 /* #define LOG_DUMP_ENABLE */
 /* #include "debug.h" */
 
-const u8 audio_eq_sdk_name[16] 		= "AC696X";
+const u8 audio_eq_sdk_name[16] 		= "AC696N";
 const u8 audio_eq_ver[4] 			= {0, 7, 2, 0};
+
+//eq_cfg_hw.bin中播歌eq曲线，当作用户自定义模式，参与效果切换.
+//通话宽频上下行eq曲线也对应放到phone_eq_tab_normal、ul_eq_tab_normal
+//EQ_FILE_CP_TO_CUSTOM 1使能时，同时板极文件中 TCFG_USE_EQ_FILE 配 0
+#define EQ_FILE_CP_TO_CUSTOM  0
 
 #if (TCFG_EQ_ENABLE != 0)
 
 #if !TCFG_USE_EQ_FILE
 const struct eq_seg_info eq_tab_normal[] = {
+#if TCFG_USER_EQ_MODE_NUM > 0
     {0, EQ_IIR_TYPE_BAND_PASS, 31,    0 << 20, (int)(0.7f * (1 << 24))},
     {1, EQ_IIR_TYPE_BAND_PASS, 62,    0 << 20, (int)(0.7f * (1 << 24))},
     {2, EQ_IIR_TYPE_BAND_PASS, 125,   0 << 20, (int)(0.7f * (1 << 24))},
@@ -58,9 +64,12 @@ const struct eq_seg_info eq_tab_normal[] = {
     {30, EQ_IIR_TYPE_BAND_PASS, 96000, 0 << 20, (int)(0.7f * (1 << 24))},
     {31, EQ_IIR_TYPE_BAND_PASS, 96000, 0 << 20, (int)(0.7f * (1 << 24))},
 #endif
+#endif
 };
 
 const struct eq_seg_info eq_tab_rock[] = {
+
+#if TCFG_USER_EQ_MODE_NUM > 1
     {0, EQ_IIR_TYPE_BAND_PASS, 31,    -2 << 20, (int)(0.7f * (1 << 24))},
     {1, EQ_IIR_TYPE_BAND_PASS, 62,     0 << 20, (int)(0.7f * (1 << 24))},
     {2, EQ_IIR_TYPE_BAND_PASS, 125,    2 << 20, (int)(0.7f * (1 << 24))},
@@ -100,10 +109,12 @@ const struct eq_seg_info eq_tab_rock[] = {
     {30, EQ_IIR_TYPE_BAND_PASS, 96000, 0 << 20, (int)(0.7f * (1 << 24))},
     {31, EQ_IIR_TYPE_BAND_PASS, 96000, 0 << 20, (int)(0.7f * (1 << 24))},
 #endif
-
+#endif
 };
 
 const struct eq_seg_info eq_tab_pop[] = {
+
+#if TCFG_USER_EQ_MODE_NUM > 2
     {0, EQ_IIR_TYPE_BAND_PASS, 31,     3 << 20, (int)(0.7f * (1 << 24))},
     {1, EQ_IIR_TYPE_BAND_PASS, 62,     1 << 20, (int)(0.7f * (1 << 24))},
     {2, EQ_IIR_TYPE_BAND_PASS, 125,    0 << 20, (int)(0.7f * (1 << 24))},
@@ -143,10 +154,12 @@ const struct eq_seg_info eq_tab_pop[] = {
     {30, EQ_IIR_TYPE_BAND_PASS, 96000, 0 << 20, (int)(0.7f * (1 << 24))},
     {31, EQ_IIR_TYPE_BAND_PASS, 96000, 0 << 20, (int)(0.7f * (1 << 24))},
 #endif
-
+#endif
 };
 
 const struct eq_seg_info eq_tab_classic[] = {
+
+#if TCFG_USER_EQ_MODE_NUM > 3
     {0, EQ_IIR_TYPE_BAND_PASS, 31,     0 << 20, (int)(0.7f * (1 << 24))},
     {1, EQ_IIR_TYPE_BAND_PASS, 62,     8 << 20, (int)(0.7f * (1 << 24))},
     {2, EQ_IIR_TYPE_BAND_PASS, 125,    8 << 20, (int)(0.7f * (1 << 24))},
@@ -186,10 +199,11 @@ const struct eq_seg_info eq_tab_classic[] = {
     {30, EQ_IIR_TYPE_BAND_PASS, 96000, 0 << 20, (int)(0.7f * (1 << 24))},
     {31, EQ_IIR_TYPE_BAND_PASS, 96000, 0 << 20, (int)(0.7f * (1 << 24))},
 #endif
-
+#endif
 };
 
 const struct eq_seg_info eq_tab_country[] = {
+#if TCFG_USER_EQ_MODE_NUM > 5
     {0, EQ_IIR_TYPE_BAND_PASS, 31,     -2 << 20, (int)(0.7f * (1 << 24))},
     {1, EQ_IIR_TYPE_BAND_PASS, 62,     0 << 20, (int)(0.7f * (1 << 24))},
     {2, EQ_IIR_TYPE_BAND_PASS, 125,    0 << 20, (int)(0.7f * (1 << 24))},
@@ -229,9 +243,11 @@ const struct eq_seg_info eq_tab_country[] = {
     {30, EQ_IIR_TYPE_BAND_PASS, 96000, 0 << 20, (int)(0.7f * (1 << 24))},
     {31, EQ_IIR_TYPE_BAND_PASS, 96000, 0 << 20, (int)(0.7f * (1 << 24))},
 #endif
+#endif
 };
 
 const struct eq_seg_info eq_tab_jazz[] = {
+#if TCFG_USER_EQ_MODE_NUM > 4
     {0, EQ_IIR_TYPE_BAND_PASS, 31,     0 << 20, (int)(0.7f * (1 << 24))},
     {1, EQ_IIR_TYPE_BAND_PASS, 62,     0 << 20, (int)(0.7f * (1 << 24))},
     {2, EQ_IIR_TYPE_BAND_PASS, 125,    0 << 20, (int)(0.7f * (1 << 24))},
@@ -271,10 +287,11 @@ const struct eq_seg_info eq_tab_jazz[] = {
     {30, EQ_IIR_TYPE_BAND_PASS, 96000, 0 << 20, (int)(0.7f * (1 << 24))},
     {31, EQ_IIR_TYPE_BAND_PASS, 96000, 0 << 20, (int)(0.7f * (1 << 24))},
 #endif
-
+#endif
 
 };
 struct eq_seg_info eq_tab_custom[] = {
+#if TCFG_USER_EQ_MODE_NUM > 6
     {0, EQ_IIR_TYPE_BAND_PASS, 31,    0 << 20, (int)(0.7f * (1 << 24))},
     {1, EQ_IIR_TYPE_BAND_PASS, 62,    0 << 20, (int)(0.7f * (1 << 24))},
     {2, EQ_IIR_TYPE_BAND_PASS, 125,   0 << 20, (int)(0.7f * (1 << 24))},
@@ -314,13 +331,15 @@ struct eq_seg_info eq_tab_custom[] = {
     {30, EQ_IIR_TYPE_BAND_PASS, 96000, 0 << 20, (int)(0.7f * (1 << 24))},
     {31, EQ_IIR_TYPE_BAND_PASS, 96000, 0 << 20, (int)(0.7f * (1 << 24))},
 #endif
-
+#endif
 };
 
 
 const EQ_CFG_SEG *eq_type_tab[EQ_MODE_MAX] = {
     eq_tab_normal, eq_tab_rock, eq_tab_pop, eq_tab_classic, eq_tab_jazz, eq_tab_country, eq_tab_custom
 };
+// 默认系数表，每个表对应的总增益,用户可修改
+float type_gain_tab[EQ_MODE_MAX] = {0, 0, 0, 0, 0, 0, 0};
 #endif
 
 __attribute__((weak)) u32 get_eq_mode_tab(void)
@@ -361,7 +380,12 @@ static const u8 eq_mode_use_idx[] = {
  *通话下行eq系数表
  * */
 #if TCFG_EQ_ENABLE && TCFG_PHONE_EQ_ENABLE
+#if !TCFG_USE_EQ_FILE
+#if EQ_FILE_CP_TO_CUSTOM
+struct eq_seg_info phone_eq_tab_normal[] = {
+#else
 const struct eq_seg_info phone_eq_tab_normal[] = {
+#endif
     {0, EQ_IIR_TYPE_HIGH_PASS, 200,   0 << 20, (int)(0.7f  * (1 << 24))},
     {1, EQ_IIR_TYPE_BAND_PASS, 300,   0 << 20, (int)(0.7f  * (1 << 24))},
     {2, EQ_IIR_TYPE_BAND_PASS, 400,   0 << 20, (int)(0.7f  * (1 << 24))},
@@ -374,11 +398,17 @@ const struct eq_seg_info phone_eq_tab_normal[] = {
     {9, EQ_IIR_TYPE_BAND_PASS, 16000, 0 << 20, (int)(0.7f  * (1 << 24))},
 };
 #endif
+#endif
 
 /*
  *通话上行eq系数表
  * */
+#if !TCFG_USE_EQ_FILE
+#if EQ_FILE_CP_TO_CUSTOM
+struct eq_seg_info ul_eq_tab_normal[] = {
+#else
 const struct eq_seg_info ul_eq_tab_normal[] = {
+#endif
     {0, EQ_IIR_TYPE_HIGH_PASS, 200,   0 << 20, (int)(0.7f  * (1 << 24))},
     {1, EQ_IIR_TYPE_BAND_PASS, 300,   0 << 20, (int)(0.7f  * (1 << 24))},
     {2, EQ_IIR_TYPE_BAND_PASS, 400,   0 << 20, (int)(0.7f  * (1 << 24))},
@@ -390,6 +420,7 @@ const struct eq_seg_info ul_eq_tab_normal[] = {
     {8, EQ_IIR_TYPE_BAND_PASS, 8000,  0 << 20, (int)(0.7f  * (1 << 24))},
     {9, EQ_IIR_TYPE_BAND_PASS, 16000, 0 << 20, (int)(0.7f  * (1 << 24))},
 };
+#endif
 
 
 
@@ -406,9 +437,17 @@ eq_tool_cfg eq_tool_tab[] = {
     {aec_eq_mode,	(u8 *)"通话宽频上行EQ", 0x3002, UL_SECTION, 1, {EQ_ONLINE_CMD_AEC_EQ_SEG,  0}},
     {aec_narrow_eq_mode,	(u8 *)"通话窄频上行EQ", 0x3003, UL_SECTION, 1, {EQ_ONLINE_CMD_AEC_EQ_SEG,  0}},
     {song_eq_mode,	(u8 *)"普通音频EQ", 	0x3004, SONG_SECTION, 2, {EQ_ONLINE_CMD_SONG_EQ_SEG, EQ_ONLINE_CMD_SONG_DRC}},
+
+#ifdef DAC_OUTPUT_FRONT_LR_REAR_LR
+#if (TCFG_AUDIO_DAC_CONNECT_MODE == DAC_OUTPUT_FRONT_LR_REAR_LR)
     {fr_eq_mode,	(u8 *)"FR_EQ",      	0x3005, SONG_SECTION, 2, {EQ_ONLINE_CMD_SONG_EQ_SEG, EQ_ONLINE_CMD_SONG_DRC}},
+#if TCFG_EQ_DIVIDE_ENABLE
+
     {rl_eq_mode,	(u8 *)"RL_EQ",      	0x3006, SONG_SECTION, 2, {EQ_ONLINE_CMD_SONG_EQ_SEG, EQ_ONLINE_CMD_SONG_DRC}},
     {rr_eq_mode,	(u8 *)"RR_EQ",      	0x3007, SONG_SECTION, 2, {EQ_ONLINE_CMD_SONG_EQ_SEG, EQ_ONLINE_CMD_SONG_DRC}},
+#endif
+#endif
+#endif
 };
 
 /*----------------------------------------------------------------------------*/
@@ -444,6 +483,40 @@ void drc_default_init(EQ_CFG *eq_cfg, u8 mode)
 #endif
 
 }
+#if EQ_FILE_CP_TO_CUSTOM
+//eq_cfg_hw.bin中播歌eq曲线，当作用户自定义模式，参与效果切换.
+//通话宽频上下行eq曲线也对应放到phone_eq_tab_normal、ul_eq_tab_normal
+//EQ_FILE_CP_TO_CUSTOM 1使能时，同时板极文件中 TCFG_USE_EQ_FILE 配 0
+static void eq_file_cp_to_custon_mode_fun(EQ_CFG *eq_cfg)
+{
+    if (eq_cfg->eq_type == EQ_TYPE_FILE) {
+        eq_cfg->eq_type = EQ_TYPE_MODE_TAB;
+        for (int i = 0; i < eq_cfg->mode_num; i++) {
+            if ((i == song_eq_mode) || (i == call_eq_mode) || (i == aec_eq_mode)) { //播歌eq  通话宽频上下行eq
+                u32 seg_num    = eq_cfg->cfg_parm[i].song_eq_parm.parm.par.seg_num;
+                if (seg_num > eq_tool_tab[i].section) {
+                    seg_num = eq_tool_tab[i].section;
+                }
+                void *tar = NULL;
+                if (i == call_eq_mode) {
+#if TCFG_PHONE_EQ_ENABLE
+                    tar = eq_cfg->phone_eq_tab;
+#endif
+                } else if (i == aec_eq_mode) {
+                    tar = eq_cfg->ul_eq_tab;
+                } else if (i == song_eq_mode) {
+                    tar = eq_tab_custom;
+                    eq_cfg->type_gain_tab[EQ_MODE_MAX - 1] = eq_cfg->cfg_parm[i].song_eq_parm.parm.par.global_gain;
+                }
+                if (tar) {
+                    memcpy(tar, eq_cfg->cfg_parm[i].song_eq_parm.parm.seg, seg_num * sizeof(EQ_CFG_SEG));
+                    eq_cfg->seg_num[i] = seg_num;
+                }
+            }
+        }
+    }
+}
+#endif
 
 int eq_init(void)
 {
@@ -452,10 +525,17 @@ int eq_init(void)
 #if TCFG_EQ_ONLINE_ENABLE
     parm.online_en = 1;
 #endif
-    parm.fade_en = 0;
+    if (config_filter_coeff_fade_en) {
+        parm.fade_en = 1;
+    }
 
 #if TCFG_USE_EQ_FILE
     parm.file_en = 1;
+#endif
+
+#if EQ_FILE_CP_TO_CUSTOM
+    parm.file_en = 1;
+    parm.type_gain_tab = type_gain_tab;
 #endif
 
 #if TCFG_DRC_ENABLE
@@ -474,31 +554,37 @@ int eq_init(void)
     parm.limit_zero = 1;
 #endif
 
-#if TCFG_EQ_DIVIDE_ENABLE != 0
+#if TCFG_EQ_DIVIDE_ENABLE
     parm.stero = 1;
     parm.mode_num = 8;
 #endif
 
     if (!parm.stero) {
         parm.mode_num = 5;// 一共有多少个模式
-#ifdef DAC_OUTPUT_FRONT_LR_REAR_LR
-#if (TCFG_AUDIO_DAC_CONNECT_MODE == DAC_OUTPUT_FRONT_LR_REAR_LR)
-        parm.mode_num = 6;
-#endif
-#endif
+        /* #ifdef DAC_OUTPUT_FRONT_LR_REAR_LR */
+        /* #if (TCFG_AUDIO_DAC_CONNECT_MODE == DAC_OUTPUT_FRONT_LR_REAR_LR) */
+        /* parm.mode_num = 6; */
+        /* #endif */
+        /* #endif */
     }
 
+#if !TCFG_USE_EQ_FILE
 #if TCFG_PHONE_EQ_ENABLE
-    parm.phone_eq_tab = phone_eq_tab_normal;
+    parm.phone_eq_tab = (void *)phone_eq_tab_normal;
     parm.phone_eq_tab_size = ARRAY_SIZE(phone_eq_tab_normal);
 #endif
-    parm.ul_eq_tab = ul_eq_tab_normal;
+    parm.ul_eq_tab = (void *)ul_eq_tab_normal;
     parm.ul_eq_tab_size = ARRAY_SIZE(ul_eq_tab_normal);
+#endif
 
     parm.eq_tool_tab = eq_tool_tab;
-    parm.eq_mode_use_idx = eq_mode_use_idx;
+    parm.eq_mode_use_idx = (u8 *)eq_mode_use_idx;
+
     parm.eq_type_tab = (void *)get_eq_mode_tab();;
-    parm.type_num = EQ_MODE_MAX;
+#if TCFG_USER_EQ_MODE_NUM
+    parm.type_num = TCFG_USER_EQ_MODE_NUM;//EQ_MODE_MAX;
+#endif
+
     parm.section_max = EQ_SECTION_MAX;
 
     EQ_CFG *eq_cfg = eq_cfg_open(&parm);
@@ -509,12 +595,16 @@ int eq_init(void)
         }
 #endif
 
+#if EQ_FILE_CP_TO_CUSTOM
+        eq_file_cp_to_custon_mode_fun(eq_cfg);
+#else
         for (int i = 0; i < eq_cfg->mode_num; i++) {
             if (eq_cfg->eq_type == EQ_TYPE_MODE_TAB) {
                 set_global_gain(eq_cfg, i, 0);
                 drc_default_init(eq_cfg, i);
             }
         }
+#endif
     }
     return 0;
 }

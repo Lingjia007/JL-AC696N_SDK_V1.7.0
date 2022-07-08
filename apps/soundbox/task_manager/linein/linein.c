@@ -165,8 +165,8 @@ static int linein_key_msg_deal(struct sys_event *event)
         break;
     }
 #if (SMART_BOX_EN)
-    extern void smartbot_linein_msg_deal(int msg, u8 ret);
-    smartbot_linein_msg_deal(key_event, ret);
+    extern void smartbox_linein_msg_deal(int msg, u8 ret);
+    smartbox_linein_msg_deal(key_event, ret);
 #endif
 
     return ret;

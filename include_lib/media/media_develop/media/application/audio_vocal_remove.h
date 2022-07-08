@@ -9,8 +9,6 @@ typedef struct _vocal_remove_open_parm {
 
 
 typedef struct _vocal_remove_hdl {
-    /*     u32 total_len; */
-    /* u32 output_len; */
     u32 vocal_remove_dis: 1;
     vocal_remove_open_parm o_parm;
     struct audio_stream_entry entry;	// 音频流入口

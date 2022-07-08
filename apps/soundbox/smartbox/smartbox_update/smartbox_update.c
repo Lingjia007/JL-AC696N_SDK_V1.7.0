@@ -9,12 +9,14 @@
 #include "custom_cfg.h"
 //#include "irq_api.h"
 #include "btstack/avctp_user.h"
+#include "smartbox_misc_setting.h"
 #include "smartbox_rcsp_manage.h"
 #include "smartbox_bt_manage.h"
 #include "update_loader_download.h"
 #include "btstack_3th_protocol_user.h"
 #include "le_smartbox_module.h"
 #include "classic/tws_api.h"
+#include "mic_effect.h"
 
 #if (SMART_BOX_EN)
 
@@ -58,6 +60,37 @@ extern u8 check_le_pakcet_sent_finish_flag(void);
 
 static u8 update_flag = 0;
 static u8 disconnect_flag = 0;
+
+static void smartbox_update_prepare(void)
+{
+    ///升级前可以选择关闭需要关闭的模块
+    extern void smartbox_function_setting_stop(void);
+    smartbox_function_setting_stop();
+
+#if (SOUNDCARD_ENABLE)
+    extern void soundcard_close(void);
+    soundcard_close();
+    return ;
+#endif
+
+#if (TCFG_MIC_EFFECT_ENABLE && (0 == SMARTBOX_REVERBERATION_SETTING))
+    mic_effect_stop();
+#endif
+
+}
+
+static void smartbox_update_fail_and_resume(void)
+{
+#if (TCFG_MIC_EFFECT_ENABLE)
+    mic_effect_start();
+#endif
+
+#if (SOUNDCARD_ENABLE)
+    extern void soundcard_start(void);
+    soundcard_start();
+#endif
+}
+
 u8 get_jl_update_flag(void)
 {
     printf("get_update_flag:%x\n", update_flag);
@@ -119,6 +152,33 @@ static void wait_response_and_disconn_ble(void *priv)
 {
     rcsp_printf("W");
     JL_rcsp_event_to_user(DEVICE_EVENT_FROM_RCSP, MSG_JL_DEV_DISCONNECT, NULL, 0);
+}
+
+#define SMARTBOX_UPDATE_WAIT_SPP_DISCONN_TIME		(1000)
+static bool check_edr_is_disconnct(void);
+static void wait_response_and_disconn_spp(void *priv)
+{
+    static u32 wait_time = 0;
+    if (check_edr_is_disconnct()) {
+        rcsp_printf("b");
+        if (wait_time > SMARTBOX_UPDATE_WAIT_SPP_DISCONN_TIME) {
+            wait_time = 0;
+            user_send_cmd_prepare(USER_CTRL_POWER_OFF, 0, NULL);
+        } else {
+            wait_time += 100;
+        }
+        sys_timeout_add(NULL, wait_response_and_disconn_spp, 100);
+        return;
+    }
+
+    wait_time = 0;
+    if (RCSP_BLE == get_curr_device_type()) {
+        rcsp_printf("BLE_APP_UPDATE\n");
+        update_mode_api(BLE_APP_UPDATA);
+    } else {
+        rcsp_printf("SPP_APP_UPDATA\n");
+        update_mode_api(SPP_APP_UPDATA);
+    }
 }
 
 int JL_rcsp_update_cmd_resp(void *priv, u8 OpCode, u8 OpCode_SN, u8 *data, u16 len)
@@ -357,6 +417,7 @@ static void rcsp_loader_download_result_handle(void *priv, u8 type, u8 cmd)
         }
     } else {
         rcsp_printf(">>>update loader err\n");
+        smartbox_update_fail_and_resume();
         /* #if OTA_TWS_SAME_TIME_ENABLE */
         /*         if((tws_ota_control(OTA_TYPE_GET) == OTA_TWS)) { */
         /*             tws_ota_stop(OTA_STOP_UPDATE_OVER_ERR); */
@@ -410,6 +471,7 @@ int JL_rcsp_update_msg_deal(void *hdl, u8 event, u8 *msg)
         }
 
         if (UPDATE_FLAG_OK == can_update_flag) {
+            smartbox_update_prepare();
             set_jl_update_flag(1);
         }
 #else
@@ -427,6 +489,10 @@ int JL_rcsp_update_msg_deal(void *hdl, u8 event, u8 *msg)
         //todo;judge voltage
         JL_resp_inquire_device_if_can_update((u8)msg[0], (u8)msg[1], can_update_flag);
 
+        if (UPDATE_FLAG_OK == can_update_flag) {
+            smartbox_update_prepare();
+        }
+
         if (0 == support_dual_bank_update_en) {
 #if (TCFG_USER_TWS_ENABLE == 1)
             if (!tws_api_get_role()) {
@@ -440,6 +506,7 @@ int JL_rcsp_update_msg_deal(void *hdl, u8 event, u8 *msg)
             //bt_tws_poweroff();          //单备份升级断开tws
             //bt_adv_seq_change();
         }
+
         break;
 
     case MSG_JL_DEV_DISCONNECT:
@@ -468,25 +535,17 @@ int JL_rcsp_update_msg_deal(void *hdl, u8 event, u8 *msg)
         break;
 
     case MSG_JL_UPDATE_START:
-        if (check_edr_is_disconnct()) {
-            rcsp_printf("b");
-            JL_rcsp_event_to_user(DEVICE_EVENT_FROM_RCSP, MSG_JL_UPDATE_START, NULL, 0);
-            break;
-        }
-
-        if (RCSP_BLE == get_curr_device_type()) {
-            rcsp_printf("BLE_APP_UPDATE\n");
-            update_mode_api(BLE_APP_UPDATA);
-        } else {
-            rcsp_printf("SPP_APP_UPDATA\n");
-            update_mode_api(SPP_APP_UPDATA);
-        }
+        sys_timeout_add(NULL, wait_response_and_disconn_spp, 100);
         break;
 
     case MSG_JL_ENTER_UPDATE_MODE:
         rcsp_printf("MSG_JL_ENTER_UPDATE_MODE:%x %x\n", msg[0], msg[1]);
         bt_set_low_latency_mode(0);
+#if TCFG_USER_TWS_ENABLE
         if (support_dual_bank_update_en && !tws_api_get_role()) {
+#else
+        if (support_dual_bank_update_en) {
+#endif
             u8 status = 0;
             JL_CMD_response_send(msg[0], JL_PRO_STATUS_SUCCESS, msg[1], &status, 1);
             rcsp_update_data_api_register(rcsp_update_data_read, rcsp_update_status_response);

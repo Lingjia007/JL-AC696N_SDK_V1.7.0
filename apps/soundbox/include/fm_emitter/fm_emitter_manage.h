@@ -22,7 +22,6 @@ typedef struct {
     void (*data_cb)(void *cb);
 } FM_EMITTER_INTERFACE;
 
-
 extern FM_EMITTER_INTERFACE fm_emitter_dev_begin[];
 extern FM_EMITTER_INTERFACE fm_emitter_dev_end[];
 
@@ -32,25 +31,12 @@ extern FM_EMITTER_INTERFACE fm_emitter_dev_end[];
 #define list_for_each_fm_emitter(c) \
 	for (c=fm_emitter_dev_begin; c<fm_emitter_dev_end; c++)
 
-int fm_emitter_cbuf_write(u8 *data, u32 len);
-void fm_emitter_cbuf_read(u8 *data, u32 len);
-void fm_emitter_cbuf_init();
-void fm_emitter_cbuf_uninit();
-int fm_emitter_cbuf_len();
-int fm_emitter_cbuf_data_len();
-
-void fm_emitter_manage_init(u16 fre);
+void fm_emitter_manage_init(u16 fre, void (*fmtx_isr_cb)(s16 *, u32));
 void fm_emitter_manage_start(void);
 void fm_emitter_manage_stop(void);
 void fm_emitter_manage_set_fre(u16 fre);
 void fm_emitter_manage_set_power(u8 power, u16 fre);
 
 u16 fm_emitter_manage_get_fre();
-
-
-void fm_emitter_manage_vol_up(void);
-void fm_emitter_manage_vol_down(void);
-u8 fm_emitter_manage_get_vol(void);
-void fm_emitter_manage_set_vol(u8 vol);
 
 #endif

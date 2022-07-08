@@ -5,11 +5,20 @@
 #include "audio_config.h"
 #include "app_main.h"
 #include "audio_dec.h"
+#include "sine_make.h"
+#if TCFG_USER_TWS_ENABLE
 #include "bt_tws.h"
+#endif/*TCFG_USER_TWS_ENABLE*/
 
 //////////////////////////////////////////////////////////////////////////////
 
 #define TWS_FUNC_ID_TONE2TWS		TWS_FUNC_ID('2', 'T', 'W', 'S')
+
+#if TCFG_TONE2TWS_ENABLE
+#define TONE_TWS_CONFIRM_TIME		700
+#else
+#define TONE_TWS_CONFIRM_TIME		500
+#endif
 
 //////////////////////////////////////////////////////////////////////////////
 static const char *const tone_index[] = {
@@ -64,6 +73,8 @@ static const char *const tone2tws_index[] = {
     TONE_PC,
     TONE_RTC,
     TONE_RECORD,
+    TONE_RES_ROOT_PATH"tone/sd.*",
+    TONE_RES_ROOT_PATH"tone/udisk.*",
 } ;
 #endif
 
@@ -178,7 +189,7 @@ static const struct sin_param *get_sine_param_data(u8 id, u8 *num)
    @note
 */
 /*----------------------------------------------------------------------------*/
-static int tone_play_open_with_callback_base(const char **list, u8 follow, u8 preemption, void (*evt_handler)(void *priv, int flag), void *evt_priv)
+static int tone_play_open_with_callback_base(const char **list, u8 follow, u8 preemption, void (*evt_handler)(void *priv, int flag), void *evt_priv, int sync_confirm_time)
 {
     if (follow && tone_dec) {
         struct tone_dec_list_handle *dec_list = tone_dec_list_create(tone_dec, list, preemption, evt_handler, evt_priv, NULL, NULL);
@@ -199,6 +210,9 @@ static int tone_play_open_with_callback_base(const char **list, u8 follow, u8 pr
     tone_dec_set_sin_get_hdl(tone_dec, get_sine_param_data);
 
     struct tone_dec_list_handle *dec_list = tone_dec_list_create(tone_dec, list, preemption, evt_handler, evt_priv, NULL, NULL);
+    if (dec_list) {
+        dec_list->sync_confirm_time = sync_confirm_time;
+    }
     int ret = tone_dec_list_add_play(tone_dec, dec_list);
     if (ret == false) {
         tone_play_stop();
@@ -208,6 +222,9 @@ static int tone_play_open_with_callback_base(const char **list, u8 follow, u8 pr
 }
 
 #if TCFG_TONE2TWS_ENABLE
+#include "app_task.h"
+
+static u32 tone2tws_dat_addr = 0;
 
 /*----------------------------------------------------------------------------*/
 /**@brief    tws提示音数据处理
@@ -216,12 +233,8 @@ static int tone_play_open_with_callback_base(const char **list, u8 follow, u8 pr
    @note     在任务中集中处理tws信息
 */
 /*----------------------------------------------------------------------------*/
-static void tone2tws_rx_callback_func(u32 dat_addr)
+static void tone2tws_rx_play(u32 dat_addr)
 {
-    /* printf("tone2tws_rx_callback_func\n"); */
-    if (!dat_addr) {
-        return ;
-    }
     int dat[3];
     memcpy(dat, (void *)dat_addr, sizeof(dat));
     char *single_file[2] = {NULL};
@@ -233,8 +246,47 @@ static void tone2tws_rx_callback_func(u32 dat_addr)
         single_file[0] = (char *)dat_addr;
     }
     single_file[1] = NULL;
-    tone_play_open_with_callback_base(single_file, 0, 1, NULL, NULL);
+    tone_play_open_with_callback_base(single_file, 0, 1, NULL, NULL, TONE_TWS_CONFIRM_TIME);
     free((void *)dat_addr);
+}
+
+void tone2tws_bt_task_start(u8 tone_play)
+{
+    if (tone2tws_dat_addr == 0) {
+        return ;
+    }
+    if (tone_play) {
+        // 播放蓝牙提示音，抛弃该提示音
+        free((void *)tone2tws_dat_addr);
+        tone2tws_dat_addr = 0;
+    } else {
+        // 播放该提示音
+        tone2tws_rx_play(tone2tws_dat_addr);
+        tone2tws_dat_addr = 0;
+    }
+}
+
+static void tone2tws_rx_callback_func(u32 dat_addr)
+{
+    /* printf("tone2tws_rx_callback_func\n"); */
+    if (!dat_addr) {
+        return ;
+    }
+#if TCFG_DEC2TWS_ENABLE
+    if (tone2tws_dat_addr) { // 释放旧的
+        free((void *)tone2tws_dat_addr);
+        tone2tws_dat_addr = 0;
+    }
+    if (APP_BT_TASK != app_get_curr_task()) {
+        r_printf("tone2tws task:%d ", app_get_curr_task());
+        // 该提示音一定是在蓝牙模式播放，否则代表有问题。
+        // 等返回蓝牙模式再播放
+        tone2tws_dat_addr = dat_addr;
+        return ;
+    }
+#endif
+
+    tone2tws_rx_play(dat_addr);
 }
 
 /*----------------------------------------------------------------------------*/
@@ -292,6 +344,7 @@ REGISTER_TWS_FUNC_STUB(tws_tone2tws_rx) = {
 /*----------------------------------------------------------------------------*/
 int tone_play_open_with_callback(const char **list, u8 follow, u8 preemption, void (*evt_handler)(void *priv, int flag), void *evt_priv)
 {
+    int sync_confirm_time = 0;
 #if TCFG_TONE2TWS_ENABLE
     int state = tws_api_get_tws_state();
     if (state & TWS_STA_SIBLING_CONNECTED) {
@@ -308,17 +361,19 @@ int tone_play_open_with_callback(const char **list, u8 follow, u8 preemption, vo
                     dat[0] = (u32) - 1;
                     dat[1] = (u32)name;
                     tws_api_send_data_to_sibling(dat, sizeof(dat), TWS_FUNC_ID_TONE2TWS);
+                    sync_confirm_time = TONE_TWS_CONFIRM_TIME;
                     break;
                 }
             } else if (!strcmp(tone2tws_index[i], name)) {
                 // is file name
                 tws_api_send_data_to_sibling(name, strlen(name) + 1, TWS_FUNC_ID_TONE2TWS);
+                sync_confirm_time = TONE_TWS_CONFIRM_TIME;
                 break;
             }
         }
     }
 #endif
-    return tone_play_open_with_callback_base(list, follow, preemption, evt_handler, evt_priv);
+    return tone_play_open_with_callback_base(list, follow, preemption, evt_handler, evt_priv, sync_confirm_time);
 }
 
 /*----------------------------------------------------------------------------*/

@@ -97,6 +97,16 @@ int ancs_data_sys_event_handler_specific(struct sys_event *event);
 #define BT_STATE_TWS_CONNECTED(a, b)      ancs_data_bt_state_tws_connected(a,b)
 #define SYS_EVENT_HANDLER_SPECIFIC(a)     ancs_data_sys_event_handler_specific(a)
 
+#elif BLE_CLIENT_EN
+
+#define BT_STATE_INIT()
+#define BT_STATE_SET_PAGE_SCAN_ENABLE()
+#define BT_STATE_GET_CONNECT_MAC_ADDR()
+#define BT_STATE_CANCEL_PAGE_SCAN()
+#define BT_STATE_ENTER_SOFT_POWEROFF()
+#define BT_STATE_TWS_INIT(a)
+#define BT_STATE_TWS_CONNECTED(a, b)
+#define SYS_EVENT_HANDLER_SPECIFIC(a)
 
 #else
 

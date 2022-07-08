@@ -6,6 +6,7 @@
 #include "media/includes.h"
 #include "media/audio_stream.h"
 #include "system/includes.h"
+#include "channel_switch.h"
 
 //////////////////////////////////////////////////////////////////////////////
 #define AUDIO_DEC_APP_MASK			(('A' << 24) | ('D' << 16) | ('P' << 8) | ('M' << 8))
@@ -28,6 +29,8 @@ enum {
     AUDIO_DEC_APP_EVENT_START_ERR,
     AUDIO_DEC_APP_EVENT_DEC_CLOSE,
     AUDIO_DEC_APP_EVENT_PLAY_END,
+    AUDIO_DEC_APP_EVENT_STREAM_OPEN,
+    AUDIO_DEC_APP_EVENT_STREAM_CLOSE,
 };
 
 struct audio_dec_app_file_hdl {
@@ -43,6 +46,7 @@ struct audio_dec_app_hdl {
     struct audio_stream *stream;	// 音频流
     struct audio_decoder decoder;
     struct audio_res_wait wait;
+    struct channel_switch *ch_switch;//声道变换
     struct audio_mixer_ch mix_ch;
     enum audio_channel ch_type;
     u32 status : 3;
@@ -65,6 +69,8 @@ struct audio_dec_app_hdl {
     struct audio_decoder_task 	*p_decode_task;
     struct audio_mixer 			*p_mixer;
 
+    struct audio_stream_entry 	**entries;
+
     int (*evt_cb)(void *, int event, int *param); // 事件回调
     void *evt_priv;
 
@@ -74,6 +80,9 @@ struct audio_dec_app_hdl {
 
     void *file_hdl;
     struct audio_dec_app_file_hdl *file;
+
+    int sync_confirm_time;	// tws同步时间，0:不同步
+    void *sync;
 
     void *app_hdl;	// 指向上一级句柄
 };
@@ -124,6 +133,12 @@ struct audio_dec_sine_app_hdl {
     void *priv;
 };
 
+struct audio_dec_stream_entries_hdl {
+    struct audio_stream_entry **entries_addr;
+    u16 entries_cnt;
+    u16 entries_total;
+};
+
 //////////////////////////////////////////////////////////////////////////////
 u32 audio_dec_app_get_format_by_name(char *name, struct audio_dec_format_hdl *format);
 
@@ -138,19 +153,27 @@ int audio_dec_app_get_status(struct audio_dec_app_hdl *dec); // 负数：错误
 // 检测一下hdl是否存在。true：存在
 int audio_dec_app_check_hdl(struct audio_dec_app_hdl *dec);
 
-// 默认开启可抢断同优先级解码，hdl->dec->close_by_res_put=1;
-// 开启被打断就自动close功能，hdl->dec->wait.snatch_same_prio=1;
+// 默认开启可抢断同优先级解码，hdl->dec->wait.snatch_same_prio=1;
+// 开启被打断就自动close功能，hdl->dec->close_by_res_put=1;
 struct audio_dec_file_app_hdl *audio_dec_file_app_create(char *name, u8 mix);
 int audio_dec_file_app_open(struct audio_dec_file_app_hdl *file_dec);
 void audio_dec_file_app_close(struct audio_dec_file_app_hdl *file_dec);
 
-// 默认开启可抢断同优先级解码，hdl->dec->close_by_res_put=1;
-// 开启被打断就自动close功能，hdl->dec->wait.snatch_same_prio=1;
+// 默认开启可抢断同优先级解码，hdl->dec->wait.snatch_same_prio=1;
+// 开启被打断就自动close功能，hdl->dec->close_by_res_put=1;
 struct audio_dec_sine_app_hdl *audio_dec_sine_app_create(char *name, u8 mix);
 struct audio_dec_sine_app_hdl *audio_dec_sine_app_create_by_parm(struct audio_sin_param *sin, u8 sin_num, u8 mix);
 int audio_dec_sine_app_open(struct audio_dec_sine_app_hdl *sine_dec);
 void audio_dec_sine_app_close(struct audio_dec_sine_app_hdl *sine_dec);
 void audio_dec_sine_app_probe(struct audio_dec_sine_app_hdl *sine_dec);
+extern const int config_divide_en;
+
+// sync
+void *audio_dec_app_sync_open(struct audio_dec_app_hdl *dec, int sample_rate, int output_sample_rate, u8 channels, int confirm_time);
+void audio_dec_app_sync_close(void *sync);
+struct audio_stream_entry *audio_dec_app_sync_get_entry(void *sync);
+struct audio_stream_entry *audio_dec_app_sync_get_resample_entry(void *sync);
+int audio_dec_app_sync_probe(void *sync);
 
 #endif /*_AUDIO_DEC_APP_H_*/
 

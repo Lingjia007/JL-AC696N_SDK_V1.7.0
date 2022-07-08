@@ -40,10 +40,10 @@
 
 #include "rcsp_bluetooth.h"
 #include "JL_rcsp_api.h"
+#include "btstack/btstack_event.h"
 
 #if (TCFG_BLE_DEMO_SELECT == DEF_BLE_ANCS_ADV)
 
-#include "btstack/btstack_event.h"
 #define ANCS_SUBEVENT_CLIENT_CONNECTED                              0xF0
 #define ANCS_SUBEVENT_CLIENT_NOTIFICATION                           0xF1
 #define ANCS_SUBEVENT_CLIENT_DISCONNECTED                           0xF2
@@ -508,7 +508,7 @@ static int make_set_adv_data(void)
         // Flags general discoverable, BR/EDR not supported
         0x02, 0x01, 0x06,
         // Name
-        0x05, 0x09, 'A', 'N', 'C', 'S',
+        /* 0x05, 0x09, 'A', 'N', 'C', 'S', */
         // Service Solicitation, 128-bit UUIDs - ANCS (little endian)
         0x11, 0x15, 0xD0, 0x00, 0x2D, 0x12, 0x1E, 0x4B, 0x0F, 0xA4, 0x99, 0x4E, 0xCE, 0xB5, 0x31, 0xF4, 0x05, 0x79
     };
@@ -528,8 +528,13 @@ static int make_set_adv_data(void)
     log_info("adv_data(%d):", offset);
     log_info_hexdump(buf, offset);
 #endif
+
     offset = sizeof(_adv_data);
     memcpy(adv_data, _adv_data, offset);
+
+    log_info("adv_data(%d):", offset);
+    log_info_hexdump(buf, offset);
+
     adv_data_len = offset;
     ble_op_set_adv_data(offset, buf);
     return 0;
@@ -617,6 +622,44 @@ void ble_sm_setup_init(io_capability_t io_type, u8 auth_req, uint8_t min_key_siz
     }
 }
 
+/* LISTING_START(attRead): ATT Read */
+
+// ATT Client Read Callback for Dynamic Data
+// - if buffer == NULL, don't copy data, just return size of value
+// - if buffer != NULL, copy data and return number bytes copied
+// @param offset defines start of attribute value
+static uint16_t att_read_callback(hci_con_handle_t connection_handle, uint16_t att_handle, uint16_t offset, uint8_t *buffer, uint16_t buffer_size)
+{
+
+    uint16_t  att_value_len = 0;
+    uint16_t handle = att_handle;
+
+    log_info("read_callback, handle= 0x%04x,buffer= %08x\n", handle, (u32)buffer);
+
+    switch (handle) {
+    case ATT_CHARACTERISTIC_GAP_DEVICE_NAME_01_VALUE_HANDLE:
+        att_value_len = gap_device_name_len;
+
+        if ((offset >= att_value_len) || (offset + buffer_size) > att_value_len) {
+            break;
+        }
+
+        if (buffer) {
+            memcpy(buffer, &gap_device_name[offset], buffer_size);
+            att_value_len = buffer_size;
+            log_info("\n------read gap_name: %s \n", gap_device_name);
+        }
+        break;
+
+    default:
+        break;
+    }
+
+    log_info("att_value_len= %d\n", att_value_len);
+    return att_value_len;
+
+}
+
 
 void ble_profile_init(void)
 {
@@ -627,7 +670,7 @@ void ble_profile_init(void)
 
     /* setup ATT server */
 //    att_server_init(profile_data, att_read_callback, att_write_callback);
-    att_server_init(profile_data, NULL, NULL);
+    att_server_init(profile_data, att_read_callback, NULL);
     att_server_register_packet_handler(app_packet_handler);
     /* gatt_client_register_packet_handler(packet_cbk); */
 

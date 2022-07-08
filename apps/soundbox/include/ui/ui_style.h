@@ -28,10 +28,13 @@
 #define ID_WINDOW_FM       PAGE_2
 #define ID_WINDOW_CLOCK    PAGE_3
 #define ID_WINDOW_MUSIC    PAGE_4
-#define ID_WINDOW_LINEIN   PAGE_0
+#define ID_WINDOW_LINEIN   PAGE_9
 #define ID_WINDOW_POWER_ON     PAGE_5
 #define ID_WINDOW_POWER_OFF    PAGE_6
 #define ID_WINDOW_SYS      PAGE_7
+#define ID_WINDOW_PC       PAGE_8
+#define ID_WINDOW_IDLE       (-1)
+#define ID_WINDOW_REC      PAGE_10
 #endif
 
 

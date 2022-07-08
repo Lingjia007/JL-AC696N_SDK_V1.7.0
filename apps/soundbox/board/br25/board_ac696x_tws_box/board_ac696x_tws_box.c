@@ -1,5 +1,6 @@
 #include "app_config.h"
 
+
 #ifdef CONFIG_BOARD_AC696X_TWS_BOX
 
 #include "system/includes.h"
@@ -167,7 +168,7 @@ struct adc_platform_data adc_data = {
 	.mic_ldo_isel   = TCFG_AUDIO_ADC_LDO_SEL,
 /*MIC 是否省隔直电容：
     0: 不省电容  1: 省电容 */
-	.mic_capless    = 0,
+	.mic_capless    = TCFG_MIC_CAPLESS_ENABLE,
 /*MIC免电容方案需要设置，影响MIC的偏置电压
     21:1.18K	20:1.42K 	19:1.55K 	18:1.99K 	17:2.2K 	16:2.4K 	15:2.6K		14:2.91K	13:3.05K 	12:3.5K 	11:3.73K
 	10:3.91K  	9:4.41K 	8:5.0K  	7:5.6K		6:6K		5:6.5K		4:7K		3:7.6K		2:8.0K		1:8.5K				*/
@@ -566,7 +567,11 @@ REGISTER_DEVICES(device_table) = {
     { "udisk0",   &mass_storage_ops , NULL},
 #endif
 #if TCFG_RTC_ENABLE
+#if TCFG_USE_FAKE_RTC
+    { "rtc",   &rtc_simulate_ops , (void *)&rtc_data},
+#else
     { "rtc",   &rtc_dev_ops , (void *)&rtc_data},
+#endif
 #endif
 };
 
@@ -579,7 +584,7 @@ const struct low_power_param power_param = {
     .vddiom_lev     = TCFG_LOWPOWER_VDDIOM_LEVEL,          //强VDDIO等级,可选：2.0V  2.2V  2.4V  2.6V  2.8V  3.0V  3.2V  3.6V
     .vddiow_lev     = TCFG_LOWPOWER_VDDIOW_LEVEL,          //弱VDDIO等级,可选：2.1V  2.4V  2.8V  3.2V
 	.osc_type       = OSC_TYPE_BT_OSC ,
-#if TCFG_RTC_ENABLE
+#if TCFG_USE_FAKE_RTC
 	.fake_rtc  = 1,
 #endif
 };
@@ -591,7 +596,7 @@ struct port_wakeup port0 = {
     .pullup_down_enable = ENABLE,                            //配置I/O 内部上下拉是否使能
     .edge       = FALLING_EDGE,                            //唤醒方式选择,可选：上升沿\下降沿
     .attribute  = BLUETOOTH_RESUME,                        //保留参数
-    .iomap      = IO_PORTB_01,                             //唤醒口选择
+    .iomap      = IO_PORTA_06,                             //唤醒口选择
 };
 
 const struct sub_wakeup sub_wkup = {
@@ -705,42 +710,6 @@ static void board_devices_init(void)
 	return;
 }
 
-void adkey_reuse_exit_callback(u32 ch)//adkey复用，把IO设置为led模式
-{
-#if TCFG_ADKEY_LED_IO_REUSE
-	if(ch == TCFG_ADKEY_AD_CHANNEL){
-
-		gpio_set_pull_up(TCFG_ADKEY_PORT,1);
-		gpio_set_pull_down(TCFG_ADKEY_PORT,1);
-		gpio_set_die(TCFG_ADKEY_PORT,1);
-		gpio_set_output_value(TCFG_ADKEY_PORT,1);
-		gpio_set_direction(TCFG_ADKEY_PORT,0);
-
-	}
-
-#endif
-
-
-}
-void adkey_reuse_enter_callback(u32 ch)//adkey复用，把IO设置为adkey模式
-{
-#if TCFG_ADKEY_LED_IO_REUSE
-	if(ch == TCFG_ADKEY_AD_CHANNEL){
-
-		gpio_set_die(TCFG_ADKEY_PORT, 0);
-		gpio_set_direction(TCFG_ADKEY_PORT, 1);
-		gpio_set_pull_down(TCFG_ADKEY_PORT, 0);
-		if (TCFG_ADKEY_EXTERN_UP_ENABLE) {
-			gpio_set_pull_up(TCFG_ADKEY_PORT, 0);
-		} else {
-			gpio_set_pull_up(TCFG_ADKEY_PORT, 1);
-		}
-
-	}
-
-
-#endif
-}
 
 void uartSendInit();
 extern void alarm_init();
@@ -765,9 +734,6 @@ void board_init()
 	dev_manager_init();
 	board_devices_init();
 
-#if TCFG_ADKEY_LED_IO_REUSE
-	adkey_reuse_set_callback(adkey_reuse_enter_callback,adkey_reuse_exit_callback);
-#endif
 
 	if(get_charge_online_flag()){
     	power_set_mode(PWR_LDO15);
@@ -808,6 +774,8 @@ void board_set_soft_poweroff(void)
 {
     u32 porta_value = 0xffff;
     u32 portb_value = 0xfffe;
+
+    gpio_write(MIC_HW_IO, 0);
 
     key_wakeup_enable();
     gpio_dir(GPIOA, 0, 16, porta_value, GPIO_OR);

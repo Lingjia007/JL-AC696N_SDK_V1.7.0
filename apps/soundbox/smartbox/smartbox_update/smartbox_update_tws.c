@@ -7,7 +7,6 @@
 #include "update_loader_download.h"
 #include "system/task.h"
 #include "system/timer.h"
-//#include "generic/lbuf.h"
 #include "init.h"
 #include "smartbox_update_tws.h"
 #include "dual_bank_updata_api.h"

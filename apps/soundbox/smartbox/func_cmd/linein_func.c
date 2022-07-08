@@ -7,15 +7,14 @@
 
 #include "app_msg.h"
 #include "key_event_deal.h"
-#include "linein/linein.h"
-#include "tone_player.h"
 
 #if SMART_BOX_EN
 
-#if TCFG_APP_LINEIN_EN
+#if (TCFG_APP_LINEIN_EN && !SOUNDCARD_ENABLE)
+#include "linein/linein.h"
+#include "tone_player.h"
 
 #define LINEIN_INFO_ATTR_STATUS		(0)
-
 bool linein_func_set(void *priv, u8 *data, u16 len)
 {
     if (0 != tone_get_status()) {
@@ -43,7 +42,7 @@ u32 linein_func_get(void *priv, u8 *buf, u16 buf_size, u32 mask)
     return offset;
 }
 
-void smartbot_linein_msg_deal(int msg, u8 ret)
+void smartbox_linein_msg_deal(int msg, u8 ret)
 {
     struct smartbox *smart = smartbox_handle_get();
     if (smart == NULL) {
@@ -62,7 +61,12 @@ void smartbot_linein_msg_deal(int msg, u8 ret)
     }
 }
 
-
+void linein_func_stop(void)
+{
+    if (linein_get_status()) {
+        app_task_put_key_msg(KEY_MUSIC_PP, 0);
+    }
+}
 
 
 
@@ -79,7 +83,17 @@ u32 linein_func_get(void *priv, u8 *buf, u16 buf_size, u32 mask)
     return 0;
 }
 
+void smartbox_linein_msg_deal(int msg, u8 ret)
+{
+
+}
+
 void smartbot_linein_msg_deal(int msg)
+{
+
+}
+
+void linein_func_stop(void)
 {
 
 }

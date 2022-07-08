@@ -13,7 +13,6 @@
 /* #define LOG_DUMP_ENABLE */
 #define LOG_CLI_ENABLE
 #include "debug.h"
-#if TCFG_PC_ENABLE
 static const u8 sHIDDescriptor[] = {
 //HID
     //InterfaceDeszcriptor:
@@ -29,11 +28,10 @@ static const u8 sHIDDescriptor[] = {
     0x00,                      // Procotol, 0 None, 1 Keyboard, 2 Mouse
     0x00,                      // Interface Name
 
-
     //HIDDescriptor:
     0x09,                      // bLength
     USB_HID_DT_HID,            // bDescriptorType, HID Descriptor
-    0x01, 0x02,                // bcdHID, HID Class Specification release NO.
+    0x00, 0x01,                // bcdHID, HID Class Specification release NO.
     0x00,                      // bCuntryCode, Country localization (=none)
     0x01,                       // bNumDescriptors, Number of descriptors to follow
     0x22,                       // bDescriptorType, Report Desc. 0x22, Physical Desc. 0x23
@@ -46,7 +44,7 @@ static const u8 sHIDDescriptor[] = {
     USB_DIR_IN | HID_EP_IN,     // bEndpointAddress
     USB_ENDPOINT_XFER_INT,      // Interrupt
     LOBYTE(MAXP_SIZE_HIDIN), HIBYTE(MAXP_SIZE_HIDIN),// Maximum packet size
-    0x01,     // Poll every 10msec seconds
+    10,     // Poll every 10msec seconds
 
 //@Endpoint Descriptor:
     /* USB_DT_ENDPOINT_SIZE,       // bLength
@@ -136,14 +134,6 @@ static void hid_reset(struct usb_device_t *usb_device, u32 itf)
     usb_disable_ep(usb_id, HID_EP_OUT);
 #else
     hid_endpoint_init(usb_device, itf);
-    /* u32 reg; */
-    /* reg = usb_read_txcsr(usb_id, HID_EP_IN); */
-    /* reg |= TXCSRP_ClrDataTog | TXCSRP_FlushFIFO;  */
-    /* usb_write_txcsr(usb_id, HID_EP_IN, reg); */
-    /*  */
-    /* reg = usb_read_rxcsr(usb_id, HID_EP_OUT); */
-    /* reg |= RXCSRP_ClrDataTog | RXCSRP_FlushFIFO; */
-    /* usb_write_rxcsr(usb_id, HID_EP_OUT, reg); */
 #endif
 }
 static u32 hid_itf_hander(struct usb_device_t *usb_device, struct usb_ctrlrequest *req)
@@ -276,5 +266,4 @@ void hid_test(struct usb_device_t *usb_device)
         tx_count = 0;
     }
 }
-#endif
 

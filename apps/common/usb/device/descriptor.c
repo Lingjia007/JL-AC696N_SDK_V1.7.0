@@ -11,8 +11,6 @@
 
 #include "app_config.h"
 
-#if TCFG_PC_ENABLE
-
 static const u8 sDeviceDescriptor[] = { //<Device Descriptor
     USB_DT_DEVICE_SIZE,      // bLength: Size of descriptor
     USB_DT_DEVICE,       // bDescriptorType: Device
@@ -89,7 +87,7 @@ static const u8 sConfigDescriptor[] = {	//<Config Descriptor
 #else
     0x80,    //Attributes:Bus Power
 #endif
-    200,     //MaxPower = 200*2ma
+    50,     //MaxPower * 2ma
 };
 static const u8 serial_string[] = {
     0x22, 0x03, 0x30, 0x00, 0x30, 0x00, 0x30, 0x00, 0x30, 0x00, 0x36, 0x00, 0x46, 0x00, 0x36, 0x00,
@@ -169,5 +167,4 @@ const u8 *usb_get_string_desc(u32 id)
     }
     return NULL;
 }
-#endif
 

@@ -29,6 +29,7 @@
 
 
 const struct __dev_reg dev_reg[] = {
+#if SDFILE_STORAGE && TCFG_CODE_FLASH_ENABLE
     //内置flash
     {
         /*logo*/			SDFILE_DEV,
@@ -39,6 +40,8 @@ const struct __dev_reg dev_reg[] = {
         /*bs_root_path*/	NULL,
         /*fs_type*/			"sdfile"
     },
+#endif
+#if FLASH_INSIDE_REC_ENABLE
     //内置录音
     {
         /*logo*/			"rec_sdfile",
@@ -49,6 +52,8 @@ const struct __dev_reg dev_reg[] = {
         /*bs_root_path*/	NULL,
         /*fs_type*/			"rec_sdfile"
     },
+#endif
+#if (TCFG_SD0_ENABLE)
     //sd0
     {
         /*logo*/			"sd0",
@@ -59,6 +64,8 @@ const struct __dev_reg dev_reg[] = {
         /*bs_root_path*/	SD0_BS_ROOT_PATH,
         /*fs_type*/			"fat"
     },
+#endif
+#if (TCFG_SD1_ENABLE)
     //sd1
     {
         /*logo*/			"sd1",
@@ -69,6 +76,8 @@ const struct __dev_reg dev_reg[] = {
         /*bs_root_path*/	SD1_BS_ROOT_PATH,
         /*fs_type*/			"fat"
     },
+#endif
+#if (TCFG_UDISK_ENABLE)
     //u盘
     {
         /*logo*/			"udisk0",
@@ -79,6 +88,8 @@ const struct __dev_reg dev_reg[] = {
         /*bs_root_path*/	UDISK0_BS_ROOT_PATH,
         /*fs_type*/			"fat"
     },
+#endif
+#if (TCFG_SD0_ENABLE && TCFG_RECORD_FOLDER_DEV_ENABLE)
     //sd0录音文件夹分区
     {
         /*logo*/			"sd0_rec",
@@ -89,6 +100,8 @@ const struct __dev_reg dev_reg[] = {
         /*bs_root_path*/	NULL,
         /*fs_type*/			"fat"
     },
+#endif
+#if (TCFG_SD1_ENABLE && TCFG_RECORD_FOLDER_DEV_ENABLE)
     //sd1录音文件夹分区
     {
         /*logo*/			"sd1_rec",
@@ -99,6 +112,8 @@ const struct __dev_reg dev_reg[] = {
         /*bs_root_path*/	NULL,
         /*fs_type*/			"fat"
     },
+#endif
+#if (TCFG_UDISK_ENABLE && TCFG_RECORD_FOLDER_DEV_ENABLE)
     //u盘录音文件夹分区
     {
         /*logo*/			"udisk0_rec",
@@ -109,6 +124,8 @@ const struct __dev_reg dev_reg[] = {
         /*bs_root_path*/	NULL,
         /*fs_type*/			"fat"
     },
+#endif
+#if TCFG_NOR_FAT
     //外挂fat分区
     {
         /*logo*/			"fat_nor",
@@ -119,6 +136,8 @@ const struct __dev_reg dev_reg[] = {
         /*bs_root_path*/	NULL,
         /*fs_type*/			"fat"
     },
+#endif
+#if TCFG_NOR_FS
     //外挂flash资源分区
     {
         /*logo*/			"res_nor",
@@ -129,6 +148,8 @@ const struct __dev_reg dev_reg[] = {
         /*bs_root_path*/	NULL,
         /*fs_type*/			"nor_sdfile"
     },
+#endif
+#if TCFG_NOR_REC
     ///外挂录音分区
     {
         /*logo*/			"rec_nor",
@@ -137,8 +158,9 @@ const struct __dev_reg dev_reg[] = {
         /*bs_storage_path*/	NULL,
         /*root_path*/		"storage/rec_nor/C/",
         /*bs_root_path*/	NULL,
-        /*fs_type*/			"nor_fs"
+        /*fs_type*/			"rec_fs"
     },
+#endif
     {
         /*logo*/			"nor_ui",
         /*name*/			"nor_ui",
@@ -148,6 +170,7 @@ const struct __dev_reg dev_reg[] = {
         /*bs_root_path*/	NULL,
         /*fs_type*/			"nor_sdfile"
     },
+#if TCFG_VIR_UDISK_ENABLE
     // 虚拟U盘
     {
         /*logo*/			"vir_udisk0",
@@ -158,6 +181,19 @@ const struct __dev_reg dev_reg[] = {
         /*bs_root_path*/	NULL,
         /*fs_type*/			"fat"
     },
+#endif
+#if TCFG_VIRFAT_FLASH_ENABLE
+    //flash 虚拟fat
+    {
+        /*logo*/			"virfat_flash",
+        /*name*/			"virfat_flash",
+        /*storage_path*/	"storage/virfat_flash",
+        /*bs_storage_path*/	NULL,
+        /*root_path*/		"storage/virfat_flash/C/",
+        /*bs_root_path*/	NULL,
+        /*fs_type*/			"sdfile_fat"
+    },
+#endif
     //<新加设备参数请在reg end前添加!!
     //<reg end
     {

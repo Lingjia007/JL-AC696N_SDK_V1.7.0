@@ -13,6 +13,8 @@ enum {
     MIC_EFFECT_CONFIG_HOWLING,
     MIC_EFFECT_CONFIG_FILT,
     MIC_EFFECT_CONFIG_EQ,
+    MIC_EFFECT_CONFIG_ENERGY_DETECT,
+    MIC_EFFECT_CONFIG_SOFT_SRC,
 };
 
 
@@ -25,6 +27,7 @@ struct __mic_stream_parm {
     u16 sample_rate;
     u16 point_unit;
     u16	dac_delay;
+    u16 mic_gain;
 };
 
 typedef struct __mic_stream mic_stream;
@@ -34,5 +37,5 @@ mic_stream *mic_stream_creat(struct __mic_stream_parm *parm);
 void mic_stream_destroy(mic_stream **hdl);
 bool mic_stream_start(mic_stream  *stream);
 void mic_stream_set_output(struct __mic_stream  *stream, void *priv, u32(*func)(void *priv, void *in, void *out, u32 inlen, u32 outlen));
-
+void mic_stream_set_gain(struct __mic_stream  *stream, u8 gain);
 #endif// __MIC_STREAM_H__

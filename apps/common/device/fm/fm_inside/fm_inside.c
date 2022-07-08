@@ -82,7 +82,7 @@ void fm_inside_mute(void *priv, u8 flag)
         fm_dig_mute(flag);
     }
 
-    fm_inside_int_set(!flag);
+    //fm_inside_int_set(!flag);
 
     if (!flag) {
         /* os_time_dly(3); */

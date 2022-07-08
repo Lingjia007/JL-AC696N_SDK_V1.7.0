@@ -1,6 +1,7 @@
 #include "ui/ui.h"
 #include "app_config.h"
 #include "ui/ui_style.h"
+#include "ui/ui_api.h"
 #include "app_task.h"
 #include "system/timer.h"
 #include "key_event_deal.h"
@@ -103,15 +104,6 @@ static void timer_add_update(void *p)
     struct utime time_r;
     struct sys_time current_time;
     dev_ioctl(__this->dev_handle, IOCTL_GET_SYS_TIME, (u32)&current_time);
-#if 0
-    printf("rtc_read_sys_time: %d-%d-%d %d:%d:%d\n",
-           current_time.year,
-           current_time.month,
-           current_time.day,
-           current_time.hour,
-           current_time.min,
-           current_time.sec);
-#endif
 
     time_r.year = current_time.year;//, jiffies /1 %3000;
     time_r.month = current_time.month;//jiffies /2 %12;
@@ -123,7 +115,6 @@ static void timer_add_update(void *p)
 
     if (ui_get_disp_status_by_id(CLOCK_TIME_YMD) > 0) {
         ui_time_update_by_id(CLOCK_TIME_YMD, &time_r);
-        /* printf(">>%s %d\n",__FUNCTION__,ui_get_disp_status_by_id(CLOCK_TIME_YMD)); */
     }
 
     if (ui_get_disp_status_by_id(CLOCK_TIME_HMS) > 0) {
@@ -141,7 +132,7 @@ static int clock_mode_onchange(void *ctr, enum element_change_event e, void *arg
     switch (e) {
     case ON_CHANGE_INIT:
         puts("\n***clock_mode_onchange***\n");
-        key_ui_takeover(1);
+        /* key_ui_takeover(1); */
 
         if (!__this) {
             __this =  zalloc(sizeof(struct rtc_ui_opr));
@@ -231,12 +222,13 @@ static int clock_layout_onkey(void *ctr, struct element_key_event *e)
     case KEY_VOLUME_INC:
     case KEY_VOLUME_DEC:
         if (ui_get_disp_status_by_id(CLOCK_VOL_LAYOUT) <= 0) {
+            ui_hide(CLOCK_LAYOUT);
             ui_show(CLOCK_VOL_LAYOUT);
         }
         break;
     case KEY_MODE:
-        ui_hide_main(ID_WINDOW_CLOCK);
-        ui_show_main(ID_WINDOW_MAIN);
+        ui_hide_curr_main();
+        ui_show_main(ID_WINDOW_SYS);
         break;
     case KEY_POWER_START:
     case KEY_POWER:
@@ -309,15 +301,24 @@ static void clock_vol_lay_timeout(void *p)
     int id = (int)(p);
     if (ui_get_disp_status_by_id(id) == TRUE) {
         ui_hide(id);
+        ui_show(CLOCK_LAYOUT);
     }
     vol_timer = 0;
 }
 
 
+static void vol_init(int id)
+{
+    struct unumber num;
+    num.type = TYPE_NUM;
+    num.numbs =  1;
+    num.number[0] = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);
+    ui_number_update_by_id(CLOCK_VOL_NUM, &num);
+}
+
 static int clock_vol_layout_onchange(void *ctr, enum element_change_event e, void *arg)
 {
     struct layout *layout = (struct layout *)ctr;
-    struct unumber num;
     switch (e) {
     case ON_CHANGE_INIT:
         if (!vol_timer) {
@@ -326,9 +327,8 @@ static int clock_vol_layout_onchange(void *ctr, enum element_change_event e, voi
         break;
 
     case ON_CHANGE_FIRST_SHOW:
-        num.numbs =  1;
-        num.number[0] = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);
-        ui_number_update_by_id(CLOCK_VOL_NUM, &num);
+        ui_set_call(vol_init, 0);
+        /* ui_number_update_by_id(CLOCK_VOL_NUM,&num); */
         break;
 
     case ON_CHANGE_SHOW_POST:
@@ -366,6 +366,7 @@ static int clock_vol_layout_onkey(void *ctr, struct element_key_event *e)
     case KEY_VOLUME_INC:
         app_audio_volume_up(1);
         vol = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);
+        num.type = TYPE_NUM;
         num.numbs =  1;
         num.number[0] = vol;
         ui_number_update_by_id(CLOCK_VOL_NUM, &num);
@@ -374,6 +375,7 @@ static int clock_vol_layout_onkey(void *ctr, struct element_key_event *e)
     case KEY_VOLUME_DEC:
         app_audio_volume_down(1);
         vol = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);
+        num.type = TYPE_NUM;
         num.numbs =  1;
         num.number[0] = vol;
         ui_number_update_by_id(CLOCK_VOL_NUM, &num);
@@ -765,6 +767,13 @@ static int menu_sys_time_set()
                          时钟置布局控件
  ************************************************************/
 //是时钟初始化消息入口
+static void __time_set_switch_init(int id)
+{
+    __time_set_switch(DIR_SET, "year");//设置默认高亮的选项,可以是year day
+    /* __time_set_switch(DIR_SET, NULL); */
+}
+
+
 static int time_layout_onchange(void *ctr, enum element_change_event e, void *arg)
 {
     struct layout *layout = (struct layout *)ctr;
@@ -780,8 +789,7 @@ static int time_layout_onchange(void *ctr, enum element_change_event e, void *ar
         break;
     case ON_CHANGE_FIRST_SHOW:
         puts("time_layout_onchange ON_CHANGE_FIRST_SHOW.\n");
-        __time_set_switch(DIR_SET, "year");//设置默认高亮的选项,可以是year day
-        /* __time_set_switch(DIR_SET, NULL); */
+        ui_set_call(__time_set_switch_init, 0);
 
         break;
     default:
@@ -927,7 +935,16 @@ static struct time_setting alm_set_table[] = {
 
 struct alm_data_rep alm_rep[] = {
     {E_ALARM_MODE_ONCE,  0},
+    //只响应一次
     {E_ALARM_MODE_EVERY_DAY,  0xff},
+    //每天
+    {
+        E_ALARM_MODE_EVERY_MONDAY | E_ALARM_MODE_EVERY_TUESDAY | \
+        E_ALARM_MODE_EVERY_WEDNESDAY | E_ALARM_MODE_EVERY_THURSDAY | \
+        E_ALARM_MODE_EVERY_FRIDAY,  BIT(1) | BIT(2) | BIT(3) | BIT(4) | BIT(5)
+    },
+    //工作日
+
     {E_ALARM_MODE_EVERY_SUNDAY,  BIT(0)},
     {E_ALARM_MODE_EVERY_MONDAY,  BIT(1)},
     {E_ALARM_MODE_EVERY_TUESDAY,  BIT(2)},
@@ -935,6 +952,7 @@ struct alm_data_rep alm_rep[] = {
     {E_ALARM_MODE_EVERY_THURSDAY,  BIT(4)},
     {E_ALARM_MODE_EVERY_FRIDAY,  BIT(5)},
     {E_ALARM_MODE_EVERY_SATURDAY,  BIT(6)},
+    //独立日
 };
 
 
@@ -1008,8 +1026,8 @@ static u8 __alm_set_reset(void)
     T_ALARM alarm;
     alm_set_p = 0xff;
     alarm_get_info(&alarm, 0);
-    alm_set_table[0].time_value = alarm.time.bHour;
-    alm_set_table[1].time_value = alarm.time.bMin;
+    alm_set_table[0].time_value = alarm.time.hour;
+    alm_set_table[1].time_value = alarm.time.min;
 
     for (int i = 0; i < sizeof(alm_rep) / sizeof(alm_rep[0]); i++) {
         if (alm_rep[i].rep_set == alarm.mode) {
@@ -1077,7 +1095,7 @@ static u8 __alm_set_value(enum set_mod mod, u16 value)
             break;
         case 2: /* rep */
             value = alm_set_table[alm_set_p].time_value + 1;
-            if (value >  8) {
+            if (value >= sizeof(alm_rep) / sizeof(alm_rep[0])) {
                 value = 0;
             }
             break;
@@ -1108,10 +1126,10 @@ static u8 __alm_set_value(enum set_mod mod, u16 value)
                 value--;
             }
             break;
-        case 2:
+        case 2://rep
             value = alm_set_table[alm_set_p].time_value;
             if (value == 0) {
-                value = 8;
+                value =   sizeof(alm_rep) / sizeof(alm_rep[0]) - 1;
             } else {
                 value--;
             }
@@ -1153,8 +1171,8 @@ static int menu_sys_alm_set()
 {
     u8 index = 0;
     T_ALARM alarm;
-    alarm.time.bHour = alm_set_table[0].time_value ;
-    alarm.time.bMin  = alm_set_table[1].time_value;
+    alarm.time.hour  = alm_set_table[0].time_value ;
+    alarm.time.min   = alm_set_table[1].time_value;
     alarm.mode       = alm_rep[alm_set_table[2].time_value].rep_set;
     alarm.sw         = alm_set_table[3].time_value;
     alarm.index      = index;
@@ -1162,6 +1180,11 @@ static int menu_sys_alm_set()
     return 0;
 }
 
+
+static void __alm_set_switch_init(int id)
+{
+    __alm_set_switch(DIR_SET, NULL);
+}
 
 static int alm_layout_onchange(void *ctr, enum element_change_event e, void *arg)
 {
@@ -1178,8 +1201,7 @@ static int alm_layout_onchange(void *ctr, enum element_change_event e, void *arg
         break;
     case ON_CHANGE_FIRST_SHOW:
         puts("time_layout_onchange ON_CHANGE_FIRST_SHOW.\n");
-        /* __time_set_switch(DIR_SET, "year"); */
-        __alm_set_switch(DIR_SET, NULL);
+        ui_set_call(__time_set_switch_init, 0);
 
         break;
     default:

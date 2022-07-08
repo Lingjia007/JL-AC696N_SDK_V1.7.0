@@ -15,8 +15,10 @@ u16 get_cur_auto_power_time(void);
 
 void set_backlight_time(u16 time);
 u16 get_backlight_time(void);
+u16 get_backlight_time_item(void);
 void set_backlight_brightness(u16 brightness);
 u16 get_backlight_brightness(void);
+u16 get_backlight_brightness_item(void);
 
 void set_sys_info_reset(void);
 #endif /* _SYS_PARAM_API_H_ */

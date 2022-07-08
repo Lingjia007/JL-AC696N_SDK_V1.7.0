@@ -1,18 +1,16 @@
-#include "app_config.h"
+#include "smartbox/config.h"
+
 #include "syscfg_id.h"
-#include "smartbox_vol_setting.h"
 
 #include "smartbox_setting_sync.h"
 #include "smartbox_setting_opt.h"
 #include "le_smartbox_module.h"
-#include "smartbox/config.h"
 #include "smartbox/function.h"
 
 #include "key_event_deal.h"
 #include "audio_config.h"
 #include "bt/vol_sync.h"
-#include "app_task.h"
-#if (SMART_BOX_EN)
+#if (SMART_BOX_EN && RCSP_ADV_EQ_SET_ENABLE)
 
 static u8 vol_setting[1] = {0};
 extern int get_bt_tws_connect_status();
@@ -104,7 +102,7 @@ void smartbox_get_cur_dev_vol_info(u8 *vol_info)
     *vol_info = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);
 }
 
-void smartbox_set_vol_for_fined_device(u8 vol_flag)
+void smartbox_set_vol_for_find_device(u8 vol_flag)
 {
     static u8 vol = 0;
     static u8 state = 0;
@@ -126,9 +124,10 @@ void smartbox_set_vol_for_fined_device(u8 vol_flag)
     state = vol_flag;
 }
 
-static void smartbox_get_vol_info(u8 *vol_info)
+static int smartbox_get_vol_info(u8 *vol_info)
 {
     *vol_info = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);
+    return 0;
 }
 
 static void set_vol_info(u8 *vol_info)
@@ -146,7 +145,7 @@ static void vol_setting_sync(u8 *vol_info)
 {
 #if TCFG_USER_TWS_ENABLE
     if (get_bt_tws_connect_status()) {
-        update_smartbox_setting(BIT(ATTR_TYPE_VOL_SETTING));
+        update_smartbox_setting(ATTR_TYPE_VOL_SETTING);
     }
 #endif
 }
@@ -206,5 +205,22 @@ static SMARTBOX_SETTING_OPT vol_setting_opt = {
     .custom_sibling_setting_deal = NULL,
 };
 REGISTER_APP_SETTING_OPT(vol_setting_opt);
+
+#else
+
+bool smartbox_set_device_volume(int volume)
+{
+    return false;
+}
+
+void smartbox_get_max_vol_info(u8 *vol_info)
+{
+    *vol_info = get_max_sys_vol();
+}
+
+void smartbox_get_cur_dev_vol_info(u8 *vol_info)
+{
+    *vol_info = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);
+}
 
 #endif

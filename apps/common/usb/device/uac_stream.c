@@ -1,13 +1,15 @@
 #include "app_config.h"
 #include "system/includes.h"
 #include "printf.h"
-#if TCFG_PC_ENABLE
 #include "usb/usb_config.h"
 #include "usb/device/usb_stack.h"
 #include "usb/device/uac_audio.h"
 #include "uac_stream.h"
 #include "audio_config.h"
 #include "usb_config.h"
+#ifdef CONFIG_MEDIA_DEVELOP_ENABLE
+#include "audio_track.h"
+#endif
 
 #define LOG_TAG_CONST       USB
 #define LOG_TAG             "[USB]"
@@ -23,10 +25,20 @@
 static volatile u8 speaker_stream_is_open = 0;
 struct uac_speaker_handle {
     cbuffer_t cbuf;
+    volatile u8 need_resume;
+    u8 channel;
     void *buffer;
+    void *audio_track;
     void (*rx_handler)(int, void *, int);
 };
-#define UAC_BUFFER_SIZE     (8 * 1024)
+
+#if (SOUNDCARD_ENABLE)
+#define UAC_BUFFER_SIZE     (4 * 1024)
+#else
+#define UAC_BUFFER_SIZE     (2 * 1024)
+#endif
+
+#define UAC_BUFFER_MAX		(UAC_BUFFER_SIZE * 50 / 100)
 
 static struct uac_speaker_handle *uac_speaker = NULL;
 
@@ -67,16 +79,38 @@ void set_uac_speaker_rx_handler(void *priv, void (*rx_handler)(int, void *, int)
     }
 }
 
+int uac_speaker_stream_sample_rate(void)
+{
+#ifdef CONFIG_MEDIA_DEVELOP_ENABLE
+    if (uac_speaker && uac_speaker->audio_track) {
+        return audio_local_sample_track_rate(uac_speaker->audio_track);
+    }
+#endif
+    return 48000;
+}
+
 void uac_speaker_stream_write(const u8 *obuf, u32 len)
 {
     if (speaker_stream_is_open) {
         //write dac
+#ifdef CONFIG_MEDIA_DEVELOP_ENABLE
+        if (uac_speaker->audio_track) {
+            audio_local_sample_track_in_period(uac_speaker->audio_track, (len >> 1) / uac_speaker->channel);
+        }
+#endif
         int wlen = cbuf_write(&uac_speaker->cbuf, (void *)obuf, len);
         if (wlen != len) {
             putchar('W');
         }
         if (uac_speaker->rx_handler) {
-            uac_speaker->rx_handler(0, (void *)obuf, len);
+            if (uac_speaker->cbuf.data_len >= UAC_BUFFER_MAX) {
+                // 马上就要满了，赶紧取走
+                /*uac_speaker->need_resume = 1; //2020-12-22注:无需唤醒*/
+            }
+            if (uac_speaker->need_resume) {
+                uac_speaker->need_resume = 0;
+                uac_speaker->rx_handler(0, (void *)obuf, len);
+            }
         }
     }
 }
@@ -100,8 +134,11 @@ int uac_speaker_read(void *priv, void *data, u32 len)
             putchar('U');
         }
     }
-    local_irq_enable();
 
+    if (r_len == 0) {
+        uac_speaker->need_resume = 1;
+    }
+    local_irq_enable();
     return r_len;
 }
 
@@ -136,6 +173,10 @@ void uac_speaker_stream_open(u32 samplerate, u32 ch)
 
         uac_speaker->buffer = uac_rx_buffer;
 #endif
+        uac_speaker->channel = ch;
+#ifdef CONFIG_MEDIA_DEVELOP_ENABLE
+        uac_speaker->audio_track = audio_local_sample_track_open(ch, samplerate, 1000);
+#endif
     }
 
 
@@ -167,6 +208,10 @@ void uac_speaker_stream_close()
     speaker_stream_is_open = 0;
 
     if (uac_speaker) {
+#ifdef CONFIG_MEDIA_DEVELOP_ENABLE
+        audio_local_sample_track_close(uac_speaker->audio_track);
+#endif
+        uac_speaker->audio_track = NULL;
 #if USB_MALLOC_ENABLE
         if (uac_speaker->buffer) {
             free(uac_speaker->buffer);
@@ -182,17 +227,6 @@ void uac_speaker_stream_close()
     event.u.dev.value = (int)0;
 
     sys_event_notify(&event);
-}
-
-int __attribute__((weak)) uac_vol_switch(int vol)
-{
-
-    u16 valsum = vol * 32 / 100;
-
-    if (valsum > 31) {
-        valsum = 31;
-    }
-    return valsum;
 }
 
 int uac_get_spk_vol()
@@ -215,9 +249,6 @@ void uac_mute_volume(u32 type, u32 l_vol, u32 r_vol)
     event.type = SYS_DEVICE_EVENT;
     event.arg = (void *)DEVICE_EVENT_FROM_UAC;
 
-    /* int valsum = 0; */
-    /* static int lastvol = -1; */
-    int l_valsum, r_valsum;
     static u32 last_spk_l_vol = (u32) - 1, last_spk_r_vol = (u32) - 1;
     static u32 last_mic_vol = (u32) - 1;
 
@@ -230,8 +261,6 @@ void uac_mute_volume(u32 type, u32 l_vol, u32 r_vol)
             return;
         }
         last_mic_vol = l_vol;
-        l_vol /= 2;
-        l_vol += 6;
         event.u.dev.event = USB_AUDIO_SET_MIC_VOL;
         break;
     case SPK_FEATURE_UNIT_ID: //SPK
@@ -248,17 +277,8 @@ void uac_mute_volume(u32 type, u32 l_vol, u32 r_vol)
     default:
         break;
     }
-    /* valsum = uac_vol_switch(vol); */
-    /* if (lastvol == valsum) { */
-    /* return; */
-    /* } */
-    /* lastvol = valsum; */
 
-    /* event.u.dev.value = (int)valsum; */
-    l_valsum = uac_vol_switch(l_vol);
-    r_valsum = uac_vol_switch(r_vol);
-
-    event.u.dev.value = (int)(r_valsum << 16 | l_valsum);
+    event.u.dev.value = (int)(r_vol << 16 | l_vol);
     sys_event_notify(&event);
 }
 
@@ -287,11 +307,38 @@ int uac_mic_stream_read(u8 *buf, u32 len)
         l_ch += 2;
         r_ch += 2;
     }
-    /* memcpy(buf, sin_48k, len); */
+    return len;
+#elif   0
+    uac_speaker_read(NULL, buf, len);
+    const s16 sin_48k[] = {
+        0, 2139, 4240, 6270, 8192, 9974, 11585, 12998,
+        14189, 15137, 15826, 16244, 16384, 16244, 15826, 15137,
+        14189, 12998, 11585, 9974, 8192, 6270, 4240, 2139,
+        0, -2139, -4240, -6270, -8192, -9974, -11585, -12998,
+        -14189, -15137, -15826, -16244, -16384, -16244, -15826, -15137,
+        -14189, -12998, -11585, -9974, -8192, -6270, -4240, -2139
+    };
+    u16 *r_ch = (u16 *)buf;
+    r_ch++;
+    for (int i = 0; i < len / 4; i++) {
+        *r_ch = sin_48k[i];
+        r_ch += 2;
+    }
     return len;
 #else
     if (mic_tx_handler) {
+#if 1
         return mic_tx_handler(0, buf, len);
+#else
+        //16bit ---> 24bit
+        int rlen = mic_tx_handler(0, tmp_buf, len / 3 * 2);
+        rlen /= 2; //sampe point
+        for (int i = 0 ; i < rlen ; i++) {
+            buf[i * 3] = 0;
+            buf[i * 3 + 1] = tmp_buf[i * 2];
+            buf[i * 3 + 2] = tmp_buf[i * 2 + 1];
+        }
+#endif
     }
     return 0;
 #endif
@@ -336,5 +383,38 @@ void uac_mic_stream_close()
     mic_stream_is_open = 0;
     sys_event_notify(&event);
 }
-#endif
 
+_WEAK_
+s8 app_audio_get_volume(u8 state)
+{
+    return 88;
+}
+_WEAK_
+void usb_audio_demo_exit(void)
+{
+
+}
+_WEAK_
+int usb_audio_demo_init(void)
+{
+    return 0;
+}
+_WEAK_
+u8 get_max_sys_vol(void)
+{
+    return 100;
+}
+_WEAK_
+void *audio_local_sample_track_open(u8 channel, int sample_rate, int period)
+{
+    return NULL;
+}
+_WEAK_
+int audio_local_sample_track_in_period(void *c, int samples)
+{
+    return 0;
+}
+_WEAK_
+void audio_local_sample_track_close(void *c)
+{
+}

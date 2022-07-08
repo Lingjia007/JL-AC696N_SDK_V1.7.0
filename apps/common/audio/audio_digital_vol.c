@@ -92,7 +92,7 @@ dvol_handle *audio_digital_vol_open(u8 vol, u8 vol_max, u16 fade_step)
             printf("[warning]cur digital_vol(%d) > digital_vol_max(%d)!!", vol, vol_max);
         }
         dvol->vol_max 	= vol_max;
-        vol_level 			= vol * DIGITAL_VOL_MAX / vol_max;
+        vol_level 			= dvol->vol * DIGITAL_VOL_MAX / vol_max;
         dvol->vol_target = dig_vol_table[vol_level];
         dvol->vol_fade 	= dvol->vol_target;
         dvol->fade_step 	= fade_step;

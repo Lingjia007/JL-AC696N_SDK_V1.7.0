@@ -23,8 +23,8 @@
 // *****************************************************************************
 #include "system/app_core.h"
 #include "system/includes.h"
+#include "smartbox/config.h"
 
-#include "app_config.h"
 #include "app_action.h"
 
 #include "btstack/btstack_task.h"
@@ -33,23 +33,17 @@
 #include "vm.h"
 #include "app_power_manage.h"
 #include "btcontroller_modules.h"
-#include "rcsp_adv_bluetooth.h"
 #include "bt_common.h"
-/* #include "bt_tws.h" */
 #include "3th_profile_api.h"
 #include "btstack/avctp_user.h"
 #include "app_chargestore.h"
 
-#include "le_common.h"
-#include "le_rcsp_adv_module.h"
 #include "btcrypt.h"
 #include "custom_cfg.h"
 #include "smartbox_music_info_setting.h"
-#include "smartbox/config.h"
 #include "le_smartbox_adv.h"
 #include "le_smartbox_module.h"
 #include "classic/tws_api.h"
-#include "btstack_3th_protocol_user.h"
 
 #if (TCFG_BLE_DEMO_SELECT == DEF_BLE_DEMO_RCSP_DEMO)
 
@@ -288,9 +282,9 @@ static void cbk_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *p
             extern void stop_get_music_timer(u8 en);
             stop_get_music_timer(1);
 #endif
-#if (0 == BT_CONNECTION_VERIFY)
-            JL_rcsp_auth_reset();
-#endif
+            /* #if (0 == BT_CONNECTION_VERIFY) */
+            /*             JL_rcsp_auth_reset(); */
+            /* #endif */
             ble_user_cmd_prepare(BLE_CMD_ATT_SEND_INIT, 4, con_handle, 0, 0, 0);
             set_ble_work_state(BLE_ST_DISCONN);
             set_app_connect_type(TYPE_NULL);

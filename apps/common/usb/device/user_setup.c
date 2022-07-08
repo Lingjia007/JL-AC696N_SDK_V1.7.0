@@ -9,6 +9,10 @@
 #include "gpio.h"
 #include "app_config.h"
 
+#if TCFG_USB_APPLE_DOCK_EN
+#include "apple_dock/iAP.h"
+#endif
+
 #define LOG_TAG_CONST       USB
 #define LOG_TAG             "[USB]"
 #define LOG_ERROR_ENABLE
@@ -18,7 +22,6 @@
 #define LOG_CLI_ENABLE
 #include "debug.h"
 
-#if TCFG_PC_ENABLE
 static const u8 user_stirng[] = {
     24,
     0x03,
@@ -34,6 +37,16 @@ static const u8 user_stirng[] = {
     '.', 0x00,
     '0', 0x00,
 };
+
+#if TCFG_USB_APPLE_DOCK_EN
+static const u8 IAP_interface_string[]  = {
+    0x1c, 0x03,
+    //iAP Interface
+    0x69, 0x00, 0x41, 0x00, 0x50, 0x00, 0x20, 0x00, 0x49, 0x00, 0x6e, 0x00, 0x74, 0x00,
+    0x65, 0x00, 0x72, 0x00, 0x66, 0x00, 0x61, 0x00, 0x63, 0x00, 0x65, 0x00
+};
+#endif
+
 static u8 root2_testing;
 u32 usb_root2_testing()
 {
@@ -76,11 +89,18 @@ static u32 setup_endpoint(struct usb_device_t *usb_device, struct usb_ctrlreques
     u32 tx_len = 0;
     u8 *tx_payload = usb_get_setup_buffer(usb_device);
 
+#if USB_DEVICE_CLASS_CONFIG & AUDIO_CLASS
+    if (uac_setup_endpoint(usb_device, req)) {
+        return 1;
+    }
+#endif
     u32 ep = LOBYTE(req->wIndex) & 0x0f;
     if (check_ep_vaild(ep) == 0) {
         usb_set_setup_phase(usb_device, USB_EP0_SET_STALL);
         return 1;// not zero user handle this request
     }
+
+
     return 0;
 }
 static u32 setup_device(struct usb_device_t *usb_device, struct usb_ctrlrequest *req)
@@ -92,6 +112,7 @@ static u32 setup_device(struct usb_device_t *usb_device, struct usb_ctrlrequest 
         switch (HIBYTE(req->wValue)) {
         case USB_DT_STRING:
             switch (LOBYTE(req->wValue)) {
+#if USB_SLAVE_SUPPORT_AUDIO
             case SPEAKER_STR_INDEX:
             case MIC_STR_INDEX:
                 if (usb_device->bDeviceStates == USB_DEFAULT) {
@@ -101,6 +122,19 @@ static u32 setup_device(struct usb_device_t *usb_device, struct usb_ctrlrequest 
                     ret = 1;
                 }
                 break;
+#endif
+#if TCFG_USB_APPLE_DOCK_EN
+            case MSD_STR_INDEX:
+                if (apple_mfi_chip_online_lib()) {
+                    y_printf("MSD_STR_INDEX \n");
+                    usb_set_data_payload(usb_device, req, IAP_interface_string, sizeof(IAP_interface_string));
+                    apple_mfi_pass_ready_set_api();
+                    extern void apple_usb_msd_wakeup(struct usb_device_t *usb_device);
+                    apple_usb_msd_wakeup(usb_device);
+                    ret = 1;
+                    break;
+                }
+#endif
             default:
                 break;
             }
@@ -163,4 +197,3 @@ void user_setup_filter_install(struct usb_device_t *usb_device)
 {
     usb_set_setup_hook(usb_device, user_setup_filter);
 }
-#endif

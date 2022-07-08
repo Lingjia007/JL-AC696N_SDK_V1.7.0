@@ -1,11 +1,10 @@
 #include "smartbox/config.h"
 #include "smartbox/command.h"
 #include "btstack/avctp_user.h"
-#include "app_task.h"
 #include "smartbox/event.h"
 #include "system/timer.h"
-#include "btstack_3th_protocol_user.h"
 #include "le_smartbox_module.h"
+#include "smartbox_rcsp_manage.h"
 
 #if (SMART_BOX_EN)
 
@@ -35,6 +34,7 @@ void smartbox_command_send_conncecting_bt_status(u8 *addr, u8 status)
 }
 
 
+#if RCSP_ADV_FIND_DEVICE_ENABLE
 static u16 find_device_timer = 0;
 static u8 find_device_key_flag = 0;
 static void smartbox_command_send_find_device(void *priv)
@@ -59,7 +59,7 @@ u8 smartbox_find_device_key_flag_get(void)
 void smartbox_send_find_device_stop(void)
 {
     struct smartbox *smart = smartbox_handle_get();
-    if (smart == NULL || 0 == JL_rcsp_get_auth_flag()) {
+    if (smart == NULL || 0 == get_rcsp_connect_status()) {
         return ;
     }
     if (!smart->find_dev_en) {
@@ -84,25 +84,25 @@ void smartbox_stop_find_device(void *priv)
     smartbox_find_device_reset();
     smartbox_send_find_device_stop();
 
-    extern void smartbox_set_vol_for_fined_device(u8 vol_flag);
-    smartbox_set_vol_for_fined_device(find_device_key_flag);
+    extern void smartbox_set_vol_for_find_device(u8 vol_flag);
+    smartbox_set_vol_for_find_device(find_device_key_flag);
 }
 
-void find_devic_timeout_handle(u32 sec)
+void find_device_timeout_handle(u32 sec)
 {
     find_device_key_flag = 1;
     if (sec && (0 == find_device_timer)) {
         find_device_timer = sys_timeout_add(NULL, smartbox_stop_find_device, sec * 1000);
     }
 
-    extern void smartbox_set_vol_for_fined_device(u8 vol_flag);
-    smartbox_set_vol_for_fined_device(find_device_key_flag);
+    extern void smartbox_set_vol_for_find_device(u8 vol_flag);
+    smartbox_set_vol_for_find_device(find_device_key_flag);
 }
 
 void smartbox_find_device(void)
 {
     struct smartbox *smart = smartbox_handle_get();
-    if (smart == NULL || 0 == JL_rcsp_get_auth_flag()) {
+    if (smart == NULL || 0 == get_rcsp_connect_status()) {
         return ;
     }
     if (!smart->find_dev_en) {
@@ -120,6 +120,7 @@ void smartbox_find_device(void)
         smartbox_command_send_find_device(smart);
     }
 }
+#endif
 
 
 #endif//SMART_BOX_EN

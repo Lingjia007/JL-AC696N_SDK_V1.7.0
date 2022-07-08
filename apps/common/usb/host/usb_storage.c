@@ -25,7 +25,6 @@
 #define LOG_CLI_ENABLE
 #include "debug.h"
 
-#if TCFG_UDISK_ENABLE
 static int set_stor_power(struct usb_host_device *host_dev, u32 value);
 static int get_stor_power(struct usb_host_device *host_dev, u32 value);
 
@@ -65,17 +64,11 @@ static int usb_stor_force_reset(const usb_dev usb_id)
 }
 static void usb_stor_set_curlun(struct mass_storage *disk, u32 i)
 {
-#if MULTI_DISK
     disk->curlun = i;
-#endif
 }
 static int usb_stor_get_curlun(struct mass_storage *disk)
 {
-#if MULTI_DISK
     return disk->curlun;
-#else
-    return 0;
-#endif
 }
 static int usb_stor_txmaxp(struct mass_storage *disk)
 {
@@ -161,11 +154,7 @@ static void usb_init_cbw(struct device *device, u32 dir, u32 opcode, u32 length)
     struct mass_storage *disk = host_device2disk(host_dev);
 
     memset(&disk->cbw, 0x00, sizeof(struct usb_scsi_cbw));
-#if MULTI_DISK
     u32 curlun = usb_stor_get_curlun(disk);
-#else
-    u32 curlun = disk->cur_available_lun;
-#endif
     disk->cbw.dCBWSignature = CBW_SIGNATURE;
     disk->cbw.dCBWTag = rand32();
     disk->cbw.bCBWLUN = curlun;
@@ -261,7 +250,8 @@ static int _usb_stor_inquiry(struct device *device)
 
     log_info("usb_stor_inquiry disk =%x", (u32)disk);
 
-    u32 total_lun = 1;//disk->lun;
+    u32 total_lun = disk->lun;
+    u32 init_lun = 0;
 
     for (int i = 0; i <= total_lun; i ++) {
         usb_stor_set_curlun(disk, i);
@@ -299,7 +289,7 @@ static int _usb_stor_inquiry(struct device *device)
             goto __exit;
         }
 
-        /* printf_buf(&inquiry, sizeof(struct INQUIRY_DATA)); */
+        /* printf_buf(&inquiry, sizeof(struct inquiry_data)); */
         //csw
         ret = usb_bulk_only_receive(device,
                                     udisk_ep.host_epin,
@@ -317,11 +307,16 @@ static int _usb_stor_inquiry(struct device *device)
             goto __exit;
         }
         if (inquiry.PeripheralDeviceType) {
-            continue;
-        } else {
-            break;
+            if (init_lun == i) {
+                if (init_lun < total_lun) {
+                    init_lun++;
+                } else {
+                    init_lun = 0;
+                }
+            }
         }
     }
+    usb_stor_set_curlun(disk, init_lun);
 
     return DEV_ERR_NONE;
 __exit:
@@ -736,7 +731,8 @@ static int _usb_stor_read(struct device *device, void *pBuf, u32 num_lba, u32 lb
     u8 read_retry = 0;
     int ret;
     u32 rx_cnt;
-    u32 rx_len = num_lba * disk->capacity[curlun].block_size;
+    /* u32 rx_len = num_lba * disk->capacity[curlun].block_size; */
+    u32 rx_len = num_lba * 512;  //filesystem uses the fixed BLOCK_SIZE
 
     if (lba + num_lba/* - 1*/ >= disk->capacity[curlun].block_num) {
         return -DEV_ERR_OVER_CAPACITY;
@@ -855,7 +851,8 @@ static int _usb_stor_write(struct device *device, void *pBuf,  u32 num_lba, u32 
         return -DEV_ERR_NO_WRITE;
     }
 
-    u32 tx_len = num_lba * disk->capacity[curlun].block_size;
+    /* u32 tx_len = num_lba * disk->capacity[curlun].block_size; */
+    u32 tx_len = num_lba * 512;  //filesystem uses the fixed BLOCK_SIZE
 
 
     disk->dev_status = DEV_WRITE;
@@ -1056,20 +1053,16 @@ int usb_stor_init(struct device *device)
     const u32 txmaxp = usb_stor_txmaxp(disk);
     const u32 rxmaxp = usb_stor_rxmaxp(disk);
 
-    u8 lun;
+    u8 lun = 0;
     ret = get_msd_max_lun(host_dev, &lun);
     if (ret != DEV_ERR_NONE) {
-        disk->dev_status = DEV_IDLE;
+        /* disk->dev_status = DEV_IDLE; */
         /* usb_stor_force_reset(usb_id); */
         log_error("ret = %d\n", ret);
-        return ret;
+        /* return ret; */
     }
 
-#if MULTI_DISK
     disk->lun = lun;
-#else
-    disk->cur_available_lun = 0;
-#endif
 
     int retry = 5;
     while (retry) {
@@ -1103,8 +1096,9 @@ int usb_stor_init(struct device *device)
                 if ((disk->sense.SenseKey & 0x0f) !=  NO_SENSE) {
                     if (disk->sense.SenseKey == NOT_READY) {
                         os_time_dly(30);
-                        if (disk->cur_available_lun++ == lun) {
-                            disk->cur_available_lun = 0;
+                        disk->curlun++;
+                        if (disk->curlun > disk->lun) {
+                            disk->curlun = 0;
                         }
                     }
                 }
@@ -1139,7 +1133,7 @@ int usb_stor_init(struct device *device)
 
     if (ret != DEV_ERR_NONE) {
         disk->dev_status = DEV_IDLE;
-        usb_stor_force_reset(usb_id);
+        /* usb_stor_force_reset(usb_id); */
         log_error("ret = %d\n", ret);
     } else {
         /* disk->test_unit_ready_tick = sys_timer_add(device,usb_stor_tick_handle,200); */
@@ -1201,11 +1195,7 @@ static int usb_stor_ioctrl(struct device *device, u32 cmd, u32 arg)
         break;
 
     case IOCTL_GET_MAX_LUN:
-#if MULTI_DISK
         *(u32 *)arg = disk->lun;
-#else
-        *(u32 *)arg = 1;
-#endif
         break;
 
     case IOCTL_GET_CUR_LUN:
@@ -1213,11 +1203,10 @@ static int usb_stor_ioctrl(struct device *device, u32 cmd, u32 arg)
         break;
 
     case IOCTL_SET_CUR_LUN:
-#if MULTI_DISK
         if (arg > disk->lun) {
             return -EINVAL;
         }
-        usb_stor_set_curlun(arg);
+        usb_stor_set_curlun(disk, arg);
         ret = usb_stor_read_capacity(device);
         if (ret < 0) {
             log_error("usb disk unit%d is not ready", curlun);
@@ -1229,9 +1218,7 @@ static int usb_stor_ioctrl(struct device *device, u32 cmd, u32 arg)
             }
             return -EFAULT;
         }
-        usb_stor_mode_sense6(device);
-#else
-#endif
+        /* usb_stor_mode_sense6(device); */
         break;
 
     case IOCTL_CHECK_WRITE_PROTECT:
@@ -1413,17 +1400,7 @@ static bool usb_stor_online(const struct dev_node *node)
     }
     return false;
 }
-/* void usb_stor_test()
-{
 
-   struct device *device;// = (struct device *)zalloc(sizeof(struct device));
-   usb_stor_open("udisk",&device,NULL);
-
-   usb_stor_write(device,buf,1,15);
-   usb_stor_read(device,buf,1,15);
-   extern void printf_buf(u8 *buf, u32 len);
-   printf_buf(buf,512);
-} */
 const struct device_operations mass_storage_ops = {
     .init = NULL,
     .online = usb_stor_online,
@@ -1433,6 +1410,7 @@ const struct device_operations mass_storage_ops = {
     .ioctl = usb_stor_ioctrl,
     .close = usb_stor_close,
 };
+#if USB_HOST_SUPPORT_MSD
 
 static u8 usb_stor_idle_query(void)
 {
@@ -1448,4 +1426,50 @@ REGISTER_LP_TARGET(usb_stor_lp_target) = {
     .name = "udisk",
     .is_idle = usb_stor_idle_query,
 };
+#if 0
+u32 usb_host_mount(const usb_dev id, u32 retry, u32 reset_delay, u32 mount_timeout);
+extern u8 msd_test_buf[32 * 1024];
+void dump_usb_buf();
+void usb_host_test()
+{
+___usb_test:
+    usb_host_mount(0, 3, 20, 200);
+    struct device *device;
+    usb_stor_open("udisk0", &device, NULL);
+    log_info("%s---%d\n", __func__, __LINE__);
+    u32 lba = 0;
+    while (1) {
+
+        u32 *p = (u32 *)msd_test_buf;
+        u32 numOflba = sizeof(msd_test_buf) / 512;
+
+        if ((usb_stor_read(device, p, numOflba, lba)) != numOflba) {
+            printf("read error %d", lba);
+            while (1);
+        }
+#if 1
+        if (usb_stor_write(device, p, numOflba, lba) != numOflba) {
+
+            printf("write error %d", lba);
+            while (1);
+        }
+
+        if ((usb_stor_read(device, p, numOflba, lba)) != numOflba) {
+            printf("read error %d", lba);
+            while (1);
+        }
+#endif
+        for (int i = 0; i < numOflba * 512 / 4; i++) {
+            if (p[i] != (i + lba * 0x80)) {
+                printf("@lba:%x offset %x   %x != %x ", lba, i, p[i], i + lba * 0x80);
+                /* put_buf(p, numOflba * 512); */
+                /* while (1); */
+            }
+        }
+        wdt_clear();
+
+        lba += numOflba;
+    }
+}
+#endif
 #endif

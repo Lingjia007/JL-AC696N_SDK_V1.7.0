@@ -134,16 +134,22 @@ static int rtc_simulate_ioctl(struct device *device, u32 cmd, u32 arg)
     return err;
 }
 
-
-
-void app_fake_rtc_tick()
+void set_fake_rtc_tick(u64 actual_ms)
 {
 #if (defined(TCFG_USE_FAKE_RTC) && (TCFG_USE_FAKE_RTC))
-    static u8 cnt = 0;
     struct sys_time temp_time;
-    cnt++;
-    if (cnt == 2) {
-        cnt = 0;
+    u16 msec = (u16)actual_ms;
+    static u16 l_msec = 0;
+    static u8 cal_flag = 0;
+
+    l_msec += msec;
+    if (l_msec >= 1000) {
+        l_msec -= 1000;
+        cal_flag = 1;
+    }
+
+    if (cal_flag) {
+        cal_flag = 0;
         read_sys_time(&temp_time);
         if (++temp_time.sec >= 60) {
             temp_time.sec = 0;
@@ -165,14 +171,13 @@ void app_fake_rtc_tick()
         }
         write_sys_time(&temp_time);
 
-        /* printf("rtc_sys_time: %d-%d-%d %d:%d:%d\n", */
-        /*         temp_time.year, */
-        /*         temp_time.month, */
-        /*         temp_time.day, */
-        /*         temp_time.hour, */
-        /*         temp_time.min, */
-        /*         temp_time.sec); */
-        /*  */
+        printf("rtc_sys_time: %d-%d-%d %d:%d:%d\n",
+               temp_time.year,
+               temp_time.month,
+               temp_time.day,
+               temp_time.hour,
+               temp_time.min,
+               temp_time.sec);
 
         local_irq_disable();
         if (g_alarm_flag && is_the_same_time(&__this->sys_alarm_time, &__this->sys_simulate_time)) {
@@ -196,11 +201,5 @@ const struct device_operations rtc_simulate_ops = {
     .read   = NULL,
     .write  = NULL,
 };
-#else
-void app_fake_rtc_tick()
-{
-    putchar('T');
-}
-
 
 #endif

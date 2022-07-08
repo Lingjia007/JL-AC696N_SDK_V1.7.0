@@ -42,6 +42,13 @@
 #define __BANK_RF
 #endif
 
+
+#ifdef CONFIG_BANK_NUM_RF_TRIM
+#define __BANK_RF_TRIM         __BANK_NUM(CONFIG_BANK_NUM_RF_TRIM)
+#else
+#define __BANK_RF_TRIM
+#endif
+
 #ifdef CONFIG_BANK_NUM_DUT
 #define __BANK_DUT_ENTRY   __BANK_ENTRY(CONFIG_BANK_NUM_DUT)
 #define __BANK_DUT         __BANK_NUM(CONFIG_BANK_NUM_DUT)
@@ -161,6 +168,9 @@
 
 
 
+void load_overlay_code(int num);
+void bank_syscall_entry(void);
+void load_common_code(void);
 
 
 

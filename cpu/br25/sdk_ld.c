@@ -53,14 +53,15 @@ RAM_BEGIN       = RAM_LIMIT_L;
 RAM_END         = RAM_LIMIT_H;
 RAM_SIZE        = RAM_END - RAM_BEGIN;
 
-RES_RAM_BEGIN       = 0x01ffffff;
-RES_RAM_END         = 0x02800000;
-RES_RAM_SIZE        = RES_RAM_END - RES_RAM_BEGIN;
-
-#if (EQ_SECTION_MAX > 10)
-EQ_SECTION_NUM = EQ_SECTION_MAX + 3;
+#if MIC_EFFECT_EQ_EN
+MIC_EFFECT_EQ_SECTION = 8;
 #else
-EQ_SECTION_NUM = 10 + 3;
+MIC_EFFECT_EQ_SECTION = 3;
+#endif
+#if (EQ_SECTION_MAX > 10)
+EQ_SECTION_NUM = EQ_SECTION_MAX+MIC_EFFECT_EQ_SECTION;
+#else
+EQ_SECTION_NUM = 10+MIC_EFFECT_EQ_SECTION;
 #endif
 
 //=============== About BT RAM ===================
@@ -71,7 +72,6 @@ MEMORY
 {
 	code0(rx)    	  : ORIGIN =  0x1E00120,  LENGTH = CONFIG_FLASH_SIZE
 	ram0(rwx)         : ORIGIN =  RAM_BEGIN, LENGTH = RAM_SIZE
-	res_ram(rwx)      : ORIGIN =  RES_RAM_BEGIN, LENGTH = RES_RAM_SIZE
 }
 
 
@@ -154,12 +154,16 @@ SECTIONS
         /* storage_device_begin = .; */
         /* KEEP(*(.storage_device)) */
         /* storage_device_end = .; */
+#if  (!TCFG_LED7_RUN_RAM)
+		. = ALIGN(4);
+        *(.gpio_ram)
+		. = ALIGN(4);
+        *(.LED_code)
+		. = ALIGN(4);
+        *(.LED_const)
+#endif
+		. = ALIGN(4);
 
-		. = ALIGN(4);
-		ui_main_begin = .;
-		KEEP(*(.ui_main))
-		ui_main_end = .;
-		. = ALIGN(4);
 
 		/********maskrom arithmetic ****/
         *(.bfilt_code)
@@ -170,12 +174,23 @@ SECTIONS
 
         *(.tech_lib.aec.text)
 
-#if TCFG_APP_BT_EN
 		. = ALIGN(4);
 		#include "btstack/btstack_lib_text.ld"
-#endif
 		. = ALIGN(4);
 		#include "system/system_lib_text.ld"
+
+		. = ALIGN(4);
+	    update_target_begin = .;
+	    PROVIDE(update_target_begin = .);
+	    KEEP(*(.update_target))
+	    update_target_end = .;
+	    PROVIDE(update_target_end = .);
+		. = ALIGN(4);
+
+        . = ALIGN(4);
+		*(.ui_ram)
+		. = ALIGN(4);
+        #include "ui/ui/ui.ld"
 		. = ALIGN(4);
 		*(.mp2_encode_code)
 		*(.mp2_encode_const)
@@ -263,10 +278,8 @@ SECTIONS
         . = ALIGN(4);
         *(.data*)
 
-#if TCFG_APP_BT_EN
         . = ALIGN(4);
 		#include "btstack/btstack_lib_data.ld"
-#endif
         . = ALIGN(4);
 		#include "system/system_lib_data.ld"
 		. = ALIGN(4);
@@ -287,10 +300,8 @@ SECTIONS
         *(.sd0_var)
         *(.sd1_var)
         *(.dac_buff)
-#if TCFG_APP_BT_EN
 		. = ALIGN(4);
 		#include "btstack/btstack_lib_bss.ld"
-#endif
         . = ALIGN(4);
 		#include "system/system_lib_bss.ld"
         . = ALIGN(4);
@@ -347,13 +358,24 @@ SECTIONS
         *(.os_critical_code)
         *(.os_rewrite_code)
         *(.volatile_ram_code)
+        *(.chargebox_code)
 
+        *(.fat_data_code)
 		. = ALIGN(4);
         _SPI_CODE_START = . ;
         *(.spi_code)
 		. = ALIGN(4);
         _SPI_CODE_END = . ;
 
+#if  (TCFG_LED7_RUN_RAM)
+		. = ALIGN(4);
+        *(.gpio_ram)
+		. = ALIGN(4);
+        *(.LED_code)
+		. = ALIGN(4);
+        *(.LED_const)
+#endif
+		. = ALIGN(4);
     	data_code_end = .;
 	} > ram0
 
@@ -368,7 +390,7 @@ SECTIONS
 			*(.cvsd_const)
 			*(.cvsd_code)
 
-			*(.aec_bss_id)
+			KEEP(*(.aec_bss_id))
 			o_aec_end = .;
 
             *(.cvsd_codec)
@@ -434,7 +456,7 @@ SECTIONS
 			*(.mp3_const)
 			*(.mp3_code)
 #endif
-			*(.mp3_bss_id)
+			KEEP(*(.mp3_bss_id))
 			o_mp3_end = .;
 
 			*(.mp3_mem)
@@ -455,7 +477,7 @@ SECTIONS
 			*(.wma_const)
 			*(.wma_code)
 #endif
-			*(.wma_bss_id)
+			KEEP(*(.wma_bss_id))
 			o_wma_end = .;
 
 			*(.wma_mem)
@@ -466,11 +488,13 @@ SECTIONS
 		.overlay_wav
 		{
 
+			KEEP(*(.wav_bss_id))
+			o_wav_end = .;
+
 			*(.wav_dec_data)
 
 			*(.wav_data)
 
-			*(.wav_bss_id)
 
 			*(.wav_bss)
 			*(.wav_dec_bss)
@@ -480,17 +504,21 @@ SECTIONS
 		}
 		.overlay_ape
         {
+			KEEP(*(.ape_bss_id))
+			o_ape_end = .;
+
             *(.ape_mem)
             *(.ape_ctrl_mem)
 			*(.ape_dec_data)
 			*(.ape_dec_bss)
 
-			*(.ape_bss_id)
-
 			*(.ape_data)
 		}
 		.overlay_flac
         {
+			KEEP(*(.flac_bss_id))
+			o_flac_end = .;
+
             *(.flac_mem)
             *(.flac_ctrl_mem)
 			*(.flac_dec_data)
@@ -501,6 +529,9 @@ SECTIONS
 		}
 		.overlay_m4a
         {
+			KEEP(*(.m4a_bss_id))
+			o_m4a_end = .;
+
             *(.m4a_mem)
             *(.m4a_ctrl_mem)
 			*(.m4a_dec_data)
@@ -519,11 +550,17 @@ SECTIONS
 
 		.overlay_amr
         {
+			KEEP(*(.amr_bss_id))
+			o_amr_end = .;
+
             *(.amr_mem)
             *(.amr_ctrl_mem)
 		}
 		.overlay_dts
         {
+			KEEP(*(.dts_bss_id))
+			o_dts_end = .;
+
             *(.dts_mem)
             *(.dts_ctrl_mem)
 			*(.dts_dec_data)
@@ -533,7 +570,7 @@ SECTIONS
 		.overlay_fm
 		{
 			*(.fm_code)
-			*(.fm_bss_id)
+			KEEP(*(.fm_bss_id))
 			o_fm_end = .;
 			*(.fm_mem)
 			*(.linein_pcm_mem)
@@ -630,24 +667,13 @@ SECTIONS
 	_HEAP_BEGIN = .;
 	_HEAP_END = RAM_END;
 
-#if (TCFG_APP_BT_EN==0)
-	. = ORIGIN(res_ram);
-	.unuse ALIGN(32):
-	{
-		#include "btstack/unuse_btstack_lib.ld"
-		#include "btctrler/unuse_btctler_lib.ld"
-	} > res_ram
-
-#endif
 
 }
 
 #include "update/update.ld"
 #include "media/media.ld"
 #include "driver/cpu/br25/driver_lib.ld"
-#if TCFG_APP_BT_EN
 #include "btctrler/port/br25/btctler_lib.ld"
-#endif
 
 //================== Section Info Export ====================//
 text_begin  = ADDR(.text);
@@ -676,27 +702,27 @@ aec_size =  o_aec_end - aec_addr;
 
 wav_addr = ADDR(.overlay_wav);
 wav_begin = aec_begin + aec_size;
-wav_size =  SIZEOF(.overlay_wav);
+wav_size = o_wav_end - wav_addr;
 
 ape_addr = ADDR(.overlay_ape);
 ape_begin = wav_begin + wav_size;
-ape_size =  SIZEOF(.overlay_ape);
+ape_size =  o_ape_end - ape_addr;
 
 flac_addr = ADDR(.overlay_flac);
 flac_begin = ape_begin + ape_size;
-flac_size =  SIZEOF(.overlay_flac);
+flac_size = o_flac_end - flac_addr;
 
 m4a_addr = ADDR(.overlay_m4a);
 m4a_begin = flac_begin + flac_size;
-m4a_size =  SIZEOF(.overlay_m4a);
+m4a_size = o_m4a_end - m4a_addr;
 
 amr_addr = ADDR(.overlay_amr);
 amr_begin = m4a_begin + m4a_size;
-amr_size =  SIZEOF(.overlay_amr);
+amr_size = o_amr_end - amr_addr;
 
 dts_addr = ADDR(.overlay_dts);
 dts_begin = amr_begin + amr_size;
-dts_size =  SIZEOF(.overlay_dts);
+dts_size = o_dts_end - dts_addr;
 
 fm_addr = ADDR(.overlay_fm);
 fm_begin = dts_begin + dts_size;

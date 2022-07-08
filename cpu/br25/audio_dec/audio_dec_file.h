@@ -11,7 +11,14 @@
 #include "music/music_decrypt.h"
 #include "music/music_id3.h"
 
+#include "application/audio_pitchspeed.h"
+#include "application/audio_surround.h"
+#include "application/audio_vbass.h"
+
+
 #define FILE_DEC_REPEAT_EN			0 // 无缝循环播放
+
+#define FILE_DEC_AB_REPEAT_EN		0 // AB点复读
 
 enum {
     FILE_DEC_STREAM_CLOSE = 0,
@@ -25,11 +32,18 @@ struct file_dec_hdl {
     struct audio_mixer_ch mix_ch;	// 叠加句柄
     struct audio_eq_drc *eq_drc;//eq drc句柄
     struct audio_dec_breakpoint *dec_bp; // 断点
+    s_pitchspeed_hdl *p_pitchspeed_hdl; // 变速变调句柄
+    surround_hdl *surround;         //环绕音效句柄
+    vbass_hdl *vbass;               //虚拟低音句柄
+
+
+
     u32 id;					// 唯一标识符，随机值
     void *file;				// 文件句柄
     u32 pick_flag : 1;		// 挑出数据帧发送（如MP3等)。不是输出pcm，后级不能接任何音效处理等
     u32 pcm_enc_flag : 1;	// pcm压缩成数据帧发送（如WAV等）
     u32 read_err : 1;		// 读数出错
+    u32 ab_repeat_status : 3;	// AB复读状态
 
 #if TCFG_DEC_DECRYPT_ENABLE
     CIPHER mply_cipher;		// 解密播放
@@ -82,6 +96,14 @@ void file_dec_set_stream_set_hdl(struct file_dec_hdl *dec,
                                  void (*stream_handler)(void *priv, int event, struct file_dec_hdl *),
                                  void *stream_priv);
 void *get_file_dec_hdl();
+
+#if (FILE_DEC_AB_REPEAT_EN)
+int file_dec_ab_repeat_switch(void);
+int file_dec_ab_repeat_close(void);
+#else
+#define file_dec_ab_repeat_switch()
+#define file_dec_ab_repeat_close()
+#endif/*FILE_DEC_AB_REPEAT_EN*/
 
 #endif /*TCFG_APP_MUSIC_EN*/
 

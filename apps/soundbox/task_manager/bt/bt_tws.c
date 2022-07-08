@@ -125,6 +125,14 @@ static u32 local_us_time = 0;
 static u32 local_instant_us_time = 0;
 static u8 poweroff_sametime_flag = 0;
 static u16 poweroff_sametime_timer_id = 0;
+static u8 tws_wair_pair_time = 0;
+
+static u8 tws_going_poweroff = 0;
+
+
+#if CONFIG_TWS_DISCONN_NO_RECONN
+u8 tws_detach_by_remove_key = 0;
+#endif
 
 
 ///记录tws是否在蓝牙模式
@@ -134,6 +142,14 @@ static u16 poweroff_sametime_timer_id = 0;
 #define    TWS_REMOTE_OUT_BT()    (gtws.bt_task &=~BIT(1))
 
 static void connect_and_connectable_switch(void *_sw);
+static void search_and_connectable_switch(void *_sw);
+static void bt_tws_connect_sibling(int timeout);
+
+u8 is_tws_going_poweroff()
+{
+    return tws_going_poweroff;
+}
+
 
 /*----------------------------------------------------------------------------*/
 /**@brief    蓝牙tws 判断tws是否都在蓝牙模式
@@ -561,7 +577,15 @@ static void bt_tws_search_and_pair()
         lmp_hci_write_local_address(mac_addr);
 #endif
 #endif
+
+
+#if CONFIG_TWS_PAIR_BY_BOTH_SIDES
+        bt_user_priv_var.search_counter = 5;
+        bt_set_pair_code_en(1);
+        search_and_connectable_switch(0);
+#else
         tws_api_search_sibling_by_code(bt_get_tws_device_indicate(NULL), 15000);
+#endif
     }
 }
 
@@ -650,6 +674,11 @@ int bt_open_tws_conn(u16 timeout)
     int err = -EFAULT;
     if (gtws.state & BT_TWS_PAIRED) {
         if (!(gtws.state & BT_TWS_SIBLING_CONNECTED)) { // tws 没有连接上
+            if (get_esco_coder_busy_flag()) {
+                err = tws_api_connect_in_esco();
+                return err;
+            }
+
             err = tws_open_tws_conn(timeout);
         }
     }
@@ -775,6 +804,17 @@ int bt_tws_start_search_and_pair()
         return 0;
     }
 #endif
+
+
+
+#if CONFIG_TWS_DISCONN_NO_RECONN
+    if (tws_detach_by_remove_key) {
+        bt_tws_connect_sibling(CONFIG_TWS_CONNECT_SIBLING_TIMEOUT);
+        return 0;
+    }
+#endif
+
+
 
 #if CONFIG_TWS_PAIR_MODE == CONFIG_TWS_PAIR_BY_CLICK
     gtws.state |= BT_TWS_SEARCH_SIBLING;
@@ -1009,7 +1049,10 @@ static u32 tws_wait_pair_and_wait_conn(u8 sw)
         bt_open_tws_wait_pair();
         bt_open_tws_wait_conn(0);
     }
-    bt_open_phone_wait_pair();
+
+    if (sw != 2) {
+        bt_open_phone_wait_pair();
+    }
 
     BT_STATE_SET_PAGE_SCAN_ENABLE();
 
@@ -1068,6 +1111,16 @@ static void connect_and_connectable_switch(void *_sw)
     int sw = (int)_sw;
 
     gtws.pair_timer = 0;
+
+
+
+#if CONFIG_TWS_DISCONN_NO_RECONN
+    if (tws_detach_by_remove_key) {
+        return;
+    }
+#endif
+
+
 
     log_info("switch: %d, state = %x, %d\n", sw, gtws.state,
              bt_user_priv_var.auto_connection_counter);
@@ -1130,6 +1183,136 @@ static void connect_and_connectable_switch(void *_sw)
     gtws.pair_timer = sys_timeout_add((void *)sw, connect_and_connectable_switch, timeout);
 
 }
+
+
+#if CONFIG_TWS_DISCONN_NO_RECONN
+static void connect_and_connectable_switch_by_noreconn(void *_sw)
+{
+    int timeout = 0;
+    int sw = (int)_sw;
+
+    gtws.pair_timer = 0;
+
+
+    if (tws_detach_by_remove_key == 0) {
+        return;
+    }
+
+    bt_close_tws_wait_pair();
+
+
+    if (sw == 0) {
+        bt_tws_wait_sibling_connect(0);
+        timeout = 2000 + ((rand32() % 10) * 200);
+    } else if (sw == 1) {
+
+        //bt_open_phone_wait_pair();
+        user_send_cmd_prepare(USER_CTRL_WRITE_SCAN_ENABLE, 0, NULL);
+        user_send_cmd_prepare(USER_CTRL_WRITE_CONN_ENABLE, 0, NULL);
+
+        timeout = 3000 + ((rand32() % 10) * 200);
+    }
+
+    if (++sw > 1) {
+        sw = 0;
+    }
+
+    //printf("++ %d \n",sw);
+
+    gtws.pair_timer = sys_timeout_add((void *)sw, connect_and_connectable_switch_by_noreconn, timeout);
+
+}
+#endif
+
+
+
+#if CONFIG_TWS_PAIR_BY_BOTH_SIDES
+static int tws_search_both_side()
+{
+    int timeout = 0;
+__again:
+    if (bt_user_priv_var.auto_connection_counter > 0) {
+        timeout = 4000 + (rand32() % 4 + 1) * 500;
+        bt_user_priv_var.auto_connection_counter -= timeout ;
+
+        bt_close_tws_wait_pair();
+        bt_close_phone_wait_pair();
+        bt_close_tws_conn();
+
+        /* tws_api_cancle_wait_pair();
+        tws_api_cancle_create_connection(); */
+
+        user_send_cmd_prepare(USER_CTRL_START_CONNEC_VIA_ADDR, 6,
+                              bt_user_priv_var.auto_connection_addr);
+    } else {
+        bt_user_priv_var.auto_connection_counter = 0;
+
+        BT_STATE_CANCEL_PAGE_SCAN();
+
+        if (gtws.state & BT_TWS_POWER_ON) {
+            /*
+             * 开机回连,获取下一个设备地址
+             */
+            if (get_current_poweron_memory_search_index(NULL)) {
+                bt_init_ok_search_index();
+                goto __again ;
+            }
+            gtws.state &= ~BT_TWS_POWER_ON;
+        }
+    }
+
+    return timeout;
+}
+
+void tws_remote_search_working(void)
+{
+    tws_wair_pair_time = 5000;
+}
+
+static void search_and_connectable_switch(void *_sw)
+{
+    int timeout = 0;
+    int sw = (int)_sw;
+
+    bt_tws_close_search_and_pair();
+
+    if (sw == 0) {
+        timeout = tws_wait_pair_and_wait_conn(2);
+    } else if (sw == 1) {
+
+        printf("search cnt %d\n", bt_user_priv_var.search_counter);
+
+        if ((tws_wair_pair_time) && (bt_user_priv_var.search_counter > 0)) {
+            printf("here11\n");
+            timeout = 5000;
+            tws_wait_pair_and_wait_conn(2);
+        } else {
+            if (bt_user_priv_var.search_counter > 0) {
+                printf("here22\n");
+                tws_api_search_sibling_by_code(bt_get_tws_device_indicate(NULL), 15000);
+                timeout = 1000 + (rand32() % 4 + 1) * 500;
+
+            } else {
+                printf("here33\n");
+                tws_api_search_sibling_by_code(bt_get_tws_device_indicate(NULL), 2000);
+                return;
+            }
+        }
+        bt_user_priv_var.search_counter--;
+    }
+
+    tws_wair_pair_time = 0;
+
+    if (++sw > 1) {
+        sw = 0;
+    }
+
+    r_printf("++ search sw %d \n", sw);
+
+    gtws.pair_timer = sys_timeout_add((void *)sw, search_and_connectable_switch, timeout);
+
+}
+#endif
 #endif
 
 
@@ -1262,10 +1445,21 @@ int bt_tws_poweron()
     u8 addr[6];
     char channel;
 
+
+#if CONFIG_TWS_DISCONN_NO_RECONN
+    tws_detach_by_remove_key = 0;
+#endif
+
+
+
     gtws.state = BT_TWS_POWER_ON;
     gtws.connect_time = 0;
     gtws.device_role = TWS_ACTIVE_DEIVCE;
     TWS_LOCAL_IN_BT();
+
+#if CONFIG_TWS_PAIR_BY_BOTH_SIDES
+    bt_set_pair_code_en(0);
+#endif
 
 #if CONFIG_TWS_USE_COMMMON_ADDR
     tws_api_common_addr_en(1);
@@ -1634,7 +1828,14 @@ static void bt_tws_remove_pairs()
     memset(mac_addr, 0xFF, 6);
     syscfg_write(CFG_TWS_COMMON_ADDR, mac_addr, 6);
     syscfg_write(CFG_TWS_REMOTE_ADDR, mac_addr, 6);
+#if CONFIG_TWS_USE_COMMMON_ADDR
+    bt_reset_and_get_mac_addr(mac_addr);
+    delete_last_device_from_vm();
+#else
     syscfg_read(CFG_BT_MAC_ADDR, mac_addr, 6);
+#endif
+
+
     lmp_hci_write_local_address(mac_addr);
 
 #if (CONFIG_TWS_CHANNEL_SELECT == CONFIG_TWS_LEFT_START_PAIR) ||\
@@ -1914,6 +2115,15 @@ void tws_event_connected(struct bt_event *evt)
     clr_tws_local_back_role();
 
 
+#if CONFIG_TWS_DISCONN_NO_RECONN
+    tws_detach_by_remove_key = 0;
+#endif
+
+
+#if CONFIG_TWS_PAIR_BY_BOTH_SIDES
+    bt_set_pair_code_en(0);
+#endif
+
 #if (CONFIG_TWS_USE_COMMMON_ADDR == 0)
     lmp_hci_write_local_address(bt_get_mac_addr());
 #endif
@@ -1936,11 +2146,11 @@ void tws_event_connected(struct bt_event *evt)
         syscfg_write(CFG_TWS_COMMON_ADDR, addr[3], 6);
         pair_suss = 1;
         log_info("rec comm addr\n");
-#if (CONFIG_TWS_USE_COMMMON_ADDR == 0)
-        syscfg_write(VM_TWS_ROLE, &role, 1);
-#endif
     }
 
+#if (CONFIG_TWS_USE_COMMMON_ADDR == 0)
+    syscfg_write(VM_TWS_ROLE, &role, 1);
+#endif
 
     if (pair_suss) {
 
@@ -2067,6 +2277,13 @@ void tws_event_connected(struct bt_event *evt)
 void tws_event_search_timeout(struct bt_event *evt)
 {
     gtws.state &= ~BT_TWS_SEARCH_SIBLING;
+
+
+#if CONFIG_TWS_PAIR_BY_BOTH_SIDES
+    bt_set_pair_code_en(0);
+#endif
+
+
 #if CONFIG_TWS_PAIR_MODE == CONFIG_TWS_PAIR_BY_CLICK
     tws_api_set_local_channel(bt_tws_get_local_channel());
     lmp_hci_write_local_address(gtws.addr);
@@ -2099,10 +2316,17 @@ void tws_event_connection_timeout(struct bt_event *evt)
     bt_ble_icon_slave_en(0);
 #endif
 
+    clr_tws_local_back_role();
+
     if (gtws.state & BT_TWS_UNPAIRED) {
         /*
          * 配对超时
          */
+#if CONFIG_TWS_PAIR_BY_BOTH_SIDES
+        bt_set_pair_code_en(0);
+#endif
+
+
         gtws.state &= ~BT_TWS_SEARCH_SIBLING;
 #if CONFIG_TWS_PAIR_MODE == CONFIG_TWS_PAIR_BY_CLICK
         tws_api_set_local_channel(bt_tws_get_local_channel());
@@ -2144,10 +2368,14 @@ void tws_event_connection_detach(struct bt_event *evt)
     int phone_link_connection = evt->args[1];
     int reason = evt->args[2];
 
+    clr_tws_local_back_role();
+
 #if (TCFG_DEC2TWS_ENABLE)
     if (app_check_curr_task(APP_BT_TASK)) {
         //tws断开时清除local_tws标志，防止tws重新配对后状态错误
         user_set_tws_box_mode(0);
+        // close localtws dec
+        localtws_dec_close(0);
     }
 #endif
 
@@ -2233,6 +2461,23 @@ void tws_event_connection_detach(struct bt_event *evt)
         }
         return;
     }
+
+
+#if CONFIG_TWS_DISCONN_NO_RECONN
+    if (reason == TWS_DETACH_BY_REMOVE_NO_RECONN) {
+        tws_detach_by_remove_key = 1;
+        if ((tws_api_get_tws_state() & TWS_STA_PHONE_CONNECTED)) {
+            bt_tws_wait_sibling_connect(0);
+        } else {
+            connect_and_connectable_switch_by_noreconn(0);
+        }
+
+        return;
+    }
+#endif
+
+
+
 
     if (phone_link_connection) {
         bt_tws_wait_sibling_connect(0);
@@ -2445,6 +2690,35 @@ void tws_event_cmd_mode_change(void)
     }
 }
 
+extern void sys_enter_soft_poweroff(void *priv);
+static void tws_poweroff_same_time_tone_end(void *priv, int flag)
+{
+    //提示音结束， 才进入关机流程
+    u32 index = (u32)priv;
+    switch (index) {
+    case IDEX_TONE_POWER_OFF:
+        ///提示音播放结束， 启动播放器播放
+        sys_enter_soft_poweroff(NULL);
+        break;
+    default:
+        printf("%s callback err!!!!!!\n", __FUNCTION__);
+        break;
+    }
+}
+
+static void tws_poweroff_same_time_deal(void)
+{
+    ///先播放提示音， 保证同时播放
+
+    tws_going_poweroff  = 1;
+
+    int ret = tone_play_with_callback_by_name(tone_table[IDEX_TONE_POWER_OFF], 1,
+              tws_poweroff_same_time_tone_end, (void *)IDEX_TONE_POWER_OFF);
+    if (ret) {
+        sys_enter_soft_poweroff(NULL);
+    }
+}
+
 /*----------------------------------------------------------------------------*/
 /**@brief    蓝牙tws 主从同步调用函数处理
    @param    无
@@ -2452,7 +2726,6 @@ void tws_event_cmd_mode_change(void)
    @note
 */
 /*----------------------------------------------------------------------------*/
-extern void sys_enter_soft_poweroff(void *priv);
 static void tws_event_sync_fun_cmd(struct bt_event *evt)
 {
     int reason = evt->args[2];
@@ -2484,7 +2757,8 @@ static void tws_event_sync_fun_cmd(struct bt_event *evt)
         break;
 
     case  SYNC_CMD_POWER_OFF_TOGETHER:
-        sys_enter_soft_poweroff(NULL);
+        //sys_enter_soft_poweroff(NULL);
+        tws_poweroff_same_time_deal();
         break;
     case   SYNC_CMD_MAX_VOL:
         tws_event_cmd_max_vol();

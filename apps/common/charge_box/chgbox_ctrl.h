@@ -2,7 +2,6 @@
 #define _CHGBOX_CTRL_H_
 #include "event.h"
 
-
 #define STATUS_OFFLINE  0
 #define STATUS_ONLINE   1
 
@@ -26,7 +25,7 @@ enum {
 //充电仓当然状态
 enum {
     CHG_STATUS_COMM,      //开盖通信
-    CHG_STATUS_CHARGE,       //合盖充电
+    CHG_STATUS_CHARGE,    //合盖充电
     CHG_STATUS_LOWPOWER,  //充电仓电压低
 };
 
@@ -52,16 +51,17 @@ typedef struct _SYS_INFO {
         volatile u8 pair_succ: 1;   //配对成功
         volatile u8 init_ok: 1;     //充电IC是否初始化成功
         volatile u8 chg_addr_ok: 1;     //获取广播地址成功
-        volatile u8 reserev: 5; //保留bit
+        volatile u8 current_limit: 1; //过流
+        volatile u8 temperature_limit: 1;//过热过冷
+        volatile u8 wireless_wakeup: 1; //标记无线充唤醒
+        volatile u8 reserev: 2; //保留bit
 
         volatile u8 pair_status;    //处于配对状态
         volatile u8 shut_cnt;       //关机命令计数器
         volatile u8 lid_cnt;        //关盖命令计数器
-        volatile u8 check_cnt;      //充满检测计数器
         volatile u8 life_cnt;       //超时休眠
         volatile u8 force_charge;       //强制充电（耳机完全没电时需要先充电）
         volatile u8 chgbox_status;     //充电仓状态：开盖、合盖、低电等
-        volatile u8 cnt[DET_MAX];
         volatile u8 status[DET_MAX];
     } SYS_INFO;
 

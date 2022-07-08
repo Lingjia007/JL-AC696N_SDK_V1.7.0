@@ -37,6 +37,8 @@ typedef enum {
 
     CHGBOX_UI_USB_IN,
     CHGBOX_UI_USB_OUT,
+
+    CHGBOX_UI_OVER_CURRENT,
 } UI_STATUS;
 
 enum {
@@ -57,28 +59,43 @@ u8 chgbox_get_ui_power_on(void);
 
 //点灯模式
 enum {
-    CHGBOX_LED_RED_OFF,
-    CHGBOX_LED_RED_ON,
-    CHGBOX_LED_RED_SLOW_FLASH,
-    CHGBOX_LED_RED_FLAST_FLASH,
+    CHGBOX_LED_RED_OFF,//呼吸灭
+    CHGBOX_LED_RED_FAST_OFF,//直接灭
+    CHGBOX_LED_RED_ON,//呼吸亮
+    CHGBOX_LED_RED_FAST_ON,//直接亮
+    CHGBOX_LED_RED_SLOW_FLASH,//慢闪
+    CHGBOX_LED_RED_FLAST_FLASH,//快闪
+    CHGBOX_LED_RED_SLOW_BRE,//呼吸慢闪
+    CHGBOX_LED_RED_FAST_BRE,//呼吸快闪
 
     CHGBOX_LED_GREEN_OFF,
+    CHGBOX_LED_GREEN_FAST_OFF,
     CHGBOX_LED_GREEN_ON,
+    CHGBOX_LED_GREEN_FAST_ON,
+    CHGBOX_LED_GREEN_SLOW_FLASH,
     CHGBOX_LED_GREEN_FAST_FLASH,
+    CHGBOX_LED_GREEN_SLOW_BRE,
+    CHGBOX_LED_GREEN_FAST_BRE,
 
     CHGBOX_LED_BLUE_ON,
+    CHGBOX_LED_BLUE_FAST_ON,
     CHGBOX_LED_BLUE_OFF,
+    CHGBOX_LED_BLUE_FAST_OFF,
+    CHGBOX_LED_BLUE_SLOW_FLASH,
     CHGBOX_LED_BLUE_FAST_FLASH,
+    CHGBOX_LED_BLUE_SLOW_BRE,
+    CHGBOX_LED_BLUE_FAST_BRE,
 
     CHGBOX_LED_ALL_OFF,
+    CHGBOX_LED_ALL_FAST_OFF,
     CHGBOX_LED_ALL_ON,
+    CHGBOX_LED_ALL_FAST_ON,
 };
 void chgbox_led_set_mode(u8 mode);
 
 
 /////////////////////////////////////////////////////////////////////////////////////////////
 //ui驱动层
-
 //定义n个灯
 enum {
     CHG_LED_RED,
@@ -87,71 +104,18 @@ enum {
     CHG_LED_MAX,
 };
 
-///IO设置
-#define CHG_RED_LED_IO      IO_PORTC_02
-
-#define CHG_GREEN_LED_IO    IO_PORTC_03
-
-#define CHG_BLUE_LED_IO     IO_PORTC_04
-
-//常亮、常暗、呼吸
-enum {
-    GHGBOX_LED_MODE_ON,
-    GHGBOX_LED_MODE_OFF,
-    GHGBOX_LED_MODE_BRE,
-};
-
-
-#define MC_TIMER_UNIT_US           30  //多少us起一次中断
-#define SOFT_MC_PWM_MAX            128  //pwm周期(==MC_TIMER_UNIT_US * SOFT_MC_PWM_MAX 单位us)
-
-//呼吸灯的步骤 渐亮--亮--渐暗--暗
-enum {
-    SOFT_LED_STEP_UP = 0,
-    SOFT_LED_STEP_LIGHT,
-    SOFT_LED_STEP_DOWN,
-    SOFT_LED_STEP_DARK,
-};
-
 //闪烁快慢
 enum {
     LED_FLASH_FAST,
     LED_FLASH_SLOW,
-
 };
-
-typedef struct _CHG_SOFT_PWM_LED {
-    //初始化，亮暗接口接口
-    void (*led_init)(void);
-    void (*led_on_off)(u8 on_off);
-
-    u16 bre_times;    //呼吸次数,0xffff为循环
-
-    u16 up_times;     //渐亮次数
-    u16 light_times;  //亮次数
-    u16 down_times;   //渐暗次数
-    u16 dark_times;   //暗次数
-
-    u16 step_cnt;
-    u8  step;         //步骤
-
-    u8  p_cnt;        //占空比计数
-    u8  cur_duty;     //当前占空比
-    u8  max_duty;     //最大占空比，控制最大亮度
-
-    u8  busy;         //忙标志，更换参数时作保护用
-
-    u8  sp_flicker;    //特殊闪烁标志（用于处理亮-->亮，暗-->暗变化时灯光无反应的现象）
-    u16 sp_flicker_cnt;//特殊闪烁维持时间
-
-    u8  mode;         //亮灯模式
-} CHG_SOFT_PWM_LED;
 
 //led驱动初始化
 void chgbox_led_init(void);
-void chgbox_set_led_stu(u8 led_type, u8 on_off, u8 sp_flicker);
-void chgbox_set_led_bre(u8 led_type, u8 speed_mode);
-void chgbox_set_led_all_off(void);
+void chgbox_set_led_stu(u8 led_type, u8 on_off, u8 sp_flicker, u8 fade);
+void chgbox_set_led_bre(u8 led_type, u8 speed_mode, u8 is_bre, u16 time);
+void chgbox_set_led_all_off(u8 fade);
+void chgbox_set_led_all_on(u8 fade);
 
 #endif    //_APP_CHARGEBOX_H_
 

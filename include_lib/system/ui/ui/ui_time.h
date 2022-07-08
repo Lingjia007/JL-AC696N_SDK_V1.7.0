@@ -17,6 +17,7 @@ struct utime {
 
 struct ui_time {
     struct element_text text;
+    char source[8];
     u16 year: 12;
     u16 month: 4;
     u8 day;
@@ -36,6 +37,8 @@ struct ui_time {
 
 void ui_time_enable();
 void *new_ui_time(const void *_info, struct element *parent);
+
+int ui_time_update(struct ui_time *time, struct utime *t);
 int ui_time_update_by_id(int id, struct utime *time);
 
 #endif

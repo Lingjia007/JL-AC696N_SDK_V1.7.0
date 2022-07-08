@@ -6,59 +6,49 @@
 #include "btstack/avctp_user.h"
 #include "audio_splicing.h"
 #include "app_main.h"
+#include "stream_entry.h"
+#include "stream_sync.h"
+#include "stream_src.h"
 
 #if (RECORDER_MIX_EN)
 
+#define RECORDER_MIX_CODING_TYPE			 AUDIO_CODING_MP3
+#define RECORDER_MIX_PHONE_CODING_TYPE		 AUDIO_CODING_WAV
+#define	RECORDER_MIX_SAMPLERATE				 (32000)//(32000L)
+#define RECORDER_MIX_PHONE_OUT_PCM_BUF_SIZE  (1024+512)
 
-#define RECORDER_MIX_ZERO_PCM_EN			1
-
-
-struct __recorder_mix {
-    struct audio_stream 			*audio_stream;		// 音频流
+//填0数据流控制句柄
+struct __zero_stream {
+    struct audio_stream 			*audio_stream;
     struct audio_decoder 			decoder;
     struct audio_res_wait 			wait;
-    struct pcm_decoder 				pcm_dec;		// pcm解码句柄
+    struct pcm_decoder 				pcm_dec;
     struct audio_mixer_ch 			mix_ch;
-    struct audio_mixer_ch 			rec_mix_ch;
-    cbuffer_t 						*sco_cbuf;
-    u8								phone_active;
-    u16								timer;
 };
 
-#define RECORDER_MIX_MAX_DATA_ONCE			 (512)//不建议修改
-#define RECORDER_MIX_SCO_MAX_DATA_ONCE	 	 (240)//不建议修改
-#define RECORDER_MIX_SCO_BUF_SIZE			 (1024)//不建议修改
-#define	RECORDER_MIX_DEFAULT_SR				 (32000L)//不建议大于32000
-#define	RECORDER_MIX_DEFAULT_SR_LIMIT(sr)	 ((sr<16000)?16000:sr)
+struct __recorder {
+    struct __zero_stream  *zero;
+    cbuffer_t			  *phone_cbuf;
+    u16					  timer;
+    u8					  phone_active;
+};
 
-struct __recorder_mix recorder_hdl_overlay sec(.enc_file_mem);
-struct __recorder_mix *recorder_hdl = NULL;
-#define __this	recorder_hdl
+//总控制句柄
+struct __recorder_mix {
+    struct __recorder 		*recorder;
+    struct __stream_src 	*src;
+    /* struct audio_src_handle *src; */
+    struct __stream_entry 	*stream_entry;
+    u8					    phone_chl;
+    u16					  	phone_sr;
+};
 
+static u8 phone_out_pcm_buf[RECORDER_MIX_PHONE_OUT_PCM_BUF_SIZE] sec(.enc_file_mem);
+static u8 phone_out_pcm_temp_buf[128 * 2] sec(.enc_file_mem);
+static cbuffer_t phone_out_pcm_cbuf sec(.enc_file_mem);
 
-/* extern struct audio_mixer recorder_mixer; */
-/* extern struct audio_mixer mixer; */
-
-static struct recorder_mix_stream *rec_mix = NULL;
-static volatile u8 recorder_overlay = 0;
-static s16 read_buf[RECORDER_MIX_MAX_DATA_ONCE / 2] sec(.enc_file_mem);
-static u8 sco_buf[RECORDER_MIX_SCO_BUF_SIZE] sec(.enc_file_mem);
-static cbuffer_t sco_cbuf sec(.enc_file_mem);
-
-void recorder_mix_call_status_change(u8 active)
-{
-    printf("[%s] = %d\n", __FUNCTION__, active);
-    if (active) {
-        if (__this && (__this->phone_active == 0)) {
-            //如果启动录音的时候不是通话状态， 先停止之前的录音, 通话录音需要手动重新开
-            printf("phone rec unactive !!, stop cur rec first\n");
-            recorder_mix_stop();
-        }
-    } else {
-        //
-        /* recorder_mix_stop(); */
-    }
-}
+struct __recorder_mix g_recorder_mix = {0};
+#define __this (&g_recorder_mix)
 
 //*----------------------------------------------------------------------------*/
 /**@brief    通话音频数据混合写接口
@@ -73,202 +63,89 @@ u32 recorder_mix_sco_data_write(u8 *data, u16 len)
 {
     //putchar('.');
     u32 wlen = 0;
-    if (__this) {
-        if (__this->sco_cbuf) {
-            u32 wlen = cbuf_write(__this->sco_cbuf, data, len);
+    if (__this->recorder) {
+        if (__this->recorder->phone_cbuf) {
+            u32 wlen = cbuf_write(__this->recorder->phone_cbuf, data, len);
             if (!wlen) {
-                //putchar('s');
+                putchar('s');
             }
         }
     }
     return len;
 }
 
-static int recorder_mix_sco(s16 *data, u16 len, u8 channel)
+static __attribute__((always_inline)) void recorder_mix_sco(s16 *data, u16 len, u8 channel, u8 *temp_buf)
 {
-    s32 temp;
     u16 rlen = len;
-    if (channel > 2) {
-        printf("[%s]not support!!", __FUNCTION__);
-    } else if (channel == 2) {
-        rlen = len >> 1;
-        pcm_dual_to_single(data, data, len);
-    }
-
-    if (cbuf_read(__this->sco_cbuf, read_buf, rlen)) {
-        for (int i = 0; i < rlen / 2; i++) {
-            temp = 	data[i];
-            temp += read_buf[i];
-            if (temp < -32768) {
-                temp = -32768;
-            } else if (temp > 32767) {
-                temp = 32767;
+    s32 temp;
+    s16 *read_buf = (s16 *)temp_buf;
+    if (channel == 1) {
+        if (cbuf_read(__this->recorder->phone_cbuf, read_buf, rlen)) {
+            for (int i = 0; i < rlen / 2; i++) {
+                temp = 	data[i];
+                temp += read_buf[i];
+                data[i] = data_sat_s16(temp);
             }
-            data[i] = temp;
+        } else {
+            putchar('U');
+        }
+    } else if (channel == 2) {
+        rlen = rlen >> 1;
+        if (cbuf_read(__this->recorder->phone_cbuf, read_buf + (rlen >> 1), rlen)) {
+            pcm_single_to_dual(read_buf, read_buf + (rlen >> 1), rlen);
+            for (int i = 0; i < len / 2; i++) {
+                temp = 	data[i];
+                temp += read_buf[i];
+                data[i] = data_sat_s16(temp);
+            }
+        } else {
+            putchar('u');
+        }
+    } else if (channel > 2) {
+        printf("channel over limit, rec no support\n");
+    }
+}
+
+static int recoder_mix_soc_data_mix_pro_handle(struct audio_stream_entry *entry,  struct audio_data_frame *in)
+{
+    if (__this->recorder && __this->recorder->phone_cbuf) {
+        u16 once_len = sizeof(phone_out_pcm_temp_buf);
+        u16 once_points = once_len >> 1;
+        u16 cnt = in->data_len / once_len;
+        u16 remain = in->data_len % once_len;
+        int i;
+        /* printf("in->data_len = %d %d ", in->data_len, cnt); */
+        for (i = 0; i < cnt; i++) {
+            recorder_mix_sco(in->data + once_points * i, once_len, in->channel, phone_out_pcm_temp_buf);
+        }
+        if (remain) {
+            recorder_mix_sco(in->data + once_points * i, remain, in->channel, phone_out_pcm_temp_buf);
         }
     }
-    return recorder_userdata_to_enc((s16 *)data, rlen);
+    return 0;
 }
 
-
-static int pcm_fread(void *hdl, void *buf, u32 len)
+//*----------------------------------------------------------------------------*/
+/**@brief    录音数据流录音数据截获回调
+   @param
+		priv:私有参数
+		data:数据
+		len:数据长度
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+static int recorder_mix_data_callback(void *priv, struct audio_data_frame *in)
 {
-    len = len / 2;
-    memset(buf, 0, len);
-    /* putchar('A'); */
-    return len;
-}
-static int pcm_dec_data_handler(struct audio_stream_entry *entry,
-                                struct audio_data_frame *in,
-                                struct audio_data_frame *out)
-{
-    struct audio_decoder *decoder = container_of(entry, struct audio_decoder, entry);
-    struct pcm_decoder *pcm_dec = container_of(decoder, struct pcm_decoder, decoder);
-    audio_stream_run(&decoder->entry, in);
-    return decoder->process_len;
-}
-static void pcm_dec_event_handler(struct audio_decoder *decoder, int argc, int *argv)
-{
-}
-static void dec_out_stream_resume(void *p)
-{
-    struct __recorder_mix *recorder = (struct __recorder_mix *)p;
-    audio_decoder_resume(&recorder->pcm_dec.decoder);
-}
-static int pcm_dec_start(struct __recorder_mix *recorder)
-{
-    int err = 0;
-    if (recorder == NULL) {
-        return -EINVAL;
-    }
-    err = pcm_decoder_open(&recorder->pcm_dec, &decode_task);
-    if (err) {
-        return err;
-    }
-    pcm_decoder_set_event_handler(&recorder->pcm_dec, pcm_dec_event_handler, 0);
-    pcm_decoder_set_read_data(&recorder->pcm_dec, (void *)pcm_fread, recorder);
-    pcm_decoder_set_data_handler(&recorder->pcm_dec, pcm_dec_data_handler);
-
-    audio_mixer_ch_open(&recorder->mix_ch, &mixer);
-    audio_mixer_ch_set_src(&recorder->mix_ch, 1, 0);
-
-    audio_mixer_ch_open(&recorder->rec_mix_ch, &recorder_mixer);
-    audio_mixer_ch_set_src(&recorder->rec_mix_ch, 1, 0);
-
-// 数据流串联
-    struct audio_stream_entry *entries[8] = {NULL};
-    u8 entry_cnt = 0;
-    entries[entry_cnt++] = &recorder->pcm_dec.decoder.entry;
-    entries[entry_cnt++] = &recorder->mix_ch.entry;
-    recorder->audio_stream = audio_stream_open(recorder, dec_out_stream_resume);
-    audio_stream_add_list(recorder->audio_stream, entries, entry_cnt);
-
-    audio_stream_add_entry(entries[entry_cnt - 2], &recorder->rec_mix_ch.entry);
-
-    err = audio_decoder_start(&recorder->pcm_dec.decoder);
-    if (err == 0) {
-        printf("pcm_dec_start ok\n");
-    }
-    return err;
-}
-static void pcm_dec_stop(struct __recorder_mix *recorder)
-{
-    printf("recorder mix dec stop \n\n");
-    if (recorder) {
-        /* audio_decoder_close(&recorder->decoder); */
-        /* audio_mixer_ch_close(&recorder->mix_ch);	 */
-        pcm_decoder_close(&recorder->pcm_dec);
-        audio_mixer_ch_close(&recorder->mix_ch);
-        audio_mixer_ch_close(&recorder->rec_mix_ch);
-        if (recorder->audio_stream) {
-            audio_stream_close(recorder->audio_stream);
-            recorder->audio_stream = NULL;
+    if (recorder_is_encoding()) {
+        //printf("%d ", in->data_len);
+        int wlen = recorder_userdata_to_enc(in->data, in->data_len);
+        if (wlen != in->data_len) {
+            /* putchar('R'); */
         }
-        /* audio_decoder_task_del_wait(&decode_task, &recorder->wait); */
-    }
-}
-static int pcmdec_wait_res_handler(struct audio_res_wait *wait, int event)
-{
-    int err = 0;
-    struct __recorder_mix *recorder = container_of(wait, struct __recorder_mix, wait);
-    if (event == AUDIO_RES_GET) {
-        err = pcm_dec_start(recorder);
-    } else if (event == AUDIO_RES_PUT) {
-        /* pcm_dec_stop(recorder); */
-    }
-    return err;
-}
-
-static int pcm_dec_open(struct __recorder_mix *recorder)
-{
-    recorder->pcm_dec.ch_num = 2;
-    recorder->pcm_dec.output_ch_num = audio_output_channel_num();
-    u16 sr = audio_mixer_get_cur_sample_rate(&mixer);
-    recorder->pcm_dec.sample_rate = RECORDER_MIX_DEFAULT_SR_LIMIT(sr);
-
-    recorder->wait.priority = 0;
-    recorder->wait.preemption = 0;
-    recorder->wait.protect = 1;
-    recorder->wait.handler = pcmdec_wait_res_handler;
-    printf("[%s], recorder->pcm_dec.sample_rate:%d\n", __FUNCTION__, recorder->pcm_dec.sample_rate);
-    return audio_decoder_task_add_wait(&decode_task, &recorder->wait);
-}
-static void pcm_dec_close(struct __recorder_mix *recorder)
-{
-    pcm_dec_stop(recorder);
-    audio_decoder_task_del_wait(&decode_task, &recorder->wait);
-}
-
-
-static int recorder_mix_stream_data_handler(struct audio_stream_entry *entry,
-        struct audio_data_frame *in,
-        struct audio_data_frame *out)
-{
-    struct recorder_mix_stream *hdl = container_of(entry, struct recorder_mix_stream, entry);
-    if (in->data_len == 0) {
-        /* printf("data = 0\n"); */
-        return 0;
-    }
-    /* putchar('$'); */
-
-    s16 *data = in->data;//(s16 *)(in->data + in->offset / 2);
-    u16 data_len = in->data_len;
-    int wlen;
-    if (__this && __this->sco_cbuf) {
-        if (data_len >= RECORDER_MIX_SCO_MAX_DATA_ONCE) {
-            data_len = RECORDER_MIX_SCO_MAX_DATA_ONCE;
-        }
-        wlen = recorder_mix_sco(data, data_len, in->channel);
-    } else {
-        if (data_len >= RECORDER_MIX_MAX_DATA_ONCE) {
-            data_len = RECORDER_MIX_MAX_DATA_ONCE;
-        }
-        wlen = recorder_userdata_to_enc(data, data_len);
-    }
-    if (wlen == 0) {
-        //数据无法输出直接丢掉， 保证数据流能够顺利激活
         return in->data_len;
     }
-    return data_len;
-}
-
-static void recorder_mix_stream_output_data_process_len(struct audio_stream_entry *entry,  int len)
-{
-}
-
-static struct recorder_mix_stream *recorder_mix_stream_open(u8 source)
-{
-    struct recorder_mix_stream *hdl;
-    hdl = zalloc(sizeof(struct recorder_mix_stream));
-    hdl->source = source;
-    hdl->entry.data_process_len = recorder_mix_stream_output_data_process_len;
-    hdl->entry.data_handler = recorder_mix_stream_data_handler;
-
-    return hdl;
-}
-
-static void recorder_mix_stream_close(struct recorder_mix_stream *hdl)
-{
+    return in->data_len;
 }
 
 //*----------------------------------------------------------------------------*/
@@ -278,147 +155,288 @@ static void recorder_mix_stream_close(struct recorder_mix_stream *hdl)
    @note
 */
 /*----------------------------------------------------------------------------*/
-void recorder_mix_stream_resume(void)
+void recorder_mix_data_stream_resume(void)
 {
-    if (rec_mix)	{
-        audio_stream_resume(&rec_mix->entry);
+    if (__this->stream_entry)	{
+        /* putchar('A');		 */
+        audio_stream_resume(&__this->stream_entry->entry);
     }
 }
-
-static void audio_last_out_stream_resume(void *p)
-{
-}
-
-static u16 recorder_mix_audio_mixer_check_sr(struct audio_mixer *mixer, u16 sr)
-{
-    u16 o_sr = audio_output_rate(sr);
-    o_sr = RECORDER_MIX_DEFAULT_SR_LIMIT(sr);
-    ///对于一些特殊采样率的音频， 如FM的37500, 默认变采样为RECORDER_MIX_DEFAULT_SR
-    if (o_sr == 37500) {
-        o_sr = RECORDER_MIX_DEFAULT_SR;
-    }
-    printf("o_sr ============================= %d\n", o_sr);
-    return o_sr;
-}
-
 //*----------------------------------------------------------------------------*/
-/**@brief    混合录音mix节点初始化
+/**@brief    录音数据流串接处理
    @param
-   			mix:通道混合控制句柄
-			mix_buf:通道混合后输出的缓存
-			buf_size:通道混合输出缓存大小
+		start_entry:分支起始数据流节点
    @return
    @note
 */
 /*----------------------------------------------------------------------------*/
-void recorder_mix_init(struct audio_mixer *mix, s16 *mix_buf, u16 buf_size)
+void recorder_mix_audio_stream_entry_add(struct audio_stream_entry *start_entry)
 {
-    if (mix == NULL) {
-        return ;
+    u8 entry_cnt = 0;
+    struct audio_stream_entry *entries[8] = {NULL};
+
+    ///变采样
+#if 0
+    __this->src = zalloc(sizeof(struct audio_src_handle));
+    ASSERT(__this->src);
+    u8 ch_num = audio_output_channel_num();//跟mix通道数一致
+    audio_hw_src_open(__this->src, ch_num, SRC_TYPE_RESAMPLE);
+    audio_hw_src_set_rate(__this->src, 0, RECORDER_MIX_SAMPLERATE);
+#else
+    __this->src = stream_src_open(RECORDER_MIX_SAMPLERATE, 1);
+#endif
+
+    if (__this->src) {
+        __this->src->entry.prob_handler = recoder_mix_soc_data_mix_pro_handle;
     }
-    audio_mixer_open(mix);
-    audio_mixer_set_event_handler(mix, NULL);
-    audio_mixer_set_check_sr_handler(mix, recorder_mix_audio_mixer_check_sr);
-    /*初始化mix_buf的长度*/
-    audio_mixer_set_output_buf(mix, mix_buf, buf_size);
-    u8 ch_num = audio_output_channel_num();
-    audio_mixer_set_channel_num(mix, ch_num);
-    /* u16 sr = audio_output_nor_rate(); */
-    /* if (sr) { */
-    // 固定采样率输出
-    /* audio_mixer_set_sample_rate(mix, MIXER_SR_SPEC, 16000L); */
-    /* } */
 
-    rec_mix = recorder_mix_stream_open(ENCODE_SOURCE_MIX);
+    //录音取数节点
+    __this->stream_entry = stream_entry_open(NULL, recorder_mix_data_callback, 1);
 
+    //数据流串接处理
+    entries[entry_cnt++] = start_entry;//起始节点与mix输出最后前一个节点分流
+    if (__this->src) {
+        entries[entry_cnt++] = &__this->src->entry;//变采样节点
+    }
+    entries[entry_cnt++] = &__this->stream_entry->entry;//录音取数节点
+    for (int i = 0; i < entry_cnt - 1; i++) {
+        audio_stream_add_entry(entries[i], entries[i + 1]);
+    }
+    printf("recorder_mix_audio_stream_entry_add ok~~~~~~~\n");
+}
+//*----------------------------------------------------------------------------*/
+/**@brief    混合录音数据流删除处理
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+void recorder_mix_audio_stream_entry_del(void)
+{
+    if (__this->src)	{
+        stream_src_close(&__this->src);
+    }
+    if (__this->stream_entry) {
+        stream_entry_close(&__this->stream_entry);
+    }
+}
+//*----------------------------------------------------------------------------*/
+/**@brief    填0解码读接口
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+static int zero_pcm_fread(void *hdl, void *buf, u32 len)
+{
+    len = len / 2;
+    memset(buf, 0, len);
+    /* putchar('A'); */
+    return len;
+}
+//*----------------------------------------------------------------------------*/
+/**@brief    填0解码数据流数据处理接口
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+static int zero_pcm_dec_data_handler(struct audio_stream_entry *entry,
+                                     struct audio_data_frame *in,
+                                     struct audio_data_frame *out)
+{
+    struct audio_decoder *decoder = container_of(entry, struct audio_decoder, entry);
+    struct pcm_decoder *pcm_dec = container_of(decoder, struct pcm_decoder, decoder);
+    audio_stream_run(&decoder->entry, in);
+    return decoder->process_len;
+}
+//*----------------------------------------------------------------------------*/
+/**@brief    填0解码数据流事件回调
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+static void zero_pcm_dec_event_handler(struct audio_decoder *decoder, int argc, int *argv)
+{
+}
+//*----------------------------------------------------------------------------*/
+/**@brief    填0解码数据流激活接口
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+static void zero_pcm_dec_out_stream_resume(void *p)
+{
+    struct __zero_stream *zero = (struct __zero_stream *)p;
+    if (zero) {
+        audio_decoder_resume(&zero->pcm_dec.decoder);
+    }
+}
+//*----------------------------------------------------------------------------*/
+/**@brief    填0解码开始接口
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+static int zero_pcm_dec_start(struct __zero_stream *zero)
+{
+    int err = 0;
+    if (zero == NULL) {
+        return -EINVAL;
+    }
+    err = pcm_decoder_open(&zero->pcm_dec, &decode_task);
+    if (err) {
+        return err;
+    }
+    pcm_decoder_set_event_handler(&zero->pcm_dec, zero_pcm_dec_event_handler, 0);
+    pcm_decoder_set_read_data(&zero->pcm_dec, (void *)zero_pcm_fread, zero);
+    pcm_decoder_set_data_handler(&zero->pcm_dec, zero_pcm_dec_data_handler);
+
+    audio_mixer_ch_open(&zero->mix_ch, &mixer);
+    /* audio_mixer_ch_set_src(&zero->mix_ch, 1, 0); */
+    //audio_mixer_ch_set_no_wait(&zero->mix_ch, 1, 10); // 超时自动丢数
+
+// 数据流串联
     struct audio_stream_entry *entries[8] = {NULL};
     u8 entry_cnt = 0;
+    entries[entry_cnt++] = &zero->pcm_dec.decoder.entry;
+    entries[entry_cnt++] = &zero->mix_ch.entry;
+    zero->audio_stream = audio_stream_open(zero, zero_pcm_dec_out_stream_resume);
+    audio_stream_add_list(zero->audio_stream, entries, entry_cnt);
 
-    entries[entry_cnt++] = &mix->entry;
-    entries[entry_cnt++] = &rec_mix->entry;
-
-    mix->stream = audio_stream_open(NULL, audio_last_out_stream_resume);
-    audio_stream_add_list(mix->stream, entries, entry_cnt);
-
-}
-
-static void recorder_mix_err_callback(void)
-{
-    recorder_mix_stop();
-}
-
-static void recorder_mix_destroy(struct __recorder_mix **hdl)
-{
-    if (hdl == NULL || (*hdl == NULL)) {
-        return ;
+    err = audio_decoder_start(&zero->pcm_dec.decoder);
+    if (err == 0) {
+        printf("zero_pcm_dec_start ok\n");
     }
-    struct __recorder_mix *recorder = *hdl;
-
-#if (RECORDER_MIX_ZERO_PCM_EN)
-    pcm_dec_close(recorder);
-#endif/*RECORDER_MIX_ZERO_PCM_EN*/
-
-    if (recorder_overlay) {
-        printf("[%s] overlay, noneed free!!\n", __FUNCTION__);
-        *hdl = NULL;
-    } else {
-        printf("[%s] malloc, need free!!\n", __FUNCTION__);
+    return err;
+}
+//*----------------------------------------------------------------------------*/
+/**@brief    填0解码停止接口
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+static void zero_pcm_dec_stop(struct __zero_stream *zero)
+{
+    printf("[%s, %d] \n\n", __FUNCTION__, __LINE__);
+    if (zero) {
+        /* audio_decoder_close(&zero->decoder); */
+        /* audio_mixer_ch_close(&zero->mix_ch);	 */
+        pcm_decoder_close(&zero->pcm_dec);
+        audio_mixer_ch_close(&zero->mix_ch);
+        if (zero->audio_stream) {
+            audio_stream_close(zero->audio_stream);
+            zero->audio_stream = NULL;
+        }
+        /* audio_decoder_task_del_wait(&decode_task, &zero->wait); */
+    }
+}
+//*----------------------------------------------------------------------------*/
+/**@brief    填0解码启动等待处理接口
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+static int zero_pcm_dec_wait_res_handler(struct audio_res_wait *wait, int event)
+{
+    int err = 0;
+    struct __zero_stream *zero = container_of(wait, struct __zero_stream, wait);
+    if (event == AUDIO_RES_GET) {
+        err = zero_pcm_dec_start(zero);
+    } else if (event == AUDIO_RES_PUT) {
+        /* zero_pcm_dec_stop(zero); */
+    }
+    return err;
+}
+//*----------------------------------------------------------------------------*/
+/**@brief    填0解码关闭
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+static void zero_pcm_dec_close(struct __zero_stream **hdl)
+{
+    if (hdl && (*hdl)) {
+        struct __zero_stream *zero = *hdl;
+        zero_pcm_dec_stop(zero);
+        audio_decoder_task_del_wait(&decode_task, &zero->wait);
         local_irq_disable();
-        free(*hdl);
+        free(zero);
         *hdl = NULL;
         local_irq_enable();
     }
 }
-
-static struct __recorder_mix *recorder_mix_creat(void)
+//*----------------------------------------------------------------------------*/
+/**@brief    填0解码打开接口
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+static struct __zero_stream *zero_pcm_dec_open(void)
 {
-    u8 phone_active = 0;
-    u8 call_status = get_call_status();
-    if ((call_status != BT_CALL_HANGUP) && (call_status == BT_CALL_INCOMING)) {
-        printf("phone incomming, no active, no record!!!!\n");
+    struct __zero_stream *zero = zalloc(sizeof(struct __zero_stream));
+    if (zero == NULL) {
         return NULL;
     }
-
-    if (app_var.siri_stu) {
-        printf("siri active, no record!!!\n");
-        return NULL;
+    zero->pcm_dec.ch_num = 2;
+    zero->pcm_dec.output_ch_num = audio_output_channel_num();
+    zero->pcm_dec.output_ch_type = audio_output_channel_type();
+    zero->pcm_dec.sample_rate = RECORDER_MIX_SAMPLERATE;
+    zero->wait.priority = 0;
+    zero->wait.preemption = 0;
+    zero->wait.protect = 1;
+    zero->wait.handler = zero_pcm_dec_wait_res_handler;
+    printf("[%s], zero->pcm_dec.sample_rate:%d\n", __FUNCTION__, zero->pcm_dec.sample_rate);
+    int err = audio_decoder_task_add_wait(&decode_task, &zero->wait);
+    if (err) {
+        printf("[%s, %d] fail\n\n", __FUNCTION__, __LINE__);
+        zero_pcm_dec_close(&zero);
     }
-
-    if (call_status != BT_CALL_HANGUP) {
-        phone_active = 1;
-    }
-
-    struct __recorder_mix *recorder = NULL;
-    if (phone_active) {
-        printf("[%s] phone active,use overlay!!\n", __FUNCTION__);
-        recorder_overlay = 1;
-        recorder = &recorder_hdl_overlay;
-        memset(recorder, 0, sizeof(struct __recorder_mix));
-    } else {
-        printf("[%s] no phone active,use malloc!!\n", __FUNCTION__);
-        recorder_overlay = 0;
-        recorder = (struct __recorder_mix *)zalloc(sizeof(struct __recorder_mix));
-        if (recorder == NULL) {
-            printf("[%s] nomem!!\n", __FUNCTION__);
-            return NULL;
-        }
-    }
-
-    if (phone_active) {
-        recorder->sco_cbuf = &sco_cbuf;
-        cbuf_init(recorder->sco_cbuf, sco_buf, RECORDER_MIX_SCO_BUF_SIZE);
-    } else {
-        recorder->sco_cbuf = NULL;
-    }
-
-    recorder->phone_active = phone_active;
-    return recorder;
+    return zero;
 }
 
-static int __recorder_mix_start(struct __recorder_mix *recorder)
+//*----------------------------------------------------------------------------*/
+/**@brief    混合录音编码器错误处理
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+static void recorder_mix_encode_err_callback(void)
 {
+    recorder_mix_stop();
+}
+//*----------------------------------------------------------------------------*/
+/**@brief    混合录音编码器停止
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+static void recorder_mix_encode_stop(struct __recorder *hdl)
+{
+    recorder_encode_stop();
+}
+//*----------------------------------------------------------------------------*/
+/**@brief    混合录音编码器开始
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+static int recorder_mix_encode_start(struct __recorder *hdl)
+{
+    if (hdl == NULL) {
+        return -1;
+    }
     struct record_file_fmt fmt = {0};
-    /* char logo[] = {"sd0"}; */		//可以指定设备
     char folder[] = {REC_FOLDER_NAME};         //录音文件夹名称
     char filename[] = {"AC69****"};     //录音文件名，不需要加后缀，录音接口会根据编码格式添加后缀
 
@@ -430,33 +448,28 @@ static int __recorder_mix_start(struct __recorder_mix *recorder)
     char *logo = dev_manager_get_phy_logo(dev_manager_find_active(0));//普通设备录音，获取最后活动设备
 #endif
 
+    u16 sr = RECORDER_MIX_SAMPLERATE;
     fmt.dev = logo;
     fmt.folder = folder;
     fmt.filename = filename;
-
-    //编码格式：AUDIO_CODING_WAV, AUDIO_CODING_MP3
-    if (recorder->phone_active) {
-        ///通话需要固定采样率、编码格式、通道数
-        fmt.coding_type = AUDIO_CODING_WAV;
-        fmt.channel = 1;
-
+    fmt.channel = audio_output_channel_num();//跟mix通道数一致
+    if (hdl->phone_active) {
+        fmt.coding_type = RECORDER_MIX_PHONE_CODING_TYPE;
+        fmt.sample_rate = __this->phone_sr;;
     } else {
-        fmt.coding_type = AUDIO_CODING_MP3;
-        fmt.channel = audio_output_channel_num();//跟mix通道数一致
-        if (fmt.channel > 2) {
-            ASSERT(0, "[%s]no support!!", __FUNCTION__);
-        }
+        fmt.coding_type = RECORDER_MIX_CODING_TYPE;
+        fmt.sample_rate = sr;
     }
-    u16 sr = audio_mixer_get_cur_sample_rate(&recorder_mixer);
-    fmt.sample_rate = RECORDER_MIX_DEFAULT_SR_LIMIT(sr);
-    printf("[%s], fmt.sample_rate = %d\n", __FUNCTION__, fmt.sample_rate);
-    fmt.cut_head_time = 300;            //录音文件去头时间,单位ms
-    fmt.cut_tail_time = 300;            //录音文件去尾时间,单位ms
+    fmt.cut_head_time = 0;//300;            //录音文件去头时间,单位ms
+    fmt.cut_tail_time = 0;//300;            //录音文件去尾时间,单位ms
     fmt.limit_size = 3000;              //录音文件大小最小限制， 单位byte
     fmt.source = ENCODE_SOURCE_MIX;     //录音输入源
-    fmt.err_callback = recorder_mix_err_callback;
+    fmt.err_callback = recorder_mix_encode_err_callback;
 
-    /* audio_mixer_set_sample_rate(&recorder_mixer, MIXER_SR_SPEC, fmt.sample_rate); */
+    printf("[%s], fmt.sample_rate = %d, channel = %d, coding_type = %d\n", __FUNCTION__, fmt.sample_rate, fmt.channel, fmt.coding_type);
+    if (fmt.channel > 2) {
+        return -1;
+    }
 
     int ret = recorder_encode_start(&fmt);
     if (ret) {
@@ -467,76 +480,111 @@ static int __recorder_mix_start(struct __recorder_mix *recorder)
     return ret;
 }
 
-static void __recorder_mix_stop(struct __recorder_mix *recorder)
+void recorder_mix_timer_deal(void *priv)
 {
-    recorder_encode_stop();
-}
-
-static void __recorder_mix_timer(void *priv)
-{
-    u32 sec = recorder_get_encoding_time();
-    printf("%d\n", sec);
+    if (__this->recorder) {
+        int sec = recorder_get_enc_time();
+        //printf("%d\n", sec);
+    }
 }
 
 //*----------------------------------------------------------------------------*/
+/**@brief    混合录音销毁处理接口
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+static void recorder_mix_destroy(struct __recorder **hdl)
+{
+    if (hdl == NULL || *hdl == NULL) {
+        return ;
+    }
+
+    struct __recorder *recorder = *hdl;
+    if (recorder->timer) {
+        sys_timer_del(recorder->timer);
+        recorder->timer = 0;
+    }
+    recorder_mix_encode_stop(recorder);
+    zero_pcm_dec_close(&recorder->zero);
+    if (__this->src) {
+        stream_src_set_target_rate(__this->src, RECORDER_MIX_SAMPLERATE);
+    }
+    local_irq_disable();
+    free(*hdl);
+    *hdl = NULL;
+    local_irq_enable();
+}
+//*----------------------------------------------------------------------------*/
 /**@brief    混合录音开始
    @param
-   @return   0成功， 非0失败
+   @return
    @note
-   			混合录音支持录制内容：
-				BT sbc（蓝牙高级音频）
-				BT sco（蓝牙通话，通话接通后才可以启动）
-				FM（内置FM）
-				Linein(外部音源输入,单声道, 696系列需要外部硬件合并左右声道)
-			录音参数配置：
-				请在__recorder_mix_start函数内部修改参数
-				1、支持设备选择, 如：sd0、udisk0等
-				2、修改文件名称及文件夹名称, 默认文件夹名称为JL_REC，文件名AC69****
-				3、编码格式(资源受限，通话支持adpcm wav)
-				4、支持砍头砍尾处理
-			注意：
-				1、通话录音录制的是adpcm wav格式，其他音源录音为mp3
-				2、通话录音不支持录制来电铃声
-				3、普通录制过程， 来电或去电会先停止原来的录音,通话录音需要重新启动
-				4、通话结束，如是通话录音， 录音会主动停止
 */
 /*----------------------------------------------------------------------------*/
 int recorder_mix_start(void)
 {
-    if (__this) {
+    if (__this->recorder) {
         recorder_mix_stop();
     }
-    struct __recorder_mix *recorder = recorder_mix_creat();
-    if (recorder == NULL) {
-        return -1;
+    printf("%s begin\n", __FUNCTION__);
+    mem_stats();
+    struct __recorder *hdl = (struct __recorder *)zalloc(sizeof(struct __recorder));
+    if (!hdl) {
+        return false;
     }
 
-#if (RECORDER_MIX_ZERO_PCM_EN)
-    //启动时间轴解码(填充0)， 用于确保混合录音始终有数据写入编码器
-    int err = pcm_dec_open(recorder);
-    if (err) {
-        recorder_mix_destroy(&recorder);
-        return -1;
+    u8 call_status = get_call_status();
+    if ((call_status != BT_CALL_HANGUP) && (call_status == BT_CALL_INCOMING)) {
+        printf("phone incomming, no active, no record!!!!\n");
+        return false;
     }
-#endif/*RECORDER_MIX_ZERO_PCM_EN*/
 
-    int ret = __recorder_mix_start(recorder);
+    if (app_var.siri_stu) {
+        printf("siri active, no record!!!\n");
+        return false;
+    }
+
+    hdl->phone_active = 0;
+    if (call_status != BT_CALL_HANGUP) {
+#if (RECORDER_MIX_BT_PHONE_EN == 0)
+        printf("RECORDER_MIX_BT_PHONE_EN = 0 !!\n");
+        return false;
+#endif
+        hdl->phone_active = 1;
+        hdl->phone_cbuf = &phone_out_pcm_cbuf;
+        cbuf_init(hdl->phone_cbuf, phone_out_pcm_buf, RECORDER_MIX_PHONE_OUT_PCM_BUF_SIZE);
+        if (__this->src) {
+            stream_src_set_target_rate(__this->src, __this->phone_sr);
+        }
+    } else {
+        hdl->phone_cbuf = NULL;
+    }
+
+    if (hdl->phone_active == 0) {
+        hdl->zero = zero_pcm_dec_open();
+        if (hdl->zero == NULL) {
+            recorder_mix_destroy(&hdl);
+            return false;
+        }
+    }
+
+    int ret = recorder_mix_encode_start(hdl);
     if (ret) {
-        recorder_mix_destroy(&recorder);
-        return -1;
+        recorder_mix_destroy(&hdl);
+        return false;
     }
+
+    hdl->timer = sys_timer_add(NULL, recorder_mix_timer_deal, 1000);
 
     local_irq_disable();
-    __this = recorder;
+    __this->recorder = hdl;
     local_irq_enable();
-
-    __this->timer = sys_timer_add((void *)__this, __recorder_mix_timer, 1000);
-
-    printf("[%s] start ok\n", __FUNCTION__);
-
-    return 0;
+    printf("%s ok\n", __FUNCTION__);
+    mem_stats();
+    return true;
 }
-
 //*----------------------------------------------------------------------------*/
 /**@brief    混合录音停止
    @param
@@ -546,25 +594,77 @@ int recorder_mix_start(void)
 /*----------------------------------------------------------------------------*/
 void recorder_mix_stop(void)
 {
-    if (__this && __this->timer) {
-        sys_timer_del(__this->timer);
+    if (__this->recorder) {
+        recorder_mix_destroy(&__this->recorder);
     }
-    __recorder_mix_stop(__this);
-    recorder_mix_destroy(&__this);
-    printf("[%s] stop ok\n", __FUNCTION__);
 }
-//*----------------------------------------------------------------------------*/
-/**@brief    获取混合录音状态
-   @param
-   @return
-  			1:正在录音状态
-			0:录音停止状态
-   @note
-*/
-/*----------------------------------------------------------------------------*/
+
 int recorder_mix_get_status(void)
 {
-    return (__this ? 1 : 0);
+    return (__this->recorder ? 1 : 0);
+}
+
+
+u32 recorder_mix_get_coding_type(void)
+{
+    //696默认返回MP3, 因为资源各种限制， MIC录音及非通话混合录音使用MP3编码，通话使用WAV编码
+    return AUDIO_CODING_MP3;
+}
+
+
+void recorder_mix_call_status_change(u8 active)
+{
+    printf("[%s] = %d\n", __FUNCTION__, active);
+    if (active) {
+        if (__this->recorder && (__this->recorder->phone_active == 0)) {
+            //如果启动录音的时候不是通话状态， 先停止之前的录音, 通话录音需要手动重新开
+            printf("phone rec unactive !!, stop cur rec first\n");
+            recorder_mix_stop();
+        }
+    } else {
+        //
+        /* recorder_mix_stop(); */
+    }
+}
+
+
+void recorder_mix_bt_status_event(struct bt_event *e)
+{
+    switch (e->event) {
+    case BT_STATUS_PHONE_INCOME:
+        break;
+    case BT_STATUS_PHONE_OUT:
+        break;
+    case BT_STATUS_PHONE_ACTIVE:
+        break;
+    case BT_STATUS_PHONE_HANGUP:
+        recorder_mix_stop();
+        break;
+    case BT_STATUS_PHONE_NUMBER:
+        break;
+    case BT_STATUS_SCO_STATUS_CHANGE:
+        if (e->value != 0xff) {
+            //电话激活， 先停止当前录音
+            recorder_mix_stop();
+        } else {
+
+        }
+        break;
+    case BT_STATUS_VOICE_RECOGNITION:
+        if (e->value) { //如果是siri语音状态，停止录音
+            /* recorder_mix_stop(); */
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+void recorder_mix_pcm_set_info(u16 sample_rate, u8 channel)
+{
+    __this->phone_sr = sample_rate;
+    __this->phone_chl = channel;
+    printf("%s, %d, %d\n", __FUNCTION__, sample_rate, channel);
 }
 
 

@@ -39,23 +39,24 @@ void clock_remove_set(u32 type)
 ////  如果clock_fix 为0 就按照配置设置时钟，如果有值就固定频率
 #define CLOCK_FIX   0
 
-#if (TCFG_AUDIO_DAC_CONNECT_MODE == DAC_OUTPUT_FRONT_LR_REAR_LR)
-#define  EQ4_CLK  47  //20段eq
+#if (TCFG_AUDIO_DAC_CONNECT_MODE == DAC_OUTPUT_FRONT_LR_REAR_LR) && TCFG_EQ_DIVIDE_ENABLE
+#define  EQ4_CLK  (24)
 #else
-#define  EQ4_CLK  0
+#define  EQ4_CLK  (0)
 #endif
 
 #if TCFG_EQ_ONLINE_ENABLE
-#define  EQ_ONLINE_CLK   64
+#define  EQ_ONLINE_CLK   (64)
 #else
-#define  EQ_ONLINE_CLK   0
+#define  EQ_ONLINE_CLK   (0)
 #endif
 
-#define  MIX_SRC_CLK 24//src
+#define  MIX_SRC_CLK (24)//src
 
 const struct clock_type  clock_enum[] = {
 
     { BT_IDLE_CLOCK     	, (24), "	BT_IDLE_CLOCK      " },
+#ifndef CONFIG_SOUNDBOX_FLASH_256K
     { MUSIC_IDLE_CLOCK  	, (24), "	MUSIC_IDLE_CLOCK   " },
     { FM_IDLE_CLOCK     	, (12), "	FM_IDLE_CLOCK      " },
     { LINEIN_IDLE_CLOCK 	, (96), "	LINEIN_IDLE_CLOCK  " },
@@ -68,6 +69,7 @@ const struct clock_type  clock_enum[] = {
 
     { DEC_SBC_CLK	, (32), "DEC_SBC_CLK	 " },
     { DEC_AAC_CLK	, (32), "DEC_AAC_CLK	 " },
+#endif
     { DEC_MSBC_CLK	, (12), "DEC_MSBC_CLK	 " },
     { DEC_CVSD_CLK	, (8), "DEC_CVSD_CLK	 " },
 
@@ -79,11 +81,12 @@ const struct clock_type  clock_enum[] = {
     { AEC16K_SPX_CLK, (10), "AEC16K_SPX_CLK " },
 
     { DEC_TONE_CLK	, (24 + 32), "DEC_TONE_CLK	 " },
+    { DEC_G729_CLK	, (24), "DEC_G729_CLK	 " },
+    { DEC_PCM_CLK	, (24), "DEC_PCM_CLK	 " },
+#ifndef CONFIG_SOUNDBOX_FLASH_256K
     { DEC_MP3_CLK	, (80), "DEC_MP3_CLK	 " },
     { DEC_WAV_CLK	, (32), "DEC_WAV_CLK	 " },
-    { DEC_G729_CLK	, (24), "DEC_G729_CLK	 " },
     { DEC_G726_CLK	, (24), "DEC_G726_CLK	 " },
-    { DEC_PCM_CLK	, (24), "DEC_PCM_CLK	 " },
     { DEC_MTY_CLK	, (24), "DEC_MTY_CLK	 " },
     { DEC_WMA_CLK	, (48), "DEC_WMA_CLK	 " },
 
@@ -105,14 +108,17 @@ const struct clock_type  clock_enum[] = {
     { ENC_G726_CLK, (64), "ENC_G726_CLK   "  },
     { ENC_MP3_CLK	, (120), "ENC_MP3_CLK	 "  },
     { ENC_TWS_SBC_CLK, (48), "ENC_TWS_SBC_CLK" },
+#endif
     { ENC_MSBC_CLK	, (12), "ENC_MSBC_CLK	 "  },
     { ENC_CVSD_CLK	, (8), "ENC_CVSD_CLK	 "  },
 
     { SYNC_CLK	, (4), "SYNC_CLK	     "  },
     { AUTOMUTE_CLK	, (16), "AUTOMUTE_CLK" },
 
+#ifndef CONFIG_SOUNDBOX_FLASH_256K
     { FINDF_CLK	, (120), "FINDF_CLK	     "  },
     { FM_INSIDE_CLK	, (96), "FM_INSIDE_CLK	 " },
+#endif
 #if TCFG_DEC2TWS_ENABLE
     { BT_CONN_CLK	, (48), "BT_CONN_CLK	 " },
 #else
@@ -123,6 +129,7 @@ const struct clock_type  clock_enum[] = {
     { EQ_CLK	, (24 + EQ_ONLINE_CLK + EQ4_CLK), " EQ_CLK	     "   },
     { EQ_DRC_CLK	, (60), " EQ_DRC_CLK	 "   },
     /* { EQ_ONLINE_CLK, (120), " EQ_ONLINE_CLK "   }, */
+#ifndef CONFIG_SOUNDBOX_FLASH_256K
     { REVERB_CLK	, (64), " REVERB_CLK	 "   },
     { REVERB_HOWLING_CLK	, (32), " REVERB_HOWLING_CLK	 "   },
     { REVERB_PITCH_CLK	, (24), " REVERB_PITCH_CLK	 "   },
@@ -130,10 +137,12 @@ const struct clock_type  clock_enum[] = {
     { DEC_MP3PICK_CLK,	(8), 	"DEC_MP3PICK_CLK"   },
     { DEC_WMAPICK_CLK,	(8),	"DEC_WMAICK_CLK"   },
     { DEC_M4APICK_CLK,	(8),	"DEC_M4AICK_CLK"   },
+#endif
     { DEC_MIX_CLK, (6 + MIX_SRC_CLK),	"DEC_MIX_CLK"   },
 
-    { DEC_IIS_CLK, (64),	"DEC_IIS_CLK"   },
     { DEC_UI_CLK, (8),	"DEC_UI_CLK"   },
+#ifndef CONFIG_SOUNDBOX_FLASH_256K
+    { DEC_IIS_CLK, (64),	"DEC_IIS_CLK"   },
 
     //midi音色文件跳转读取频繁，外挂flash baud 调到6000000L, midi_clk 80M就够
     { DEC_MIDI_CLK, (110),	"DEC_MIDI_CLK"   },
@@ -144,7 +153,14 @@ const struct clock_type  clock_enum[] = {
     { DEC_LOUDNES_CLK, (108),	"DEC_LOUDNES_CLK"},
 
     { DONGLE_ENC_CLK, (48), "DONGLE_ENC_CLK"  },
+#endif
 
+    { SCAN_DISK_CLK, (120),	"SCAN_DISK_CLK"   },//提高扫盘速度
+
+#if TCFG_DEC2TWS_ENABLE
+    { LOCALTWS_CLK, (24), "LOCALTWS_CLK"  },
+#endif
+    {SPECTRUM_CLK, (5),	"SPECTRUM_CLK"   },
 };
 
 

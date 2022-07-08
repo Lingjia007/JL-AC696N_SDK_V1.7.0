@@ -2,9 +2,10 @@
 #include "syscfg_id.h"
 #include "le_smartbox_module.h"
 
-#include "smartbox_eq_setting.h"
 #include "smartbox_setting_sync.h"
 #include "smartbox_setting_opt.h"
+
+#if (TCFG_EQ_ENABLE && SMART_BOX_EN && RCSP_ADV_EQ_SET_ENABLE)
 
 #ifndef CONFIG_MEDIA_NEW_ENABLE
 #include "application/audio_eq_drc_apply.h"
@@ -12,7 +13,6 @@
 #include "audio_eq.h"
 #endif
 
-#if (TCFG_EQ_ENABLE && SMART_BOX_EN && RCSP_ADV_EQ_SET_ENABLE)
 extern int get_bt_tws_connect_status();
 extern int eq_mode_get_freq(u8 mode, u16 index);
 extern s8 eq_mode_get_gain(u8 mode, u16 index);
@@ -81,9 +81,10 @@ static void set_eq_setting(u8 *eq_setting)
     memcpy(g_eq_setting_info, eq_setting, 11);
 }
 
-static void get_eq_setting(u8 *eq_setting)
+static int get_eq_setting(u8 *eq_setting)
 {
     memcpy(eq_setting, g_eq_setting_info, 11);
+    return 0;
 }
 
 // 1、写入VM
@@ -110,7 +111,7 @@ static void eq_sync(u8 *eq_setting)
 {
 #if TCFG_USER_TWS_ENABLE
     if (get_bt_tws_connect_status()) {
-        update_smartbox_setting(BIT(ATTR_TYPE_EQ_SETTING));
+        update_smartbox_setting(ATTR_TYPE_EQ_SETTING);
     }
 #endif
 }
@@ -151,7 +152,7 @@ static void deal_eq_setting(u8 *eq_setting, u8 write_vm, u8 tws_sync)
 }
 
 
-u8 app_get_eq_info(u8 *get_eq_info)
+static u8 app_get_eq_info(u8 *get_eq_info)
 {
     u16 i;
     get_eq_info[0] = eq_mode_get_cur();
@@ -176,7 +177,7 @@ u8 app_get_eq_info(u8 *get_eq_info)
     return data_len;
 }
 
-u8 app_get_eq_all_info(u8 *get_eq_info)
+static u8 app_get_eq_all_info(u8 *get_eq_info)
 {
     u16 i;
     u8 mode = EQ_MODE_NORMAL;
@@ -237,6 +238,17 @@ static int eq_opt_init(void)
     return 0;
 }
 
+static int eq_get_setting_extra_handle(void *setting_data, void *param)
+{
+    u16 data_len = *((u16 *) param);
+    if (data_len > sizeof(g_eq_setting_info)) {
+        data_len = app_get_eq_all_info(setting_data);
+    } else {
+        data_len = app_get_eq_info(setting_data);
+    }
+    return data_len;
+}
+
 static SMARTBOX_SETTING_OPT eq_opt = {
     .data_len = 11,
     .setting_type = ATTR_TYPE_EQ_SETTING,
@@ -249,6 +261,8 @@ static SMARTBOX_SETTING_OPT eq_opt = {
     .custom_setting_update = NULL,
     .custom_sibling_setting_deal = NULL,
     .custom_setting_release = NULL,
+    .set_setting_extra_handle = NULL,
+    .get_setting_extra_handle = eq_get_setting_extra_handle,
 };
 REGISTER_APP_SETTING_OPT(eq_opt);
 

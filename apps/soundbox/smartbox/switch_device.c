@@ -1,12 +1,10 @@
 #include "smartbox/config.h"
 #include "smartbox/feature.h"
 #include "btstack/avctp_user.h"
-#include "app_task.h"
 #include "smartbox/event.h"
 #include "smartbox_rcsp_manage.h"
 #include "smartbox_bt_manage.h"
 #include "smartbox_update.h"
-#include "btstack_3th_protocol_user.h"
 
 #include "app_main.h"
 

@@ -19,6 +19,7 @@ tws_link_sync
 
 #if CONFIG_FATFS_ENABLE
 fat_vfs_ops
+fat_sdfile_fat_ops
 #endif
 
 #if VFS_ENABLE
@@ -28,17 +29,32 @@ sdfile_vfs_ops
 #if TCFG_NORFLASH_DEV_ENABLE && VFS_ENABLE
 nor_fs_vfs_ops
 nor_sdfile_vfs_ops
+nor_rec_fs_vfs_ops
 #endif
 
 #if FLASH_INSIDE_REC_ENABLE
 inside_nor_fs_vfs_ops
 #endif
 
+#ifndef TCFG_DEC_SBC_CLOSE
 sbc_decoder
+#endif
+
+#ifndef TCFG_DEC_MSBC_CLOSE
 msbc_decoder
+#endif
+
+#ifndef TCFG_DEC_SBC_HWACCEL_CLOSE
 sbc_hwaccel
+#endif
+
+#ifndef TCFG_DEC_CVSD_CLOSE
 cvsd_decoder
+#endif
+
+#ifndef TCFG_DEC_PCM_CLOSE
 pcm_decoder
+#endif
 
 #if TCFG_DEC_MTY_ENABLE
 mty_decoder

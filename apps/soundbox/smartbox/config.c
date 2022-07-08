@@ -3,7 +3,6 @@
 #include "smartbox/event.h"
 #include "le_smartbox_adv.h"
 #include "le_smartbox_module.h"
-#include "btstack_3th_protocol_user.h"
 #include "custom_cfg.h"
 #include "smartbox_adv_bluetooth.h"
 
@@ -60,7 +59,7 @@ void smartbox_config(struct smartbox *smart)
 #if TCFG_APP_MUSIC_EN
     smart->function_mask |= BIT(MUSIC_FUNCTION_MASK);
 #endif
-#if TCFG_APP_LINEIN_EN
+#if (TCFG_APP_LINEIN_EN && !SOUNDCARD_ENABLE)
     smart->function_mask |= BIT(LINEIN_FUNCTION_MASK);
 #endif
 #if TCFG_APP_RTC_EN
@@ -68,6 +67,9 @@ void smartbox_config(struct smartbox *smart)
 #endif
 #if TCFG_APP_FM_EN
     smart->function_mask |= BIT(FM_FUNCTION_MASK);
+#endif
+#if TCFG_COLORLED_ENABLE
+    smart->function_mask |= BIT(COLOR_LED_MASK);
 #endif
 
 #if (TCFG_APP_MUSIC_EN)
@@ -84,7 +86,8 @@ void smartbox_config(struct smartbox *smart)
 #endif
 
     ///OTA升级类型
-    smart->ota_type = 0;
+    extern const int support_dual_bank_update_en;
+    smart->ota_type = support_dual_bank_update_en;
 
 #if (BT_CONNECTION_VERIFY)
     ///是否需要握手配置	0-校验，1-不校验
@@ -101,6 +104,15 @@ void smartbox_config(struct smartbox *smart)
 #endif
     ///是否支持游戏模式
     smart->game_mode_en = 0;
+    ///是否支持md5升级
+    smart->md5_support = UPDATE_MD5_ENABLE;
+    ///是否支持卡拉ok功能
+    smart->karaoke_en = RCSP_ADV_KARAOKE_SET_ENABLE;
+
+#ifdef RCSP_SOUND_EFFECT_FUNC_DISABLE
+    ///是否屏蔽声效
+    smart->sound_effects_disable = RCSP_SOUND_EFFECT_FUNC_DISABLE;
+#endif
 
     bt_3th_type_dev_select(RCSP_BLE);
     bt_3th_set_ble_callback_priv(smart);

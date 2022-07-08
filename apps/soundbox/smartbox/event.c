@@ -1,24 +1,22 @@
+#include "smartbox/config.h"
 #include "smartbox/event.h"
 #include "smartbox/smartbox.h"
 #include "btstack/btstack_task.h"
 #include "btstack/avctp_user.h"
-#include "smartbox/config.h"
-#include "app_task.h"
 #include "smartbox/function.h"
 
 #include "fm_emitter/fm_emitter_manage.h"
 #include "app_action.h"
 #include "key_event_deal.h"
-#include "music/music.h"
-#include "btstack_3th_protocol_user.h"
-#include "ui/ui_api.h"
 #include "audio_config.h"
+#include "smartbox_setting_opt.h"
+#include "le_smartbox_module.h"
 
 #if (SMART_BOX_EN)
 
 extern void bt_search_device(void);
 
-extern void emitter_search_stop();
+extern void emitter_search_stop(u8 result);
 
 static void smartbox_common_event_deal(int msg, int argc, int *argv)
 {
@@ -44,7 +42,7 @@ static void smartbox_common_event_deal(int msg, int argc, int *argv)
         break;
     case USER_MSG_SMARTBOX_BT_SCAN_STOP:
         printf("USER_MSG_SMARTBOX_BT_SCAN_STOP\n");
-        emitter_search_stop();
+        emitter_search_stop(0);
         break;
 
     case USER_MSG_SMARTBOX_BT_CONNECT_SPEC_ADDR:
@@ -80,7 +78,7 @@ static void smartbox_common_event_deal(int msg, int argc, int *argv)
     case USER_MSG_SMARTBOX_SET_BT_EMITTER_CONNECT_STATES:
         printf("USER_MSG_SMARTBOX_SET_BT_EMITTER_CONNECT_STATES, state = %d\n", argv[1]);
         if (argv[1]) {
-            emitter_search_stop();
+            emitter_search_stop(0);
             put_buf(smart->emitter_con_addr, 6);
             user_send_cmd_prepare(USER_CTRL_START_CONNEC_VIA_ADDR, 6, smart->emitter_con_addr);
         } else {
@@ -93,7 +91,7 @@ static void smartbox_common_event_deal(int msg, int argc, int *argv)
         break;
 #endif//TCFG_USER_EMITTER_ENABLE
 
-#if RCSP_FILE_OPT
+#if (RCSP_FILE_OPT && TCFG_APP_MUSIC_EN)
     case USER_MSG_SMARTBOX_BS_END:
         printf("USER_MSG_SMARTBOX_BS_END\n");
         u8 reason = (u8)argv[1];
@@ -173,9 +171,9 @@ static void smartbox_common_event_deal(int msg, int argc, int *argv)
         smartbot_fm_msg_deal(-1);
         break;
     case USER_MSG_SMARTBOX_RTC_UPDATE_STATE:
-        printf("USER_MSG_SMARTBOX_RTC_UPDATE_STATE\n");
-        extern void smartbot_rtc_msg_deal(int msg);
-        smartbot_rtc_msg_deal(-1);
+        /* printf("USER_MSG_SMARTBOX_RTC_UPDATE_STATE\n"); */
+        /* extern void smartbot_rtc_msg_deal(int msg); */
+        /* smartbot_rtc_msg_deal(-1); */
         break;
     default:
         break;
@@ -215,7 +213,25 @@ bool smartbox_msg_post(int msg, int argc, ...)
     return ret;
 }
 
-int smartbox_key_event_deal(u8 key_event, int ret)
+int smartbox_bt_key_event_deal(int key_event, int ret)
+{
+    struct smartbox *smart = smartbox_handle_get();
+    if (smart == NULL) {
+        return ret;
+    }
+    if (BT_CALL_HANGUP != get_call_status()) {
+        return ret;
+    }
+    switch (key_event) {
+    case  KEY_VOL_DOWN:
+    case  KEY_VOL_UP:
+        smartbox_function_update(COMMON_FUNCTION, BIT(COMMON_FUNCTION_ATTR_TYPE_VOL));
+        break;
+    }
+    return ret;
+}
+
+int smartbox_common_key_event_deal(int key_event, int ret)
 {
     struct smartbox *smart = smartbox_handle_get();
     if (smart == NULL) {
@@ -226,14 +242,21 @@ int smartbox_key_event_deal(u8 key_event, int ret)
     }
     switch (key_event) {
     case KEY_MINOR_OPT:
+#if RCSP_ADV_FIND_DEVICE_ENABLE
         printf("smartbox_find_dev\n");
         extern void smartbox_find_device(void);
         smartbox_find_device();
         ret = true;
+#endif
         break;
     case  KEY_VOL_DOWN:
     case  KEY_VOL_UP:
         smartbox_function_update(COMMON_FUNCTION, BIT(COMMON_FUNCTION_ATTR_TYPE_VOL));
+        break;
+    default:
+        if (smartbox_opt_key_event_update(key_event, NULL)) {
+            break;
+        }
         break;
     }
     return ret;

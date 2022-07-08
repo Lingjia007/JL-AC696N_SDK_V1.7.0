@@ -70,7 +70,7 @@ struct aec_s_attr {
     float ANS_NoiseLevel;
     int (*aec_probe)(s16 *dat, u16 len);
     int (*aec_post)(s16 *dat, u16 len);
-    int (*output_handle)(u8 *dat, u16 len);
+    int (*output_handle)(s16 *dat, u16 len);
     u8 output_way;    // 0:dac  1:fm
     u8 ANS_mode;
     u8 fm_tx_start;
@@ -82,11 +82,20 @@ struct aec_s_attr {
 
 };
 
+/*双工通话接口*/
 s32 aec_init(struct aec_s_attr *attr);
 s32 aec_exit();
 u32 aec_output_read(s16 *buf, u16 npoint);
 s32 aec_fill_in_data(void *dat, u16 len);
 s32 aec_fill_ref_data(void *dat, u16 len);
 void aec_toggle(u8 toggle);
+
+/*单工通话接口*/
+s32 aec_spx_init(struct aec_s_attr *attr);
+s32 aec_spx_exit();
+u32 aec_spx_output_read(s16 *buf, u16 npoint);
+s32 aec_spx_fill_in_data(void *dat, u16 len);
+s32 aec_spx_fill_ref_data(void *dat, u16 len);
+void aec_spx_toggle(u8 toggle);
 
 #endif

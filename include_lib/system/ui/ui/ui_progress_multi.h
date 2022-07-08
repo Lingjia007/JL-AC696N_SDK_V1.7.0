@@ -27,6 +27,7 @@ struct multiprogress_highlight_info {
 struct ui_multiprogress {
     struct element elm;
     struct element child_elm[MULTIPROGRESS_CHILD_NUM];
+    char source[8];
     u16 center_x;
     u16 center_y;
     u16 radius;
@@ -48,6 +49,10 @@ void ui_multiprogress_enable();
 int ui_multiprogress_set_persent_by_id(int id, int persent);
 int ui_multiprogress_set_second_persent_by_id(int id, int percent);
 int ui_multiprogress_set_third_persent_by_id(int id, int percent);
+
+int ui_multiprogress_set_persent(struct ui_multiprogress *multiprogress, int percent);
+int ui_multiprogress_set_second_persent(struct ui_multiprogress *multiprogress, int percent);
+int ui_multiprogress_set_third_persent(struct ui_multiprogress *multiprogress, int percent);
 
 #endif
 

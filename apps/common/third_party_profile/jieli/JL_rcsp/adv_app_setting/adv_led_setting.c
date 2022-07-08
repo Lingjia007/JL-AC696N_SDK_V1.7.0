@@ -101,6 +101,7 @@ void update_led_setting_state(void)
     STATUS *p_led = get_led_config();
     // 未配对
     p_led->bt_init_ok = adv_led_value_conversion(led_setting_info[0]);
+    p_led->bt_disconnect = adv_led_value_conversion(led_setting_info[0]);
     // 未连接
     p_led->tws_connect_ok = adv_led_value_conversion(led_setting_info[1]);
     // 连接
@@ -108,6 +109,7 @@ void update_led_setting_state(void)
 
     switch (adv_get_led_status()) {
     case STATUS_BT_INIT_OK:
+    case STATUS_BT_DISCONN:
         ui_update_status(STATUS_BT_INIT_OK);
         break;
     case STATUS_BT_TWS_CONN:

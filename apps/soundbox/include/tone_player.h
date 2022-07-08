@@ -3,23 +3,15 @@
 
 #include "app_config.h"
 #include "audio_config.h"
+#include "sine_make.h"
 
-#if TCFG_NOR_FS
+#if TCFG_NOR_FS && (TCFG_VIRFAT_FLASH_ENABLE == 0)
 #define NOR_FLASH_RES_ROOT_PATH	 "storage/res_nor/C/"
 #define TONE_RES_ROOT_PATH		 NOR_FLASH_RES_ROOT_PATH    //内置flash提示音根路径
 #else
 #define TONE_RES_ROOT_PATH		 SDFILE_RES_ROOT_PATH   	//内置flash提示音根路径
 #endif//TCFG_NOR_FS
 
-#define DEFAULT_SINE_SAMPLE_RATE 16000
-#define SINE_TOTAL_VOLUME        26843546//16106128//20132660 //26843546
-struct sin_param {
-    //int idx_increment;
-    int freq;
-    int points;
-    int win;
-    int decay;
-};
 
 #define TONE_STOP       0
 #define TONE_START      1
@@ -56,6 +48,8 @@ enum {
     IDEX_TONE_PC,
     IDEX_TONE_RTC,
     IDEX_TONE_RECORD,
+    IDEX_TONE_UDISK,
+    IDEX_TONE_SD,
 
     IDEX_TONE_NONE = 0xFF,
 };
@@ -176,5 +170,10 @@ int tone_play_with_callback_by_list(const char **list, // 文件名列表
                                     void (*evt_handler)(void *priv, int flag), // 事件回调接口 //flag: 0正常关闭，1被打断关闭
                                     void *evt_priv // 事件回调私有句柄
                                    );
+
+int audio_key_tone_init(void);
+void audio_key_tone_destroy(void);
+
+void audio_key_tone_play(void);
 
 #endif

@@ -84,6 +84,8 @@ void set_music_device_volume(int volume)
     if (volume > 127) {
         /*log_info("vol %d invalid\n",  volume);*/
 #if TCFG_VOL_RESET_WHEN_NO_SUPPORT_VOL_SYNC
+        /*不支持音量同步的设备，默认设置到最大值，可以根据实际需要进行修改。
+         注意如果不是最大值，设备又没有按键可以调音量到最大，则输出也就达不到最大*/
         music_volume = get_max_sys_vol();
         log_i("unsupport vol_sync,reset vol:%d\n", music_volume);
         app_audio_set_volume(APP_AUDIO_STATE_MUSIC, music_volume, 1);

@@ -197,9 +197,12 @@ static void _norflash_send_write_enable()
     spi_write_byte(WINBOND_WRITE_ENABLE);
     spi_cs_h();
 }
-
+static u8 is4byte_mode;
 static void _norflash_send_addr(u32 addr)
 {
+    if (is4byte_mode) {
+        spi_write_byte(addr >> 24);
+    }
     spi_write_byte(addr >> 16);
     spi_write_byte(addr >> 8);
     spi_write_byte(addr);
@@ -219,7 +222,7 @@ static u32 _norflash_read_id()
 
 int _norflash_init(const char *name, struct norflash_dev_platform_data *pdata)
 {
-    log_info("norflash_init !\n");
+    log_info("norflash_init ! %x %x", pdata->spi_cs_port, pdata->spi_read_width);
     if (_norflash.spi_num == (int) - 1) {
         _norflash.spi_num = pdata->spi_hw_num;
         _norflash.spi_cs_io = pdata->spi_cs_port;
@@ -258,6 +261,18 @@ static void clock_critical_exit()
 }
 CLOCK_CRITICAL_HANDLE_REG(spi_norflash, clock_critical_enter, clock_critical_exit);
 
+void norflash_enter_4byte_addr()
+{
+    spi_cs_l();
+    spi_write_byte(0xb7);
+    spi_cs_h();
+}
+void norflash_exit_4byte_addr()
+{
+    spi_cs_l();
+    spi_write_byte(0xe9);
+    spi_cs_h();
+}
 int _norflash_open(void *arg)
 {
     int reg = 0;
@@ -276,6 +291,11 @@ int _norflash_open(void *arg)
         _norflash.flash_capacity = 64 * _pow(2, (_norflash.flash_id & 0xff) - 0x10) * 1024;
         log_info("norflash_capacity: 0x%x\n", _norflash.flash_capacity);
 
+        is4byte_mode = 0;
+        if (_norflash.flash_capacity > 16 * 1024 * 1024) {
+            norflash_enter_4byte_addr();
+            is4byte_mode = 1;
+        }
 #if FLASH_CACHE_ENABLE
         flash_cache_buf = (u8 *)malloc(4096);
         ASSERT(flash_cache_buf, "flash_cache_buf is not ok\n");
@@ -349,6 +369,13 @@ __no_cache1:
         _norflash_send_addr(addr);
         spi_write_byte(0);
         spi_set_width(SPI_MODE_UNIDIR_2BIT);
+        spi_dma_read(buf, len);
+        spi_set_width(SPI_MODE_BIDIR_1BIT);
+    } else if (_norflash.spi_r_width == 4) {
+        spi_write_byte(0x6b);
+        _norflash_send_addr(addr);
+        spi_write_byte(0);
+        spi_set_width(SPI_MODE_UNIDIR_4BIT);
         spi_dma_read(buf, len);
         spi_set_width(SPI_MODE_BIDIR_1BIT);
     } else {

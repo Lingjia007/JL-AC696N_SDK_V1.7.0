@@ -35,16 +35,26 @@
 
 #define TCFG_ENC_WRITE_FILE_ENABLE		                                1
 
-//*********************************************************************************//
-//						APP应用默认配置请在此之前定义	                           //
-//						APP应用默认配置请在此之前定义	                           //
-//						APP应用默认配置请在此之前定义	                           //
-//*********************************************************************************//
-#include "board_config.h"
-#include "usb_common_def.h"
-#include "btcontroller_mode.h"
+#define TCFG_MEDIA_LIB_USE_MALLOC										1
 
+#define TCFG_AEC_ENABLE													1
+
+#define TCFG_DEV_UPDATE_IF_NOFILE_ENABLE								1
+
+#define TCFG_DEV_MANAGER_ENABLE											1
+
+#define SD_BAUD_RATE_CHANGE_WHEN_SCAN                                   (12000000L)
+
+//*********************************************************************************//
+//						APP应用默认配置请在此之前定义	                           //
+//						APP应用默认配置请在此之前定义	                           //
+//						APP应用默认配置请在此之前定义	                           //
+//*********************************************************************************//
+#include "asm/clock_define.h"
+#include "board_config.h"
+#include "btcontroller_mode.h"
 #include "user_cfg_id.h"
+
 
 #define STYLE_JL_WTACH              (1)//彩屏demo
 #define STYLE_JL_SOUNDBOX           (2)//点阵屏demo
@@ -116,10 +126,28 @@
 #undef TCFG_POWER_ON_NEED_KEY
 #define TCFG_POWER_ON_NEED_KEY				      0
 
+#undef TCFG_SD0_ENABLE
+#define TCFG_SD0_ENABLE				0
+
+#undef TCFG_SD1_ENABLE
+#define TCFG_SD1_ENABLE				0
+
+#undef TCFG_APP_PC_EN
+#define TCFG_APP_PC_EN					    0
+
+#undef TCFG_PC_ENABLE
+#define TCFG_PC_ENABLE                     0
+
+#undef TCFG_UDISK_ENABLE
+#define TCFG_UDISK_ENABLE				0
+
 /* #undef TCFG_UART0_ENABLE
 #define TCFG_UART0_ENABLE					DISABLE_THIS_MOUDLE */
 
 #endif //(CONFIG_BT_MODE != BT_NORMAL)
+
+/////要确保 上面 undef 后在include usb
+#include "usb_common_def.h"
 
 
 #if TCFG_USER_TWS_ENABLE
@@ -142,6 +170,9 @@
 
 #define CONFIG_TWS_USE_COMMMON_ADDR         1      /* tws 使用公共地址 */
 #define CONFIG_TWS_PAIR_ALL_WAY             0      /* tws 任何时候 链接搜索  */
+
+#define CONFIG_TWS_PAIR_BY_BOTH_SIDES       0      /* tws 要两边同时按下才能进行配对 */
+#define CONFIG_TWS_DISCONN_NO_RECONN        0      /* 按键断开tws 不会回连 调用  tws_api_detach(TWS_DETACH_BY_REMOVE_NO_RECONN);*/
 
 
 /* 声道确定方式选择 */
@@ -183,6 +214,7 @@
 #define CONFIG_TWS_CHANNEL_SELECT             CONFIG_TWS_SECECT_BY_CHARGESTORE	//充电仓区分左右
 #endif //TCFG_CHARGESTORE_ENABLE
 
+
 #if TCFG_TEST_BOX_ENABLE && (!TCFG_CHARGESTORE_ENABLE)
 #define CONFIG_TWS_SECECT_CHARGESTORE_PRIO    1 //测试盒配置左右耳优先
 #else
@@ -213,7 +245,7 @@
 
 #else
 #if (TCFG_REVERB_ENABLE || TCFG_USER_BLE_ENABLE || RECORDER_MIX_EN)
-#define CONFIG_BT_RX_BUFF_SIZE  (11 * 1024)
+#define CONFIG_BT_RX_BUFF_SIZE  (10 * 1024 + 512)
 #else
 #define CONFIG_BT_RX_BUFF_SIZE  (12 * 1024)
 #endif
@@ -236,7 +268,16 @@
 #if TCFG_BT_SUPPORT_AAC
 #define CONFIG_BT_TX_BUFF_SIZE  (3 * 1024)
 #else
+#if (RECORDER_MIX_EN)
+#define CONFIG_BT_TX_BUFF_SIZE  (2 * 1024 - 512)
+#else
+#if TCFG_USER_EMITTER_ENABLE
+#define CONFIG_BT_TX_BUFF_SIZE  (8 * 1024)
+#else
 #define CONFIG_BT_TX_BUFF_SIZE  (2 * 1024)
+#endif
+#endif
+
 #endif
 #endif
 
@@ -254,7 +295,7 @@
 
 #if TCFG_USER_TWS_ENABLE
 
-#ifdef CONFIG_LOCAL_TWS_ENABLE
+#if CONFIG_LOCAL_TWS_ENABLE
 #define CONFIG_TWS_BULK_POOL_SIZE  (4 * 1024)
 #else
 #define CONFIG_TWS_BULK_POOL_SIZE  (2 * 1024)
@@ -277,6 +318,12 @@
 
 #endif
 
+#if (CONFIG_BT_MODE != BT_NORMAL)
+////bqb 如果测试3M tx buf 最好加大一点
+#undef  CONFIG_BT_TX_BUFF_SIZE
+#define CONFIG_BT_TX_BUFF_SIZE  (6 * 1024)
+
+#endif
 
 //*********************************************************************************//
 //                                 电源切换配置                                    //
@@ -320,7 +367,7 @@
 //#define DEV_UPDATE_SUPPORT_JUMP           //目前只有br23\br25支持
 #endif
 
-#if (defined(CONFIG_CPU_BR23))
+#if (defined(CONFIG_CPU_BR23) || defined(CONFIG_CPU_BR25))
 #define USER_UART_UPDATE_ENABLE           0//用于客户开发上位机或者多MCU串口升级方案
 
 #define UART_UPDATE_SLAVE	0
@@ -332,10 +379,9 @@
 #if USER_UART_UPDATE_ENABLE
 #undef TCFG_CHARGESTORE_ENABLE
 #undef TCFG_TEST_BOX_ENABLE
+#define TCFG_CHARGESTORE_ENABLE				DISABLE_THIS_MOUDLE       //用户串口升级也使用了UART1
 #endif
 
-#define TCFG_CHARGESTORE_ENABLE				DISABLE_THIS_MOUDLE       //用户串口升级也使用了UART1
-#define TCFG_TEST_BOX_ENABLE			    0
 #endif  //USER_UART_UPDATE_ENABLE
 
 

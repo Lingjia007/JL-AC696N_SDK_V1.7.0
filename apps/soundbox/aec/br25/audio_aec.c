@@ -19,10 +19,10 @@
 #include "debug.h"
 
 #define AEC_USER_MALLOC_ENABLE	1
-#if (TCFG_CALLING_EN_REVERB)
-#define AEC_TOGGLE			0
-#else
+#if (TCFG_AEC_ENABLE)
 #define AEC_TOGGLE			1
+#else
+#define AEC_TOGGLE			0
 #endif
 
 #if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DONGLE)
@@ -44,6 +44,9 @@ const u8 CONST_AEC_ENABLE = 0;
 #else
 const u8 CONST_AEC_ENABLE = 1;
 #endif
+
+/*ANS模式:0 or 1*/
+u8 CONST_ANS_MODE = 1;
 
 /*丢包修复使能*/
 const u8 CONST_PLC_ENABLE = 0;
@@ -213,7 +216,7 @@ const int DCCS_8k_Coeff[5] = {
 const int DCCS_16k_Coeff[5] = {
     (1006633 << 2),	-(967542 << 2),	(1048576 << 2),	(2013266 << 2),	-(2097152 << 2)
 };
-int aec_dccs_eq_filter(struct audio_eq *eq, int sr, struct audio_eq_filter_info *info)
+int aec_dccs_eq_filter(void *eq, int sr, struct audio_eq_filter_info *info)
 {
     //r_printf("dccs_eq sr:%d\n", sr);
     if (sr == 16000) {
@@ -360,12 +363,14 @@ static void audio_aec_param_read_config(struct aec_s_attr *p)
 }
 
 extern struct adc_platform_data adc_data;
-int audio_aec_init(u16 sample_rate)
+/*
+ *enablebit >= 0:使用enablebit设置aec模块使能
+ * 			其他:使用读配置
+ *out_hdl: 自定义回调函数，NULL则用默认回调
+ */
+int audio_aec_open(u16 sample_rate, s16 enablebit, int (*out_hdl)(s16 *data, u16 len))
 {
     struct aec_s_attr *aec_param;
-    /*查看lmp rx buf size*/
-    void bredr_rx_bulk_state();
-    bredr_rx_bulk_state();
 #if AEC_USER_MALLOC_ENABLE
     aec_hdl = zalloc(sizeof(struct audio_aec_hdl));
     if (aec_hdl == NULL) {
@@ -445,6 +450,12 @@ int audio_aec_init(u16 sample_rate)
     aec_param->output_handle = audio_aec_output;
 
     audio_aec_param_read_config(aec_param);
+    if (enablebit >= 0) {
+        aec_param->EnableBit = enablebit;
+    }
+    if (out_hdl) {
+        aec_param->output_handle = out_hdl;
+    }
 
 #if TCFG_AEC_SIMPLEX
     aec_param->EnableBit = AEC_MODE_SIMPLEX;
@@ -534,13 +545,16 @@ int audio_aec_init(u16 sample_rate)
 #if AEC_TOGGLE
     aec_init(aec_param);
 #endif
-    bredr_rx_bulk_state();
     return 0;
+}
+int audio_aec_init(u16 sample_rate)
+{
+    return audio_aec_open(sample_rate, -1, NULL);
 }
 
 void audio_aec_close(void)
 {
-    printf("audio_aec_close:%x", aec_hdl);
+    printf("audio_aec_close\n");
     struct aec_s_attr *aec_param;
     if (aec_hdl) {
         aec_hdl->start = 0;
@@ -588,6 +602,7 @@ void audio_aec_close(void)
         aec_hdl = NULL;
         local_irq_enable();
     }
+    printf("audio_aec_close ok\n");
 }
 
 void audio_aec_inbuf(s16 *buf, u16 len)

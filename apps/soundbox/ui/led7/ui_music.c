@@ -55,11 +55,13 @@ static void led7_show_filenumber(void *hd, u16 file_num)
     dis->lock(1);
     dis->clear();
     dis->setXY(0, 0);
+#if TCFG_UI_LED1888_ENABLE //UI使用LED1888
     if (file_num > 999 && file_num <= 1999) {
         bcd_number[0] = '1';
     } else {
         bcd_number[0] = ' ';
     }
+#endif
     dis->show_string(bcd_number);
     dis->lock(0);
 }
@@ -124,7 +126,7 @@ static void led7_fm_show_freq(void *hd, u32 arg)
     dis->lock(0);
 }
 
-static void *ui_open_music(void)
+static void *ui_open_music(void *hd)
 {
     MUSIC_DIS_VAR *ui_music = NULL;
     /* ui_music = (MUSIC_DIS_VAR *)malloc(sizeof(MUSIC_DIS_VAR)); */
@@ -171,7 +173,6 @@ static void ui_music_main(void *hd, void *private) //主界面显示
     }
     MUSIC_DIS_VAR *ui_music = (MUSIC_DIS_VAR *)private;
 #if TCFG_APP_FM_EMITTER_EN
-    extern bool file_dec_is_pause(void);
     if (true == file_dec_is_pause()) {
         led7_show_pause(hd);
     } else {

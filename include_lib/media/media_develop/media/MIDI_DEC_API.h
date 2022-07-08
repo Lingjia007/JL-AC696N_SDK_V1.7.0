@@ -11,8 +11,8 @@
 typedef struct _MIDI_CONFIG_PARM_ {
 
     unsigned int spi_pos;
-    unsigned char sample_rate;
-    short player_t;
+    unsigned char sample_rate;//数字0~8,采样率对应48000，44100，32000，24000，22050，16000， 12000， 11025，8000
+    short player_t;//最大播放轨道0 - 18, 设置的超过18，会强制转为18
 
     int(*fread)(void *file, void *buf, u32 len);
     int(*fseek)(void *file, u32 offset, int seek_mode);
@@ -53,14 +53,14 @@ typedef  struct _EX_MELODY_STRUCT_ {
 #define  CMD_MODE4_PLAY_END          0x09
 
 enum {
-    CMD_MIDI_SEEK_BACK_N = 0x00,
-    CMD_MIDI_SET_CHN_PROG,
-    CMD_MIDI_CTRL_TEMPO,
-    CMD_MIDI_GOON,
-    CMD_MIDI_CTRL_MODE,
-    CMD_MIDI_SET_SWITCH,
-    CMD_MIDI_SET_EX_VOL,
-    CMD_INIT_CONFIG
+    CMD_MIDI_SEEK_BACK_N = 0x00,      //小节回调,参数结构对应 MIDI_SEEK_BACK_STRUCT
+    CMD_MIDI_SET_CHN_PROG,            //更改乐器,参数结构对应 MIDI_PROG_CTRL_STRUCT
+    CMD_MIDI_CTRL_TEMPO,              //改变节奏,参数结构对应 MIDI_PLAY_CTRL_TEMPO
+    CMD_MIDI_GOON,                    //one key one note的时候接着播放使用,参数为空
+    CMD_MIDI_CTRL_MODE,               //改变模式,参数结构对应 MIDI_PLAY_CTRL_MO
+    CMD_MIDI_SET_SWITCH,              //配置开关使能，要不要替换乐器，使用外部音量,参数对应 MIDI_SET_SWITCH
+    CMD_MIDI_SET_EX_VOL,              //设置外部声道音量,参数结构对应 EX_CH_VOL_PARM
+    CMD_INIT_CONFIG                   //初始化银色表，合成的采样率，参数结构对应 MIDI_INIT_STRUCT
 };
 
 enum {
@@ -77,21 +77,21 @@ typedef  struct _MIDI_PLAY_CTRL_MODE_ {
 } MIDI_PLAY_CTRL_MODE;
 
 typedef  struct _MIDI_PLAY_CTRL_TEMPO_ {
-    u16 tempo_val;
-    u16 decay_val;             //1024
-    u32 mute_threshold;
+    u16 tempo_val;//是放大了10bit
+    u16 decay_val;             //1024 decay_val 其实是1024起作用，放大了10bit
+    u32 mute_threshold;//是放大了29bit
 } MIDI_PLAY_CTRL_TEMPO;
 
 
 
 typedef struct _MIDI_CHNNEL_CTRL_STRUCT_ {
-    u8 chn;
+    u8 chn;//这个设置主轨道超过大于等于17就是没有设置主轨道
 } MIDI_CHNNEL_CTRL_STRUCT;
 
 typedef struct _MIDI_PROG_CTRL_STRUCT_ {
     u8 prog;
     u8 replace_mode;         //replace_mode==1，就是 替换所有通道； 否则替换主通道
-    u16 ex_vol;              //1024是跟原来一样大， 变化为原来的(ex_vol/1024)倍
+    u16 ex_vol;              //1024是跟原来一样大， 变化为原来的(ex_vol/1024)倍,ex_vol是放大了10bit
 } MIDI_PROG_CTRL_STRUCT;
 
 typedef struct _MIDI_SEEK_BACK_STRUCT_ {
@@ -109,7 +109,7 @@ typedef struct _MIDI_W2S_STRUCT_ {
     char key_diff;
 } MIDI_W2S_STRUCT;
 
-enum {
+typedef enum {
     MARK_ENABLE = 0x0001,                  //mark回调的使能
     MELODY_ENABLE = 0x0002,                //melody回调的使能
     TIM_DIV_ENABLE = 0x0004,               //小节回调的使能
@@ -119,8 +119,7 @@ enum {
     SET_PROG_ENABLE = 0x0040,               //主轨道设置成固定乐器使能
     MELODY_PLAY_ENABLE = 0x0080,             //主轨道播放使能
     BEAT_TRIG_ENABLE = 0x0100                //每拍回调的使能
-
-};
+} MIDI_SET_SWITCH;
 
 
 typedef struct _MIDI_INIT_STRUCT_ {
@@ -142,40 +141,23 @@ typedef struct _MIDI_INIT_STRUCT_ {
 
 
 #if 0
+外挂flash baud跑 40M ，midi读数解码 110M.
+外挂flash baud跑 60M ，midi读数解码80M.
+// midi采样率表sample_rate 0 对应48000, 4对应22050，采样率越大mips消耗越大
+const int smpl_rate_tab[9] = {
+    48000,
+    44100,
+    32000,
+    24000,
+    22050,
+    16000,
+    12000,
+    11025,
+    8000
+};
 
-{
-    audio_decoder_ops *test_pos = get_midi_ops();
-
-    MIDI_CONFIG_PARM midi_t_parm;
-    midi_t_parm.sample_rate = 5;
-    midi_t_parm.spi_pos = midi_spi_memory;
-    midi_t_parm.player_t = 8;
-
-
-    buflen = test_pos->need_dcbuf_size();
-    bufptr = malloc(buflen);
-    test_pos->open(bufptr, &my_dec_io0, 0);
-
-    test_pos->dec_confing(bufptr, 0, &midi_t_parm);        //调用接口跟其它解码一致，但是需要调用这个函数
-
-    if (!test_pos->format_check(bufptr)) {
-        while (!test_pos->run(bufptr, 0)) {
-
-            if (0) {
-                EX_CH_VOL_PARM ex_vol;
-                for (test_ci = 0; test_ci < CTRL_CHANNEL_NUM; test_ci++) {
-                    ex_vol.cc_vol[test_ci] = 4096;
-                }
-
-                test_pos->dec_confing(bufptr, CMD_CTRL_VOL_ON, &ex_vol);           //音量控制开
-                test_pos->dec_confing(bufptr, CMD_CTRL_VOL_OFF, &ex_vol);          //音量控制关
-
-
-            }
-
-        }
-    }
-}
+int swtic_cc = MARK_ENABLE | MELODY_ENABLE;
+audio_decoder_ioctrl(hdl, CMD_MIDI_SET_SWITCH, &swtic_cc);        //调用接口跟其它解码一致，但是需要调用这个函数
 
 
 #endif

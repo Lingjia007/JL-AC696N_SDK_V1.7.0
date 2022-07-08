@@ -2,9 +2,7 @@
 #include "app_config.h"
 
 #if (TCFG_MIC_EFFECT_ENABLE)
-
 #if (TCFG_MIC_EFFECT_SEL == MIC_EFFECT_REVERB)
-/* #if (0) */
 #define MIC_EFFECT_CONFIG 	  	  0	\
 								| BIT(MIC_EFFECT_CONFIG_REVERB) \
 								| BIT(MIC_EFFECT_CONFIG_PITCH) \
@@ -13,16 +11,16 @@
 								| BIT(MIC_EFFECT_CONFIG_EQ) \
 								| BIT(MIC_EFFECT_CONFIG_FILT) \
 
+
 #define MIC_EFFECT_TOOL_CONFIG_ARRAY	reverb_tool_attr
 #elif (TCFG_MIC_EFFECT_SEL == MIC_EFFECT_ECHO)
 #define MIC_EFFECT_CONFIG 	  	  0	\
 								| BIT(MIC_EFFECT_CONFIG_ECHO) \
 								| BIT(MIC_EFFECT_CONFIG_NOISEGATE) \
 								| BIT(MIC_EFFECT_CONFIG_PITCH) \
+								| BIT(MIC_EFFECT_CONFIG_DVOL)\
+								| BIT(MIC_EFFECT_CONFIG_SOFT_SRC)\
 								| BIT(MIC_EFFECT_CONFIG_HOWLING) \
-								| BIT(MIC_EFFECT_CONFIG_DVOL)
-/* | BIT(MIC_EFFECT_CONFIG_FILT) \ */
-/* | BIT(MIC_EFFECT_CONFIG_EQ) */
 
 #define MIC_EFFECT_TOOL_CONFIG_ARRAY	echo_tool_attr
 #endif//
@@ -37,9 +35,10 @@ const struct __mic_effect_parm effect_parm_default = {
 };
 
 const struct __mic_stream_parm effect_mic_stream_parm_default = {
+    .mic_gain			= 0,
     .sample_rate 		= MIC_EFFECT_SAMPLERATE,//采样率
     .point_unit  		= 64,//一次处理数据的数据单元， 单位点 4对齐(要配合mic起中断点数修改)
-    .dac_delay			= 12,//dac硬件混响延时， 单位ms
+    .dac_delay			= 9,//dac硬件混响延时， 单位ms
 };
 
 const REVERBN_PARM_SET effect_reverb_parm_default = {
@@ -65,7 +64,7 @@ const REVERBN_PARM_SET effect_reverb_parm_default = {
 
 const EF_REVERB_FIX_PARM effect_echo_fix_parm_default = {
     .wetgain = 2048,			////湿声增益：[0:4096]
-    .drygain = 0,				////干声增益: [0:4096]
+    .drygain = 4096,				////干声增益: [0:4096]
     .sr = MIC_EFFECT_SAMPLERATE,		////采样率
     .max_ms = 200,				////所需要的最大延时，影响 need_buf 大小
 
@@ -150,15 +149,14 @@ const SHOUT_WHEAT_PARM_SET effect_shout_wheat_default = {
 // 低音：
 const LOW_SOUND_PARM_SET effect_low_sound_default = {
     .cutoff_frequency = 700,//截止频率：600
-    .highest_gain = -12000,//最高增益：0
-    .lowest_gain = 1000,//最低增益:  -12000
-
+    .highest_gain = 1000,//最高增益：0
+    .lowest_gain = -12000,//最低增益:  -12000
 };
 // 高音：
 const HIGH_SOUND_PARM_SET effect_high_sound_default = {
     .cutoff_frequency = 2000,//:截止频率:  1800
-    .highest_gain = -12000,//最高增益：0
-    .lowest_gain = 1000,// 最低增益：-12000
+    .highest_gain = 1000,//最高增益：0
+    .lowest_gain = -12000,// 最低增益：-12000
 };
 
 /* const struct audio_eq_param effect_eq_default_parm = { */
@@ -182,6 +180,19 @@ struct __effect_mode_cfg effect_tool_parm = {
     .attr = MIC_EFFECT_TOOL_CONFIG_ARRAY,
     .file_path = SDFILE_RES_ROOT_PATH"effects_cfg.bin",
 };
+
+audio_energy_detect_param mic_energy_det_param = {
+    .mute_energy = 150, //阈值与mic gain 相关，不同micgain 需要调整
+    .unmute_energy = 250,
+    .mute_time_ms = 500,
+    .unmute_time_ms = 50,
+    .count_cycle_ms = 5,
+    .sample_rate = MIC_EFFECT_SAMPLERATE,
+    /* .sample_rate = 16000, */
+    .ch_total = 1,
+    .dcc = 0,
+};
+
 #endif//TCFG_MIC_EFFECT_ENABLE
 
 

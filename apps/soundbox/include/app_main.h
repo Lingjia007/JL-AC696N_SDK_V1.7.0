@@ -24,6 +24,7 @@ typedef struct _APP_VAR {
     u32 start_time;
     s8  usb_mic_gain;
     u8  reverb_status;                 //用于tws+混响在pc模式时，同步关闭混响, 0:非pc模式
+    u8 	cycle_mode;
 } APP_VAR;
 
 typedef struct _BT_USER_PRIV_VAR {
@@ -44,6 +45,7 @@ typedef struct _BT_USER_PRIV_VAR {
     u8 income_phone_num[30];
     u8 income_phone_len;
     s32 auto_connection_counter;
+    s32 search_counter;
     int auto_connection_timer;
     u8 auto_connection_addr[6];
     int tws_con_timer;

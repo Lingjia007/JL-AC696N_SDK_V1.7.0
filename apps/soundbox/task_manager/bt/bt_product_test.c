@@ -104,6 +104,11 @@ void bt_dut_api(u8 value)
     bredr_close_all_scan();
 #endif
 
+    if (bt_user_priv_var.auto_connection_timer) {
+        sys_timeout_del(bt_user_priv_var.auto_connection_timer);
+        bt_user_priv_var.auto_connection_timer = 0;
+    }
+
 #if TCFG_USER_BLE_ENABLE
     bt_ble_adv_enable(0);
 #endif
@@ -118,7 +123,7 @@ void bt_dut_api(u8 value)
 		  	const int config_bredr_fcc_fix_fre = 0;
 */
 /*----------------------------------------------------------------------------*/
-void bt_fix_fre_api()
+void bt_fix_fre_api(u8 fre)
 {
     log_info("bt in fix fre \n");
     bt_dut_api(0);
@@ -126,7 +131,7 @@ void bt_fix_fre_api()
     bit_clr_ie(IRQ_BREDR_IDX);
     bit_clr_ie(IRQ_BT_CLKN_IDX);
 
-    bredr_fcc_init(BT_FRE);
+    bredr_fcc_init(BT_FRE, fre);
 
 }
 
@@ -330,7 +335,7 @@ void bt_product_test_uart(u8 *data, u8 len)
         break;
     case SET_BREDR_FRE:
         printf("  SET_BREDR_FRE  \n");
-        bt_fix_fre_api();
+        bt_fix_fre_api(0);
         break;
     case SET_BLE_FRE:
         printf("  SET_BLE_FRE  \n");

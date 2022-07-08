@@ -5,8 +5,11 @@
 #include "dev_multiplex_api.h"
 #endif
 #include "spi/nor_fs.h"
+#include "dev_update.h"
 
 // *INDENT-OFF*
+
+#if (TCFG_DEV_MANAGER_ENABLE)
 
 #define DEV_MANAGER_TASK_NAME							"dev_mg"
 #define DEV_MANAGER_SCAN_DISK_MAX_DEEPTH				9
@@ -540,7 +543,7 @@ void dev_manager_scan_disk_release(struct vfscan *fsn)
    @note
 */
 /*----------------------------------------------------------------------------*/
-struct vfscan *dev_manager_scan_disk(struct __dev *dev, const char *path, const char *parm, u8 cycle_mode, int (*callback)(void))
+struct vfscan *dev_manager_scan_disk(struct __dev *dev, const char *path, const char *parm, u8 cycle_mode, struct __scan_callback *callback)
 {
 	if (dev_manager_check(dev) == NULL) {
 		return NULL;
@@ -580,10 +583,26 @@ struct vfscan *dev_manager_scan_disk(struct __dev *dev, const char *path, const 
 	}
 	printf("fsn_path = %s, scan parm = %s\n", fsn_path, parm);
 	struct vfscan *fsn;
-	fsn = fscan_interrupt((const char *)fsn_path, parm, DEV_MANAGER_SCAN_DISK_MAX_DEEPTH, callback);
+	/* clock_add_set(SCAN_DISK_CLK); */
+	if(callback && callback->enter){
+		callback->enter(dev);//扫描前处理， 可以在注册的回调里提高系统时钟等处理
+	}
+	fsn = fscan_interrupt(
+			(const char *)fsn_path,
+			parm,
+			DEV_MANAGER_SCAN_DISK_MAX_DEEPTH,
+			((callback) ? callback->scan_break : NULL));
+	/* clock_remove_set(SCAN_DISK_CLK); */
+	if(callback && callback->exit){
+		callback->exit(dev);//扫描后处理， 可以在注册的回调里还原到enter前的状态
+	}
 	if (fsn) {
 		if (fsn->file_number == 0) {
 			printf("dev nofile\n");
+#if (TCFG_DEV_UPDATE_IF_NOFILE_ENABLE)
+			///没有文件找升级文件
+			dev_update_check(dev->parm->logo);
+#endif/*TCFG_DEV_UPDATE_IF_NOFILE_ENABLE*/
 			///没有文件,释放fsn， 减少外面流程的处理
 			dev_manager_scan_disk_release(fsn);
 			fsn = NULL;
@@ -826,6 +845,23 @@ char *dev_manager_get_bs_root_path_by_logo(char *logo)
 	os_mutex_post(&__this->mutex);
 	return path;
 }
+
+//*----------------------------------------------------------------------------*/
+/**@brief   通过设备节点获取设备mount信息
+   @param
+            dev：设备节点
+   @return  成功返回对应指针，失败返回NULL
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+struct imount *dev_manager_get_mount_hdl(struct __dev *dev)
+{
+    if (dev == NULL) {
+        return NULL;
+    }else{
+        return dev->fmnt;
+    }
+}
 //*----------------------------------------------------------------------------*/
 /**@brief   通过逻辑盘符判断设备是否在线
    @param
@@ -904,6 +940,16 @@ void dev_manager_list_check_mount(void)
 	struct __dev *dev;
 	os_mutex_pend(&__this->mutex, 0);
 	list_for_each_entry(dev, &__this->list, entry) {
+		if(dev->valid == 0){
+			if(dev->fmnt){
+				unmount(dev->parm->storage_path);
+				if(dev->bs_fmnt && dev->parm->bs_storage_path){
+					unmount(dev->parm->bs_storage_path);
+				}
+				dev->fmnt = NULL;
+				dev->bs_fmnt = NULL;
+			}
+		}
 		if(dev->fmnt == NULL){
 			struct __dev_reg *p = dev->parm;
 			dev->fmnt = mount(p->name, p->storage_path, p->fs_type, 3, NULL);
@@ -1032,8 +1078,6 @@ static void dev_manager_task(void *p)
 	int msg[8] = {0};
 	///过滤隐藏 和 .开头名名的字文件
 	hidden_file(1);
-	///初始化设备管理链表
-	os_mutex_create(&__this->mutex);
 	///设备初始化，
 	devices_init();
 
@@ -1055,6 +1099,10 @@ static void dev_manager_task(void *p)
 
 #if TCFG_VIR_UDISK_ENABLE
 	dev_manager_add("vir_udisk0");
+#endif
+
+#if TCFG_VIRFAT_FLASH_ENABLE
+	dev_manager_add("virfat_flash");
 #endif
 
 #if FLASH_INSIDE_REC_ENABLE
@@ -1083,6 +1131,15 @@ static void dev_manager_task(void *p)
 		}
 	}
 }
+
+void dev_manager_var_init()
+{
+	memset(__this, 0, sizeof(struct __dev_manager));
+	INIT_LIST_HEAD(&__this->list);
+	os_mutex_create(&__this->mutex);
+}
+
+#endif/*TCFG_DEV_MANAGER_ENABLE*/
 //*----------------------------------------------------------------------------*/
 /**@brief   设备管理器初始化
    @param
@@ -1092,8 +1149,9 @@ static void dev_manager_task(void *p)
 /*----------------------------------------------------------------------------*/
 void dev_manager_init(void)
 {
-	memset(__this, 0, sizeof(struct __dev_manager));
-	INIT_LIST_HEAD(&__this->list);
+#if (TCFG_DEV_MANAGER_ENABLE)
+    dev_manager_var_init();
+
 	os_sem_create(&__this->sem, 0);
 
 	int err = task_create(dev_manager_task, NULL, DEV_MANAGER_TASK_NAME);
@@ -1101,5 +1159,8 @@ void dev_manager_init(void)
 		ASSERT(0, "task_create fail!!! %x\n", err);
 	}
 	os_sem_pend(&__this->sem, 0);
+#else
+	devices_init();
+#endif
 }
 

@@ -32,11 +32,12 @@ typedef struct _equalloudness_hdl {
     /*输入的缓冲*/
     void *buf;
     cbuffer_t cbuf;
-    u8 init_ok;
+    u8 init_ok: 1;
+    u8 prev_vol;
 
     equalloudness_open_parm o_parm;
 
-    int process_len;
+    // int process_len;
     struct audio_stream_entry entry;	// 音频流入口
 
 } equal_loudness_hdl;

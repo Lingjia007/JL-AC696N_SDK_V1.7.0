@@ -5,8 +5,9 @@
 #include "smartbox_misc_setting.h"
 #include "le_smartbox_module.h"
 
+#if (SMART_BOX_EN && SMARTBOX_REVERBERATION_SETTING && TCFG_MIC_EFFECT_ENABLE && RCSP_ADV_EQ_SET_ENABLE)
 #include "mic_effect.h"
-#if (SMART_BOX_EN && SMARTBOX_REVERBERATION_SETTING && TCFG_MIC_EFFECT_ENABLE)
+#include "key_event_deal.h"
 
 extern void mic_effect_set_echo_delay(u32 delay);
 extern u32 mic_effect_get_echo_delay(void);
@@ -69,29 +70,28 @@ static int reverbration_write_vm(u8 *misc_setting)
     return 0;
 }
 
-static int reverbration_state_update(void)
+static int reverbration_state_update(u8 *misc_setting)
 {
     // 值不相同才设置
-    static u8 prev_state = -1;
     static u16 prev_depth_val = -1;
     static u16 prev_strength_val = -1;
-    if (-1 == prev_state || reverbration.state != prev_state) {
-        if (reverbration.state) {
-            mic_effect_start();
-        } else {
-            mic_effect_stop();
-        }
-        prev_state = reverbration.state;
+    if (reverbration.state != mic_effect_get_status()) {
+        app_task_put_key_msg(KEY_REVERB_OPEN, 0);
     }
 
-    if (-1 == prev_depth_val || reverbration.depth_val != prev_depth_val) {
-        mic_effect_set_echo_delay(reverbration.depth_val);
+    if (mic_effect_get_status() && (-1 == prev_depth_val || reverbration.depth_val != prev_depth_val)) {
+        mic_effect_set_echo_delay(reverbration.depth_val * 2);
         prev_depth_val = reverbration.depth_val;
     }
 
-    if (-1 == prev_strength_val || reverbration.strength_val != prev_strength_val) {
-        mic_effect_set_echo_decay(reverbration.strength_val);
+    if (mic_effect_get_status() && (-1 == prev_strength_val || reverbration.strength_val != prev_strength_val)) {
+        mic_effect_set_echo_decay(reverbration.strength_val * 70 / 100);
         prev_strength_val = reverbration.strength_val;
+    }
+
+    if (0 == mic_effect_get_status()) {
+        prev_depth_val = -1;
+        prev_strength_val = -1;
     }
     return 0;
 }
@@ -104,12 +104,35 @@ static int reverbration_custom_setting_init(void)
     } else {
         reverbration.state = mic_effect_get_status();
     }
-    reverbration.depth_val = mic_effect_get_echo_delay();
-    reverbration.strength_val = mic_effect_get_echo_decay();
+    reverbration.depth_val = mic_effect_get_echo_delay() / 2;
+    reverbration.strength_val = mic_effect_get_echo_decay() * 100 / 70;
+    return 0;
+}
+
+static int reverbartion_key_event_callback_deal(int event, void *param)
+{
+    int ret = false;
+    switch (event) {
+    case KEY_REVERB_OPEN:
+        reverbration.state = mic_effect_get_status();
+        reverbration_write_vm(NULL);
+        reverbration_state_update(NULL);
+        ret = true;
+        break;
+    }
+    return ret;
+}
+
+static int reverbration_custom_setting_release(void)
+{
+    if (reverbration.state) {
+        app_task_put_key_msg(KEY_REVERB_OPEN, 0);
+    }
     return 0;
 }
 
 static SMARTBOX_MISC_SETTING_OPT reverbration_setting_opt = {
+    .be_notify_app = 1,
     .misc_data_len = 5,
     .misc_syscfg_id = CFG_RCSP_MISC_REVERB_ON_OFF,
     .misc_setting_type = MISC_SETTING_REVERBERATION,
@@ -118,6 +141,8 @@ static SMARTBOX_MISC_SETTING_OPT reverbration_setting_opt = {
     .misc_state_update = reverbration_state_update,
     .misc_custom_setting_init = reverbration_custom_setting_init,
     .misc_custom_write_vm = reverbration_write_vm,
+    .misc_custom_key_event_callback_deal = reverbartion_key_event_callback_deal,
+    .misc_custom_setting_release = reverbration_custom_setting_release,
 };
 REGISTER_APP_MISC_SETTING_OPT(reverbration_setting_opt);
 

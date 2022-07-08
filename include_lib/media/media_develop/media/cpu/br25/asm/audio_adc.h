@@ -8,11 +8,6 @@
 /*无电容电路*/
 #define SUPPORT_MIC_CAPLESS          1
 
-#define BR22_ADC_BIT_FLAG_FADE_ON	BIT(31)
-
-#define FADE_OUT_IN           	1
-#define FADE_OUT_TIME_MS		2
-
 #define LADC_STATE_INIT			1
 #define LADC_STATE_OPEN      	2
 #define LADC_STATE_START     	3
@@ -83,7 +78,8 @@ struct adc_platform_data {
     u8 mic_ldo_vsel : 2;//00:2.3v 01:2.5v 10:2.7v 11:3.0v
     u8 mic_bias_inside : 1;//MIC电容隔直模式使用内部mic偏置(PC7)
     u8 mic_bias_keep : 1;//保持内部mic偏置输出
-    u8 reserved: 4;
+    u8 mic_ldo_state : 1;//当前micldo是否打开
+    u8 reserved: 3;
     u8 ladc_num;
     const struct ladc_port *ladc;
 };
@@ -95,19 +91,6 @@ struct capless_low_pass {
     u16 tbidx;
 };
 
-struct audio_adc_attr {
-    u8 gain;
-    u16 sample_rate;
-    u16 irq_time;
-    u16 irq_points;
-};
-
-struct adc_stream_ops {
-    void (*buf_reset)(void *priv);
-    void *(*alloc_space)(void *priv, u32 *len);
-    void (*output)(void *priv, void *buf, u32 len);
-};
-
 struct audio_adc_output_hdl {
     struct list_head entry;
     void *priv;
@@ -116,35 +99,14 @@ struct audio_adc_output_hdl {
 
 struct audio_adc_hdl {
     struct list_head head;
-    /*void *priv;
-    const struct adc_stream_ops *ops;*/
     const struct adc_platform_data *pd;
     atomic_t ref;
-    struct audio_adc_attr attr;
-    u16 pause_srp;
-    u16 pns;
-    u8 fifo_full;
     u8 channel;
-    u8 ch_sel;
     u8 input;
     u8 state;
-    union {
-        struct {
-            u8 out2dac : 1;
-            u8 out_l : 1;
-            u8 out_r : 1;
-            u8 out_mix : 1;
-            u8 cha_idx : 2;
-        } ladc;
-        u8 param;
-    } u;
-#if FADE_OUT_IN
-    u8 fade_on;
-    volatile u8 ref_gain;
-    volatile int fade_timer;
-#endif
 #if SUPPORT_MIC_CAPLESS
     struct capless_low_pass lp;
+    int last_dacr32;
 #endif
 };
 
@@ -178,6 +140,8 @@ void audio_adc_del_output_handler(struct audio_adc_hdl *, struct audio_adc_outpu
 
 void audio_adc_irq_handler(struct audio_adc_hdl *adc);
 
+int audio_mic_ldo_en(u8 en, struct adc_platform_data *pd);
+
 int audio_adc_mic_open(struct adc_mic_ch *mic, int ch, struct audio_adc_hdl *adc);
 
 int audio_adc_mic_set_sample_rate(struct adc_mic_ch *mic, int sample_rate);
@@ -203,6 +167,9 @@ int audio_adc_linein_start(struct audio_adc_ch *ch);
 int audio_adc_linein_close(struct audio_adc_ch *ch);
 
 void audio_mic_0dB_en(bool en);
+
+/*[ExtAPI]用来查询是否支持多linine输入到单audio_adc*/
+int audio_adc_support_linein_combined(void);
 
 
 

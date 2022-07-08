@@ -4,9 +4,8 @@
 #include "smartbox_misc_setting.h"
 #include "le_smartbox_module.h"
 
+#if (SMART_BOX_EN && SMARTBOX_DRC_VAL_SETTING && TCFG_AUDIO_OUT_EQ_ENABLE && TCFG_DRC_ENABLE && TCFG_AUDIO_OUT_DRC_ENABLE && RCSP_ADV_EQ_SET_ENABLE)
 #include "audio_dec.h"
-
-#if (SMART_BOX_EN && SMARTBOX_DRC_VAL_SETTING && TCFG_AUDIO_OUT_EQ_ENABLE && TCFG_DRC_ENABLE && TCFG_AUDIO_OUT_DRC_ENABLE)
 
 extern int high_bass_drc_set_filter_info(int th);
 
@@ -39,10 +38,10 @@ static int drc_setting_get(u8 *misc_setting, u8 is_conversion)
     return offset;
 }
 
-static int drc_state_update(void)
+static int drc_state_update(u8 *misc_setting)
 {
     // 值不相同才设置
-    static prev_drc_val = -1;
+    static s16 prev_drc_val = -1;
     if (-1 == prev_drc_val || prev_drc_val != drc_val) {
         high_bass_drc_set_filter_info(drc_val > 0 ? drc_val - 61 : drc_val);
         prev_drc_val = drc_val;

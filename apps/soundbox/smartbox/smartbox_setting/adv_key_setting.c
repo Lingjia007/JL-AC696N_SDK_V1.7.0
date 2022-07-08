@@ -3,8 +3,6 @@
 #include "key_event_deal.h"
 #include "le_smartbox_module.h"
 
-#include "adv_key_setting.h"
-#include "smartbox_adv_common.h"
 #include "smartbox_setting_sync.h"
 #include "smartbox_setting_opt.h"
 
@@ -14,6 +12,15 @@
 
 extern int get_bt_tws_connect_status();
 static u8 rcsp_adv_key_event_flag = 0x0;
+
+
+static u8 g_key_setting[12] = {
+    0x01, 0x01, 0x05, \
+    0x02, 0x01, 0x05, \
+    0x01, 0x02, 0x08, \
+    0x02, 0x02, 0x08
+};
+
 static void enable_adv_key_event(void)
 {
     rcsp_adv_key_event_flag = 1;
@@ -31,18 +38,19 @@ static void disable_adv_key_event(void)
 
 static void set_key_setting(u8 *key_setting_info)
 {
-    _s_info.key_setting[3 * 0 + 2] = key_setting_info[0];
-    _s_info.key_setting[3 * 2 + 2] = key_setting_info[1];
-    _s_info.key_setting[3 * 1 + 2] = key_setting_info[2];
-    _s_info.key_setting[3 * 3 + 2] = key_setting_info[3];
+    g_key_setting[3 * 0 + 2] = key_setting_info[0];
+    g_key_setting[3 * 2 + 2] = key_setting_info[1];
+    g_key_setting[3 * 1 + 2] = key_setting_info[2];
+    g_key_setting[3 * 3 + 2] = key_setting_info[3];
 }
 
-static void get_key_setting(u8 *key_setting_info)
+static int get_key_setting(u8 *key_setting_info)
 {
-    key_setting_info[0] = _s_info.key_setting[3 * 0 + 2];
-    key_setting_info[1] = _s_info.key_setting[3 * 2 + 2];
-    key_setting_info[2] = _s_info.key_setting[3 * 1 + 2];
-    key_setting_info[3] = _s_info.key_setting[3 * 3 + 2];
+    key_setting_info[0] = g_key_setting[3 * 0 + 2];
+    key_setting_info[1] = g_key_setting[3 * 2 + 2];
+    key_setting_info[2] = g_key_setting[3 * 1 + 2];
+    key_setting_info[3] = g_key_setting[3 * 3 + 2];
+    return 0;
 }
 
 static void update_key_setting_vm_value(u8 *key_setting_info)
@@ -54,7 +62,7 @@ static void key_setting_sync(u8 *key_setting_info)
 {
 #if TCFG_USER_TWS_ENABLE
     if (get_bt_tws_connect_status()) {
-        update_smartbox_setting(BIT(ATTR_TYPE_KEY_SETTING));
+        update_smartbox_setting(ATTR_TYPE_KEY_SETTING);
     }
 #endif
 }
@@ -100,17 +108,17 @@ enum ADV_KEY_TYPE {
 static u8 get_adv_key_opt(u8 key_action, u8 channel)
 {
     u8 opt;
-    for (opt = 0; opt < sizeof(_s_info.key_setting); opt += 3) {
-        if (_s_info.key_setting[opt] == channel &&
-            _s_info.key_setting[opt + 1] == key_action) {
+    for (opt = 0; opt < sizeof(g_key_setting); opt += 3) {
+        if (g_key_setting[opt] == channel &&
+            g_key_setting[opt + 1] == key_action) {
             break;
         }
     }
-    if (sizeof(_s_info.key_setting) == opt) {
+    if (sizeof(g_key_setting) == opt) {
         return -1;
     }
 
-    switch (_s_info.key_setting[opt + 2]) {
+    switch (g_key_setting[opt + 2]) {
     case ADV_KEY_TYPE_NULL:
         //opt = KEY_NULL;
         opt = ADV_KEY_TYPE_NULL;
@@ -203,6 +211,37 @@ void set_key_event_by_rcsp_info(struct sys_event *event, u8 *key_event)
     }
 }
 
+static int key_set_setting_extra_handle(void *setting_data, void *param)
+{
+    u8 dlen = *((u8 *)param);
+    u8 *key_setting_data = (u8 *) setting_data;
+    while (dlen >= 3) {
+        if (key_setting_data[0] == 0x01) {
+            if (key_setting_data[1] == 0x01) {
+                g_key_setting[2] = key_setting_data[2];
+            } else if (key_setting_data[1] == 0x02) {
+                g_key_setting[8] = key_setting_data[2];
+            }
+        } else if (key_setting_data[0] == 0x02) {
+            if (key_setting_data[1] == 0x01) {
+                g_key_setting[5] = key_setting_data[2];
+            } else if (key_setting_data[1] == 0x02) {
+                g_key_setting[11] = key_setting_data[2];
+            }
+        }
+        dlen -= 3;
+        key_setting_data += 3;
+    }
+    return 0;
+}
+
+static int key_get_setting_extra_handle(void *setting_data, void *param)
+{
+    int **setting_data_ptr = (int **)setting_data;
+    *setting_data_ptr = g_key_setting;
+    return sizeof(g_key_setting);
+}
+
 static SMARTBOX_SETTING_OPT adv_key_opt = {
     .data_len = 4,
     .setting_type = ATTR_TYPE_KEY_SETTING,
@@ -215,6 +254,8 @@ static SMARTBOX_SETTING_OPT adv_key_opt = {
     .custom_setting_update = NULL,
     .custom_sibling_setting_deal = NULL,
     .custom_setting_release = NULL,
+    .set_setting_extra_handle = key_set_setting_extra_handle,
+    .get_setting_extra_handle = key_get_setting_extra_handle,
 };
 REGISTER_APP_SETTING_OPT(adv_key_opt);
 

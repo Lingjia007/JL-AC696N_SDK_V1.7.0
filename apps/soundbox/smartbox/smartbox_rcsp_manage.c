@@ -1,21 +1,14 @@
-#include "app_config.h"
+#include "smartbox/config.h"
 
-#include "soundbox.h"
 #include "app_main.h"
-#include "adv_mic_setting.h"
 #include "smartbox_update_tws.h"
 #include "3th_profile_api.h"
-#include "adv_time_stamp_setting.h"
 
 #include "btstack/avctp_user.h"
 #include "btstack/btstack_task.h"
 #include "bt_tws.h"
-#include "smartbox_bt_manage.h"
 #include "smartbox_rcsp_manage.h"
 #include "le_smartbox_module.h"
-#include "smartbox/config.h"
-#include "btstack_3th_protocol_user.h"
-#include "ble_user.h"
 
 #include "smartbox_setting_opt.h"
 #include "smartbox_adv_bluetooth.h"
@@ -83,7 +76,7 @@ int JL_rcsp_event_handler(struct rcsp_event *rcsp)
     int ret = 0;
     switch (rcsp->event) {
     case MSG_JL_ADV_SETTING_SYNC:
-        update_smartbox_setting((u16) - 1);
+        update_smartbox_setting(-1);
         break;
     case MSG_JL_ADV_SETTING_UPDATE:
         update_info_from_vm_info();
@@ -148,6 +141,72 @@ int JL_rcsp_event_handler(struct rcsp_event *rcsp)
     return ret;
 }
 
+static void rcsp_user_event_ble_handler(ble_state_e ble_status)
+{
+    switch (ble_status) {
+    case BLE_ST_IDLE:
+#if RCSP_UPDATE_EN
+        if (get_jl_update_flag()) {
+            JL_rcsp_event_to_user(DEVICE_EVENT_FROM_RCSP, MSG_JL_UPDATE_START, NULL, 0);
+        }
+#endif
+        break;
+    case BLE_ST_CONNECT:
+#if (RCSP_ADV_FIND_DEVICE_ENABLE)
+        printf("smartbox_find_device_reset\n");
+        extern void smartbox_find_device_reset(void);
+        smartbox_find_device_reset();
+#endif
+#if (MUTIl_CHARGING_BOX_EN)
+        ble_app_disconnect();
+#endif
+        break;
+    case BLE_ST_DISCONN:
+#if RCSP_UPDATE_EN
+        bt_ble_adv_enable(0);
+#endif
+        break;
+    }
+}
+
+static void rcsp_user_event_spp_handler(u8 spp_status)
+{
+    switch (spp_status) {
+    case 0:
+        break;
+    case 1:
+#if (0 == BT_CONNECTION_VERIFY)
+        JL_rcsp_auth_reset();
+#endif
+#if (RCSP_ADV_FIND_DEVICE_ENABLE)
+        printf("smartbox_find_device_reset\n");
+        extern void smartbox_find_device_reset(void);
+        smartbox_find_device_reset();
+#endif
+        break;
+    default:
+#if RCSP_ADV_MUSIC_INFO_ENABLE
+        stop_get_music_timer(1);
+#endif
+#if (0 == BT_CONNECTION_VERIFY)
+        JL_rcsp_auth_reset();
+#endif
+#if RCSP_UPDATE_EN
+        if (get_jl_update_flag()) {
+            JL_rcsp_event_to_user(DEVICE_EVENT_FROM_RCSP, MSG_JL_UPDATE_START, NULL, 0);
+        }
+#endif  //rcsp_update_en
+        break;
+    }
+}
+
+static void rcsp_user_event_select_handler(void)
+{
+#if RCSP_UPDATE_EN
+    set_jl_update_flag(0);
+#endif
+}
+
 void rcsp_user_event_handler(u16 opcode, u8 *data, int size)
 {
     ble_state_e ble_status;
@@ -156,68 +215,16 @@ void rcsp_user_event_handler(u16 opcode, u8 *data, int size)
     switch (opcode) {
     case BT_3TH_EVENT_COMMON_BLE_STATUS:
         ble_status = data[0];
-        switch (ble_status) {
-        case BLE_ST_IDLE:
-#if RCSP_UPDATE_EN
-            if (get_jl_update_flag()) {
-                JL_rcsp_event_to_user(DEVICE_EVENT_FROM_RCSP, MSG_JL_UPDATE_START, NULL, 0);
-            }
-#endif
-            break;
-        case BLE_ST_CONNECT:
-#if (RCSP_ADV_FIND_DEVICE_ENABLE)
-            printf("smartbox_find_device_reset\n");
-            extern void smartbox_find_device_reset(void);
-            smartbox_find_device_reset();
-#endif
-#if (MUTIl_CHARGING_BOX_EN)
-            ble_app_disconnect();
-#endif
-            break;
-        }
-        break;
-
-    case BLE_ST_DISCONN:
-#if RCSP_UPDATE_EN
-        bt_ble_adv_enable(0);
-#endif
+        rcsp_user_event_ble_handler(ble_status);
         break;
 
     case BT_3TH_EVENT_COMMON_SPP_STATUS:
         spp_status = data[0];
-        switch (spp_status) {
-        case 0:
-            break;
-        case 1:
-#if (0 == BT_CONNECTION_VERIFY)
-            JL_rcsp_auth_reset();
-#endif
-#if (RCSP_ADV_FIND_DEVICE_ENABLE)
-            printf("smartbox_find_device_reset\n");
-            extern void smartbox_find_device_reset(void);
-            smartbox_find_device_reset();
-#endif
-            break;
-        default:
-#if RCSP_ADV_MUSIC_INFO_ENABLE
-            stop_get_music_timer(1);
-#endif
-#if (0 == BT_CONNECTION_VERIFY)
-            JL_rcsp_auth_reset();
-#endif
-#if RCSP_UPDATE_EN
-            if (get_jl_update_flag()) {
-                JL_rcsp_event_to_user(DEVICE_EVENT_FROM_RCSP, MSG_JL_UPDATE_START, NULL, 0);
-            }
-#endif  //rcsp_update_en
-            break;
-        }
+        rcsp_user_event_spp_handler(spp_status);
         break;
 
     case BT_3TH_EVENT_RCSP_DEV_SELECT:
-#if RCSP_UPDATE_EN
-        set_jl_update_flag(0);
-#endif
+        rcsp_user_event_select_handler();
         break;
     }
 }

@@ -6,9 +6,6 @@
 #include "cpu.h"
 #include "asm/debug.h"
 
-#if TCFG_PC_ENABLE
-
-#if TCFG_PC_UPDATE
 #define WRITE_FLASH                     0xFB
 #define READ_FLASH                      0xFD
 #define OTHER_CMD                       0xFC
@@ -19,8 +16,10 @@ typedef enum {
     UPGRADE_UART_KEY,
 } UPGRADE_STATE;
 
-void nvram_set_boot_state(u32 state);
-void hw_mmu_disable(void);
+extern void nvram_set_boot_state(u32 state);
+extern void hw_mmu_disable(void);
+extern void ram_protect_close(void);
+
 AT(.volatile_ram_code)
 static void go_mask_usb_updata()
 {
@@ -34,9 +33,16 @@ static void go_mask_usb_updata()
     /* cpu_reset(); */
     while (1);
 }
+#if TCFG_PC_UPDATE
 
-u32 private_scsi_cmd(struct usb_scsi_cbw *cbw)
+u32 _usb_bulk_rw_test(const struct usb_device_t *usb_device, struct usb_scsi_cbw *cbw);
+
+u32 private_scsi_cmd(const struct usb_device_t *usb_device, struct usb_scsi_cbw *cbw)
 {
+    /* if(_usb_bulk_rw_test(usb_device,cbw)){ */
+    /*     return TRUE;                       */
+    /* }                                      */
+
     switch (cbw->operationCode) {
 //////////////////////Boot Loader Custom CMD
     case WRITE_FLASH:
@@ -47,17 +53,16 @@ u32 private_scsi_cmd(struct usb_scsi_cbw *cbw)
         break;
 
     default:
+
         return FALSE;
     }
 
     return TRUE;
 }
 #else
-u32 private_scsi_cmd(struct usb_scsi_cbw *cbw)
+u32 private_scsi_cmd(const struct usb_device_t *usb_device, struct usb_scsi_cbw *cbw)
 {
     return FALSE;
 }
-#endif //PC_UPDATE_ENABLE
-
 #endif
 

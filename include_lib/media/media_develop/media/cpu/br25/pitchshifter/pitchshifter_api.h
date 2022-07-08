@@ -37,12 +37,12 @@ enum {
     EFFECT_VOICECHANGE_KIN0,
     EFFECT_VOICECHANGE_KIN1,
     EFFECT_ROBORT,
-    EFFECT_AUTOTUNE
+    EFFECT_AUTOTUNE = 0xfe,
 };
 
 typedef struct PITCH_SHIFT_PARM_ {
     u32 sr;                          //input  audio samplerate
-    u32 shiftv;                      //pitch rate:  <8192(pitch up), >8192(pitch down)
+    u32 shiftv;                      //pitch rate:  <100(pitch up), >100(pitch down)
     u32 effect_v;
     s32 formant_shift;
 } PITCH_SHIFT_PARM;
@@ -55,6 +55,19 @@ typedef struct PITCH_SHIFT_PARM_ {
 4.EFFECT_ROBORT 机器音效果，类似 喜马拉雅那样的
 5.EFFECT_AUTOTUNE  电音效果
 *******/
+
+#define  C_MAJOR                                8192 //c大调
+#define  Cshop_MAJOR                            8875//升c大调
+#define  D_MAJOR                                9557
+#define  Dshop_MAJOR                            10240
+#define  E_MAJOR                                10923
+#define  F_MAJOR                                11605
+#define  Fshop_MAJOR                            12288
+#define  G_MAJOR                                12971
+#define  Gshop_MAJOR                            13653
+#define  A_MAJOR                                14336
+#define  Ashop_MAJOR                            15019
+#define  B_MAJOR                                15701
 
 
 typedef struct _PITCHSHIFTER_DSP_RUNFUNP_ {

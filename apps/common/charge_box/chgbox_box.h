@@ -29,9 +29,14 @@ enum {
     CHGBOX_EVENT_EAR_FULL,
     CHGBOX_EVENT_LOCAL_FULL,
     CHGBOX_EVENT_NEED_SHUTDOWN,
-    CHGBOX_EVENT_WL_100MS,
+    CHGBOX_EVENT_WL_DATA_OVER,
     CHGBOX_EVENT_WIRELESS_ONLINE,
     CHGBOX_EVENT_WIRELESS_OFFLINE,
+    CHGBOX_EVENT_ENTER_CURRENT_PROTECT,
+    CHGBOX_EVENT_EXIT_CURRENT_PROTECT,
+    CHGBOX_EVENT_ENTER_TEMP_PROTECT,
+    CHGBOX_EVENT_EXIT_TEMP_PROTECT,
+    CHGBOX_EVENT_HANDSHAKE_OK,
 };
 
 #if(TCFG_CHARGE_BOX_ENABLE)
@@ -68,7 +73,6 @@ extern void chargebox_set_baud(u8 l_r, u32 baudrate);
 
 extern void app_chargebox_send_mag(int msg);
 extern void app_chargebox_event_to_user(u8 event);
-extern void app_chargebox_ear_full_det(void);
 extern u8 chgbox_adv_addr_scan(void);
 #endif    //_APP_CHARGEBOX_H_
 

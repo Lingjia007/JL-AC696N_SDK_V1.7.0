@@ -182,7 +182,7 @@ struct ui_rtc_display *rtc_ui_get_display_buf()
 
 
 
-static void *ui_open_rtc(void)
+static void *ui_open_rtc(void *hd)
 {
 
     struct sys_time current_time;
@@ -206,6 +206,15 @@ static void *ui_open_rtc(void)
            current_time.hour,
            current_time.min,
            current_time.sec);
+
+
+    if (hd) {
+        LCD_API *dis = (LCD_API *)hd;
+        dis->lock(1);
+        dis->clear();
+        dis->setXY(0, 0);
+        dis->lock(0);
+    }
     return NULL;
 }
 

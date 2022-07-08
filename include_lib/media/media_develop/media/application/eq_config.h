@@ -83,6 +83,7 @@ typedef struct {
 // #define MODE_NUM_MAX  6
 typedef struct {
     CFG_PARM par;
+    // EQ_CFG_SEG *seg;//[EQ_SECTION_MAX];
     EQ_CFG_SEG seg[SECTION_MAX];
 } EQ_CFG_PARAMETER;
 
@@ -117,7 +118,7 @@ typedef struct {
 typedef struct {
     u16 tmr;
     u8 *fade_stu;
-    u16 *sr/* [eq_mode_num] */;
+    u32 *sr/* [eq_mode_num] */;
     // EQ_CFG_SEG seg[MODE_NUM_MAX][SECTION_MAX];
     EQ_CFG_SEG *seg;
 } EQ_FADE_CFG;
@@ -139,7 +140,7 @@ typedef struct {
     u32 *design_mask;
     u32 *seg_num;
     EQ_FILE_PARM *cfg_parm;
-    u16 *cur_sr;
+    u32 *cur_sr;
     spinlock_t lock;
     u8 mode_id;
 
@@ -168,6 +169,7 @@ typedef struct {
 
     EQ_FADE_CFG *fade_cfg;
     int *eq_type_tab;//[EQ_MODE_MAX];
+    float *type_gain_tab;//song_eq_mode eq 默认系数表的对应的总增益
     u8 *eq_mode_use_idx;//10段内抽取部分段数
     eq_tool_cfg *eq_tool_tab;
 
@@ -192,7 +194,8 @@ typedef struct _eq_parm {
     u8 limit_zero: 1;
     u8 type_num: 4;
     u8 section_max;
-    void *eq_type_tab;
+    void *eq_type_tab;//eq 默认系数表
+    float *type_gain_tab;//song_eq_mode eq 默认系数表的对应的总增益
     u8 *eq_mode_use_idx;//10段内抽取部分段数
     eq_tool_cfg *eq_tool_tab;
 
@@ -219,7 +222,7 @@ int *get_eq_coeff_tab(EQ_CFG *eq_cfg, u8 mode);
 void *get_eq_cfg_hdl();
 void eq_seg_limit_zero(EQ_CFG_SEG *seg, u8 seg_num);
 float get_glbal_gain(EQ_CFG *eq_cfg, u8 mode);
-void eq_coeff_set(EQ_CFG *eq_cfg, u16 sr, u8 mode, EQ_CFG_SEG *seg, int *tar_tab);
+void eq_coeff_set(EQ_CFG *eq_cfg, u32 sr, u8 mode, EQ_CFG_SEG *seg, int *tar_tab);
 void *eq_cfg_open(eq_adjust_parm *parm);
 int eq_app_online_parse(u8 *packet, u8 size, u8 *ext_data, u16 ext_size);
 void set_global_gain(EQ_CFG *eq_cfg, u8 mode, float global_gain);
@@ -233,13 +236,15 @@ int eq_mode_get_cur(void);
 
 
 
-int eq_get_filter_info(struct audio_eq *eq, int sr, struct audio_eq_filter_info *info);
-int drc_get_filter_info(struct audio_drc *drc, struct audio_drc_filter_info *info);
-int aec_ul_eq_filter(struct audio_eq *eq, int sr, struct audio_eq_filter_info *info);
-int eq_phone_get_filter_info(struct audio_eq *eq, int sr, struct audio_eq_filter_info *info);
+int eq_get_filter_info(void *_eq, int sr, struct audio_eq_filter_info *info);
+int drc_get_filter_info(void *_drc, struct audio_drc_filter_info *info);
+int aec_ul_eq_filter(void *_eq, int sr, struct audio_eq_filter_info *info);
+int eq_phone_get_filter_info(void *_eq, int sr, struct audio_eq_filter_info *info);
 
 extern const int config_audio_eq_online_en;
 extern const int config_audio_eq_file_en;
 extern const int config_audio_eq_file_sw_en;
+extern const int config_filter_coeff_fade_en;
+extern const int config_filter_coeff_limit_zero;
 #endif
 

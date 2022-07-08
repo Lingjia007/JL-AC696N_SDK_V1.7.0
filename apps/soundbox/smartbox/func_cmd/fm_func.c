@@ -3,9 +3,6 @@
 #include "smartbox/function.h"
 #include "smartbox/config.h"
 #include "smartbox/event.h"
-#include "app_task.h"
-#include "fm/fm_api.h"
-#include "fm/fm_rw.h"
 #include "app_action.h"
 
 #include "key_event_deal.h"
@@ -13,6 +10,8 @@
 #if (SMART_BOX_EN)
 
 #if (TCFG_APP_FM_EN)
+#include "fm/fm_api.h"
+#include "fm/fm_rw.h"
 
 #pragma pack(1)
 struct _FM_STATUS_INFO {
@@ -26,8 +25,9 @@ struct _FM_STATUS_INFO {
 #define FM_INFO_ATTR_STATUS                    (0)
 #define FM_INFO_ATTR_FRE                       (1)
 
-#define  SCANE_DOWN        					(0x01)
-#define  SCANE_UP          					(0x02)
+#define  SCANE_ALL        					(0x01)
+#define  SCANE_DOWN        					(0x02)
+#define  SCANE_UP          					(0x03)
 
 enum {
     FM_FUNC_MUSIC_PP = 0x1,
@@ -55,13 +55,19 @@ enum {
     FM_FUNC_STATUS_SCANING,
 };
 
-static u8 fm_get_status(void)
+extern u8 fm_get_scan_flag(void);
+extern u8 fm_get_fm_dev_mute(void);
+
+static u8 fm_get_status(u8 scan_all_en)
 {
-    extern u8 fm_get_scan_flag(void);
-    extern u8 fm_get_fm_dev_mute(void);
     u8 scan_flag = fm_get_scan_flag();
     u8 fm_dev_mute = fm_get_fm_dev_mute();
     if (SCANE_DOWN == scan_flag || SCANE_UP == scan_flag) {
+        return FM_FUNC_STATUS_SCANING;
+    } else if (SCANE_ALL == scan_flag) {
+        if (scan_all_en && 0 == fm_dev_mute) {
+            smartbox_function_update(FM_FUNCTION_MASK, BIT(FM_INFO_ATTR_STATUS) | BIT(FM_INFO_ATTR_FRE));
+        }
         return FM_FUNC_STATUS_SCANING;
     } else if (0 == fm_dev_mute) {
         return FM_FUNC_STATUS_PLAY;
@@ -74,8 +80,7 @@ static u16 fm_scan_timer = 0;
 static void fm_scan_state_func(void *priv)
 {
     /* printf("fm_scan_state_func\n"); */
-    extern u8 fm_get_status(void);
-    if (FM_FUNC_STATUS_SCANING == fm_get_status()) {
+    if (FM_FUNC_STATUS_SCANING == fm_get_status(1)) {
         return;
     }
     if (fm_scan_timer) {
@@ -97,22 +102,27 @@ bool fm_func_set(void *priv, u8 *data, u16 len)
     case FM_FUNC_MUSIC_PP:
         printf("fm pp\n");
         fm_volume_pp();
+        smartbox_function_update(FM_FUNCTION_MASK, BIT(FM_INFO_ATTR_STATUS) | BIT(FM_INFO_ATTR_FRE));
         break;
     case FM_FUNC_PREV_FREQ:
         printf("fm prev fre\n");
         fm_prev_freq();
+        smartbox_function_update(FM_FUNCTION_MASK, BIT(FM_INFO_ATTR_STATUS) | BIT(FM_INFO_ATTR_FRE));
         break;
     case FM_FUNC_NEXT_FREQ:
         printf("fm next fre\n");
         fm_next_freq();
+        smartbox_function_update(FM_FUNCTION_MASK, BIT(FM_INFO_ATTR_STATUS) | BIT(FM_INFO_ATTR_FRE));
         break;
     case FM_FUNC_PREV_STATION:
         printf("fm prev station\n");
         fm_prev_station();
+        smartbox_function_update(FM_FUNCTION_MASK, BIT(FM_INFO_ATTR_STATUS) | BIT(FM_INFO_ATTR_FRE));
         break;
     case FM_FUNC_NEXT_STATION:
         printf("fm next station\n");
         fm_next_station();
+        smartbox_function_update(FM_FUNCTION_MASK, BIT(FM_INFO_ATTR_STATUS) | BIT(FM_INFO_ATTR_FRE));
         break;
     case FM_FUNC_SCAN:
         printf("fm scan\n");
@@ -125,17 +135,16 @@ bool fm_func_set(void *priv, u8 *data, u16 len)
                 break;
             case FM_FUNC_SCAN_ALL_DOWN:
                 printf("fm scan prev\n");
-                fm_scan_down();
+                fm_scan_up();
                 break;
             case FM_FUNC_SCAN_ALL_UP:
                 printf("fm scan next\n");
-                fm_scan_up();
+                fm_scan_down();
                 break;
             case FM_FUNC_SCAN_STOP:
                 printf("fm scan stop\n");
-                extern u8 fm_get_status(void);
-                if (FM_FUNC_STATUS_SCANING == fm_get_status()) {
-                    fm_scan_all();
+                if (FM_FUNC_STATUS_SCANING == fm_get_status(0)) {
+                    fm_scan_stop();
                 }
                 break;
             default:
@@ -166,7 +175,8 @@ bool fm_func_set(void *priv, u8 *data, u16 len)
             printf("data[%d] : 0x%x\n", i, data[i + 1]);
         }
         if (2 == param_len) {
-            cmd_param = data[1] << 8 | data[2];
+            cmd_param = (data[1] << 8 | data[2]) * 10;
+            printf("fm target = %d\n", cmd_param);
             fm_set_fre(cmd_param);
         }
         break;
@@ -192,7 +202,6 @@ u32 fm_func_get(void *priv, u8 *buf, u16 buf_size, u32 mask)
 {
     u16 offset  = 0;
     if (mask & BIT(FM_INFO_ATTR_STATUS)) {
-        extern u8 fm_get_status(void);
         extern u8 fm_get_cur_channel(void);
         extern u16 fm_get_cur_fre(void);
         extern u8 fm_get_mode(void);
@@ -202,7 +211,10 @@ u32 fm_func_get(void *priv, u8 *buf, u16 buf_size, u32 mask)
         fre = app_htons(fre);
         fm_status_info.cur_fre = fre;
         fm_status_info.cur_channel = fm_get_cur_channel();
-        fm_status_info.status = fm_get_status();
+        fm_status_info.status = fm_get_status(0);
+        if (FM_FUNC_STATUS_PLAY != fm_status_info.status) {
+            fm_status_info.status = 0;
+        }
         fm_status_info.mode = fm_get_mode();
 
         /* printf("fm_func_get, %d, %d, %d, %d\n", fm_status_info.cur_fre, fm_status_info.cur_channel, fm_status_info.status, fm_status_info.mode); */
@@ -248,7 +260,6 @@ void smartbot_fm_msg_deal(int msg)
     if (smart == NULL) {
         return ;
     }
-
     switch (msg) {
     case KEY_MUSIC_PP:
     case KEY_FM_PREV_FREQ:
@@ -258,10 +269,24 @@ void smartbot_fm_msg_deal(int msg)
     case (int)-1:
         smartbox_function_update(FM_FUNCTION_MASK, BIT(FM_INFO_ATTR_STATUS) | BIT(FM_INFO_ATTR_FRE));
         break;
+    case KEY_FM_SCAN_ALL:
+    case KEY_FM_SCAN_ALL_UP:
+    case KEY_FM_SCAN_ALL_DOWN:
+    case KEY_FM_SCAN_DOWN:
+    case KEY_FM_SCAN_UP:
+        if (!fm_get_scan_flag()) {
+            smartbox_function_update(FM_FUNCTION_MASK, BIT(FM_INFO_ATTR_STATUS) | BIT(FM_INFO_ATTR_FRE));
+        }
+        break;
     }
 }
 
-
+void fm_func_stop(void)
+{
+    if (fm_get_fm_dev_mute) {
+        fm_volume_pp();
+    }
+}
 
 
 
@@ -280,6 +305,11 @@ u32 fm_func_get(void *priv, u8 *buf, u16 buf_size, u32 mask)
 }
 
 void smartbot_fm_msg_deal(int msg)
+{
+
+}
+
+void fm_func_stop(void)
 {
 
 }

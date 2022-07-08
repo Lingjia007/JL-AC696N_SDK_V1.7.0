@@ -25,7 +25,7 @@ void mic_effect_mic_gain_parm_fill(EFFECTS_MIC_GAIN_PARM *parm, u8 fade, u8 onli
 bool mic_effect_start(void);
 void mic_effect_stop(void);
 void mic_effect_pause(u8 mark);
-
+void mic_effect_dac_pause(u8 mark);
 void set_pitch_para(u32 shiftv, u32 sr, u8 effect, u32 formant_shift);
 void mic_effect_change_mode(u16 mode);
 u16 mic_effect_get_cur_mode(void);
@@ -37,7 +37,7 @@ u32 mic_effect_get_function_mask(void);
 
 void mic_effect_set_dvol(u8 vol);
 u8 mic_effect_get_dvol(void);
-
+u8 mic_effect_get_micgain(void);
 void mic_effect_set_reverb_wet(int wet);
 int mic_effect_get_reverb_wet(void);
 
@@ -47,10 +47,9 @@ u32 mic_effect_get_echo_deep(void);
 void mic_effect_set_echo_decay(u32 decay);
 u32 mic_effect_get_echo_decay(void);
 
-void mic_effect_cal_coef(u8 filtN, int gainN, u8 sw);
-void mic_effect_eq_mode_set(u8 type, u32 gainN);
-u8 *mic_effect_get_high_and_low_sound_tab(void);
+void mic_effect_cal_coef(u8 type, u32 gainN);
 u8 mic_effect_eq_section_num(void);
 
+void mic_effect_to_usbmic_onoff(u8 mark);
 
 #endif// __MIC_EFFECT_H__

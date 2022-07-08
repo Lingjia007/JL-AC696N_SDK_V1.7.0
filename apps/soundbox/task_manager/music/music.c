@@ -16,6 +16,9 @@
 #include "ui_manage.h"
 #include "audio_dec.h"
 #include "common/dev_status.h"
+#include "clock_cfg.h"
+#include "system/fs/fs.h"
+#include "user_api/app_status_api.h"
 
 /*************************************************************
    此文件函数主要是music模式按键处理和事件处理
@@ -42,6 +45,7 @@
 
 #if TCFG_APP_MUSIC_EN
 
+
 ///模式参数结构体
 struct __music_task_parm {
     u8 type;
@@ -54,14 +58,95 @@ struct __music {
     u16 file_err_counter;//错误文件统计
     u8 file_play_direct;//0:下一曲， 1：上一曲
     u8 scandisk_break;//扫描设备打断标志
-
+    char device_tone_dev[16];
+#if SD_BAUD_RATE_CHANGE_WHEN_SCAN
+    u32 old_speed;
+#endif
 };
 struct __music music_hdl;
 #define __this (&music_hdl)
 
 static struct __breakpoint *breakpoint = NULL;
 
+#if (TCFG_PREVENT_TASK_FILL)
+extern struct prevent_task_fill *prevent_fill;
+static int music_task_pend_to = portMAX_DELAY;
+#endif
+
 static void music_player_play_start(void);
+
+///设备提示音使能
+#define MUSIC_DEVICE_TONE_EN				0
+#if (MUSIC_DEVICE_TONE_EN)
+struct __dev_tone {
+    char *logo;
+    char *phy_logo;
+    char *tone_path;
+    u16	 index;
+};
+
+enum {
+    ///0x1000起始为了不要跟提示音的IDEX_TONE_重叠了
+    DEVICE_INDEX_UDISK = 0x1000,
+    DEVICE_INDEX_UDISK_REC,
+    DEVICE_INDEX_SD0,
+    DEVICE_INDEX_SD0_REC,
+    DEVICE_INDEX_SD1,
+    DEVICE_INDEX_SD1_REC,
+};
+const struct __dev_tone device_tone[] = {
+    {"udisk0", 		"udisk0", 	TONE_RES_ROOT_PATH"tone/udisk.*", 	DEVICE_INDEX_UDISK}			,
+    {"udisk0_rec",  "udisk0", 	TONE_RES_ROOT_PATH"tone/udisk.*", 	DEVICE_INDEX_UDISK_REC}		,
+    {"sd0",  		"sd0", 		TONE_RES_ROOT_PATH"tone/sd.*", 	 	DEVICE_INDEX_SD0}		 	,
+    {"sd0_rec",  	"sd0", 		TONE_RES_ROOT_PATH"tone/sd.*", 	 	DEVICE_INDEX_SD0_REC}		,
+    {"sd1",  		"sd1", 		TONE_RES_ROOT_PATH"tone/sd.*", 	 	DEVICE_INDEX_SD1}			,
+    {"sd1_rec",  	"sd1", 		TONE_RES_ROOT_PATH"tone/sd.*", 	 	DEVICE_INDEX_SD1_REC}		,
+};
+static void  music_tone_play_end_callback(void *priv, int flag);
+int music_device_tone_play(char *logo)
+{
+    if (logo == NULL) {
+        return false;
+    }
+    printf("__this->device_tone_dev = %s, logo =%s\n", __this->device_tone_dev, logo);
+    char *phy_logo = dev_manager_get_phy_logo(dev_manager_find_spec(logo, 0));
+    if (phy_logo && (strcmp(__this->device_tone_dev, phy_logo) == 0)) {
+        log_i("[%s, %d]the same phy dev, no need device tone!!\n", logo, __LINE__);
+        return false;
+    }
+    for (int i = 0; i < ARRAY_SIZE(device_tone); i++) {
+        if (strcmp(device_tone[i].logo, logo) == 0) {
+            log_i("[%s, %d]device_tone play \n", logo, __LINE__);
+            memset(__this->device_tone_dev, 0, sizeof(__this->device_tone_dev));
+            memcpy(__this->device_tone_dev, device_tone[i].phy_logo, strlen(device_tone[i].phy_logo));
+            tone_play_with_callback_by_name(device_tone[i].tone_path, 1, music_tone_play_end_callback, (void *)device_tone[i].index);
+            return true;
+        }
+    }
+    log_i("[%s, %d]device_tone play \n", logo, __LINE__);
+    return false;
+}
+#endif
+
+
+
+#if TCFG_LFN_EN
+static u8 music_file_name[128] = {0}; //长文件名
+u16    music_file_name_len = 0;
+#else
+static u8 music_file_name[12 + 1] = {0}; //8.3+\0
+u16    music_file_name_len = 0;
+#endif
+
+const char *music_file_get_cur_name(int *len, int *is_unicode)
+{
+
+    int unicode = fget_name_type(music_file_name, music_file_name_len);
+    *is_unicode = unicode ;
+    *len = music_file_name_len;
+    return (const char *)music_file_name;
+}
+
 
 //*----------------------------------------------------------------------------*/
 /**@brief    music 解码成功回调
@@ -79,14 +164,24 @@ static void music_player_play_success(void *priv, int parm)
     log_i("cur filenum = %d\n", music_player_get_file_cur());
     log_i("totol filenum = %d\n", music_player_get_file_total());
     log_i("totol time = %d\n", music_player_get_dec_total_time());
+    log_i("sclust = %d\n", music_player_get_file_sclust());
+    log_i("dir_cur = %d\n", music_player_get_dir_cur());
+    log_i("dir_total = %d\n", music_player_get_dir_total());
+    log_i("file indir = %d\n", music_player_get_fileindir_number());
+    music_file_name_len =  fget_name(music_player_get_file_hdl(), music_file_name, sizeof(music_file_name));
+    int unicode = fget_name_type(music_file_name, music_file_name_len);
+    log_i("cur file  = %s\n", music_file_name);
     log_i("\n");
 
     ///save breakpoint, 只保存文件信息
     if (music_player_get_playing_breakpoint(breakpoint, 0) == true) {
         breakpoint_vm_write(breakpoint, logo);
     }
+
+    int analaz =  music_player_lrc_analy_start();
     ///show ui
     UI_SHOW_MENU(MENU_FILENUM, 1000, music_player_get_file_cur(), NULL);
+    UI_MSG_POST("music_start:show_lyric=%4:dev=%4:filenum=%4:total_filenum=%4", !analaz, logo, music_player_get_file_cur(), music_player_get_file_total());
     ///smartbox info update
     SMARTBOX_UPDATE(MUSIC_FUNCTION_MASK,
                     BIT(MUSIC_INFO_ATTR_STATUS) | BIT(MUSIC_INFO_ATTR_FILE_NAME) | BIT(MUSIC_INFO_ATTR_FILE_PLAY_MODE));
@@ -169,6 +264,13 @@ static int music_player_scandisk_break(void)
                 ///响应切换模式事件
                 __this->scandisk_break = 1;
                 break;
+                //其他按键case 在这里增加
+            }
+            ///因为TWS转发sys_event_notify需要用原始的按键序号， 未经过按键表处理， 所以这里要特殊处理
+            if (__this->scandisk_break) {
+                app_task_put_key_msg(event->u.key.event, (int)event->u.key.value);
+                printf("key break scan!!");
+                return 1;
             }
             break;
         }
@@ -187,8 +289,48 @@ static int music_player_scandisk_break(void)
 static const struct __player_cb music_player_callback = {
     .start 		= music_player_play_success,
     .end   		= music_player_play_end,
-    .fsn_break  = music_player_scandisk_break,
+//    .fsn_break  = music_player_scandisk_break,
 };
+
+static void scan_enter(struct __dev *dev)
+{
+#if SD_BAUD_RATE_CHANGE_WHEN_SCAN
+    struct imount *mount_hdl = dev_manager_get_mount_hdl(dev);
+    if (mount_hdl) {
+        if ((!memcmp(dev_manager_get_logo(dev), "sd0", strlen("sd0")))
+            || (!memcmp(dev_manager_get_logo(dev), "sd1", strlen("sd1")))) {
+            dev_ioctl(mount_hdl->dev.fd, IOCTL_GET_SPEED, (u32)&__this->old_speed);   //获取sd速度
+            if (SD_BAUD_RATE_CHANGE_WHEN_SCAN > __this->old_speed) {                  //设定速度大于获取的才加速
+                dev_ioctl(mount_hdl->dev.fd, IOCTL_SET_SPEED, SD_BAUD_RATE_CHANGE_WHEN_SCAN);
+            }
+        }
+    }
+#endif
+    clock_add_set(SCAN_DISK_CLK);
+}
+
+static void scan_exit(struct __dev *dev)
+{
+#ifdef SD_BAUD_RATE_CHANGE_WHEN_SCAN
+    struct imount *mount_hdl = dev_manager_get_mount_hdl(dev);
+    if (mount_hdl) {
+        if ((!memcmp(dev_manager_get_logo(dev), "sd0", strlen("sd0")))
+            || (!memcmp(dev_manager_get_logo(dev), "sd1", strlen("sd1")))) {
+            if (SD_BAUD_RATE_CHANGE_WHEN_SCAN > __this->old_speed) {
+                dev_ioctl(mount_hdl->dev.fd, IOCTL_SET_SPEED, __this->old_speed);//恢复原速
+            }
+        }
+    }
+#endif
+    clock_remove_set(SCAN_DISK_CLK);
+}
+
+static const struct __scan_callback scan_cb = {
+    .enter = scan_enter,
+    .exit = scan_exit,
+    .scan_break = music_player_scandisk_break,
+};
+
 //*----------------------------------------------------------------------------*/
 /**@brief    music 模式提示音播放结束处理
    @param
@@ -199,6 +341,7 @@ static const struct __player_cb music_player_callback = {
 static void  music_tone_play_end_callback(void *priv, int flag)
 {
     u32 index = (u32)priv;
+    char *logo = NULL;
 
     if (APP_MUSIC_TASK != app_get_curr_task()) {
         log_error("tone callback task out \n");
@@ -210,10 +353,28 @@ static void  music_tone_play_end_callback(void *priv, int flag)
         ///提示音播放结束， 启动播放器播放
         music_player_play_start();
         break;
+#if (MUSIC_DEVICE_TONE_EN)
+    case DEVICE_INDEX_UDISK:
+    case DEVICE_INDEX_UDISK_REC:
+    case DEVICE_INDEX_SD0:
+    case DEVICE_INDEX_SD0_REC:
+    case DEVICE_INDEX_SD1:
+    case DEVICE_INDEX_SD1_REC:
+        for (int i = 0; i < ARRAY_SIZE(device_tone); i++) {
+            if (index == device_tone[i].index) {
+                logo = device_tone[i].logo;
+                break;
+            }
+        }
+        app_task_put_key_msg(KEY_MUSIC_DEVICE_TONE_END, (int)logo);
+        break;
+#endif
     default:
         break;
     }
 }
+
+
 //*----------------------------------------------------------------------------*/
 /**@brief    music 模式解码错误处理
    @param    err:错误码，详细错误码描述请看MUSIC_PLAYER错误码表枚举
@@ -250,7 +411,7 @@ void music_player_err_deal(int err)
             if (dev_manager_get_total(1) == 0) {//参数为1 ：获取所有有效设备  参数0：获取所有设备
                 msg = KEY_MUSIC_PLAYER_QUIT;//没有设备了，退出音乐模式
             } else {
-                msg = KEY_MUSIC_CHANGE_DEV;///所有文件都是错误的， 切换到下一个设备
+                msg = KEY_MUSIC_AUTO_NEXT_DEV;///所有文件都是错误的， 切换到下一个设备
             }
         } else {
             __this->file_err_counter ++;
@@ -294,9 +455,10 @@ void music_player_err_deal(int err)
             }
         }
         if (dev_manager_get_total(1) == 0) {
+            app_status_handler(APP_STATUS_MUSIC_QUIT);
             msg = KEY_MUSIC_PLAYER_QUIT;///没有设备在线， 退出音乐模式
         } else {
-            msg = KEY_MUSIC_CHANGE_DEV;///切换设备
+            msg = KEY_MUSIC_AUTO_NEXT_DEV;///切换设备
         }
         break;
     case MUSIC_PLAYER_ERR_FILE_NOFOUND:
@@ -318,7 +480,7 @@ void music_player_err_deal(int err)
         if (dev_manager_get_total(1) == 0) {
             msg = KEY_MUSIC_PLAYER_QUIT;//没有设备了，退出音乐模式
         } else {
-            msg = KEY_MUSIC_CHANGE_DEV;
+            msg = KEY_MUSIC_AUTO_NEXT_DEV;
         }
         break;
     }
@@ -337,7 +499,7 @@ static int music_key_event_opr(struct sys_event *event)
 {
     int ret = true;
     int err = MUSIC_PLAYER_ERR_NULL;
-    u8 vol;
+    u8 vol, auto_next_dev;
     int mode ;
     char *logo = NULL;
 
@@ -349,8 +511,22 @@ static int music_key_event_opr(struct sys_event *event)
     log_i("music task msg = %d\n", msg[0]);
 
     switch (msg[0]) {
+    case KEY_MUSIC_DEVICE_TONE_END:
+#if (MUSIC_DEVICE_TONE_EN)
+        logo = (char *)msg[1];
+        log_i("KEY_MUSIC_DEVICE_TONE_END %s\n", logo);
+        if (logo) {
+            if (true == breakpoint_vm_read(breakpoint, logo)) {
+                err = music_player_play_by_breakpoint(logo, breakpoint);
+            } else {
+                err = music_player_play_first_file(logo);
+            }
+        }
+        break;
+#endif
     case KEY_MUSIC_PLAYER_START:
         log_i("KEY_MUSIC_PLAYER_START !!\n");
+        app_status_handler(APP_STATUS_MUSIC_PLAY);
         ///断点播放活动设备
         logo = dev_manager_get_logo(dev_manager_find_active(1));
         if (music_player_get_play_status() == FILE_DEC_STATUS_PLAY) {
@@ -362,6 +538,11 @@ static int music_key_event_opr(struct sys_event *event)
                 }
             }
         }
+#if (MUSIC_DEVICE_TONE_EN)
+        if (music_device_tone_play(logo) == true) {
+            break;
+        }
+#endif
         if (true == breakpoint_vm_read(breakpoint, logo)) {
             err = music_player_play_by_breakpoint(logo, breakpoint);
         } else {
@@ -383,10 +564,13 @@ static int music_key_event_opr(struct sys_event *event)
         log_i("KEY_MUSIC_PP\n");
         err = music_player_pp();
         if (music_player_get_play_status() == FILE_DEC_STATUS_PLAY) {
+            app_status_handler(APP_STATUS_MUSIC_PLAY);
             ui_update_status(STATUS_MUSIC_PLAY);
         } else {
+            app_status_handler(APP_STATUS_MUSIC_PP);
             ui_update_status(STATUS_MUSIC_PAUSE);
         }
+        printf("=============================================%d\n", music_player_get_play_status());
         break;
     case KEY_MUSIC_PLAYER_AUTO_NEXT:
         log_i("KEY_MUSIC_PLAYER_AUTO_NEXT\n");
@@ -398,11 +582,13 @@ static int music_key_event_opr(struct sys_event *event)
         break;
     case  KEY_MUSIC_PREV:
         log_i("KEY_MUSIC_PREV\n");
+        app_status_handler(APP_STATUS_MUSIC_FFR);
         __this->file_play_direct = 1;
         err = music_player_play_prev();
         break;
     case  KEY_MUSIC_NEXT:
         log_i("KEY_MUSIC_NEXT\n");
+        app_status_handler(APP_STATUS_MUSIC_FFR);
         __this->file_play_direct = 0;
         err = music_player_play_next();
         break;
@@ -414,20 +600,29 @@ static int music_key_event_opr(struct sys_event *event)
         log_i("KEY_MUSIC_PLAYE_NEXT_FOLDER\n");
         err = music_player_play_folder_next();
         break;
+
+    case KEY_MUSIC_AUTO_NEXT_DEV:
     case  KEY_MUSIC_CHANGE_DEV:
         log_i("KEY_MUSIC_CHANGE_DEV\n");
-        ///通过music_player_get_dev_next(),可以预判下一个设备是什么， 可以自行实现设备提示音等操作
-        if (music_player_get_dev_next() == NULL) { ///找不到下一个设备，不响应设备切换
+        auto_next_dev = ((msg[0] == KEY_MUSIC_AUTO_NEXT_DEV) ? 1 : 0);
+        logo = music_player_get_dev_next(auto_next_dev);
+        printf("next dev = %s\n", logo);
+        if (logo == NULL) { ///找不到下一个设备，不响应设备切换
             break;
         }
         ///切换设备前先保存一下上一个设备的断点信息,包括文件和解码信息
         if (music_player_get_playing_breakpoint(breakpoint, 1) == true) {
             breakpoint_vm_write(breakpoint, music_player_get_dev_cur());
         }
-        if (true == breakpoint_vm_read(breakpoint, music_player_get_dev_next())) {
-            err = music_player_play_devcie_next(breakpoint);
+#if (MUSIC_DEVICE_TONE_EN)
+        if (music_device_tone_play(logo) == true) {
+            break;
+        }
+#endif
+        if (true == breakpoint_vm_read(breakpoint, logo)) {
+            err = music_player_play_by_breakpoint(logo, breakpoint);
         } else {
-            err = music_player_play_devcie_next(NULL);
+            err = music_player_play_first_file(logo);
         }
         break;
     case KEY_MUSIC_PLAYE_REC_FOLDER_SWITCH:
@@ -445,8 +640,9 @@ static int music_key_event_opr(struct sys_event *event)
 #endif//TCFG_RECORD_FOLDER_DEV_ENABLE
         break;
     case KEY_MUSIC_PLAYE_BY_DEV_FILENUM:
-        log_i("KEY_MUSIC_PLAYE_BY_DEV_FILENUM\n");
-        err = music_player_play_by_number((char *)"udisk", 1);
+        log_i("KEY_MUSIC_PLAYE_BY_DEV_FILENUM, file_number = %d\n", msg[1]);
+        logo = dev_manager_get_logo(dev_manager_find_active(1));
+        err = music_player_play_by_number(logo, msg[1]);
         break;
     case KEY_MUSIC_PLAYE_BY_DEV_SCLUST:
         log_i("KEY_MUSIC_PLAYE_BY_DEV_SCLUST\n");
@@ -455,16 +651,19 @@ static int music_key_event_opr(struct sys_event *event)
         break;
     case KEY_MUSIC_PLAYE_BY_DEV_PATH:
         log_i("KEY_MUSIC_PLAYE_BY_DEV_PATH\n");
-        err = music_player_play_by_path((char *)"udisk", "/sin.wav");///this is a demo
+        err = music_player_play_by_path((char *)"udisk0", "/sin.wav");///this is a demo
         break;
+
 
     ///非播放执行类消息
     case KEY_MUSIC_FF:
         log_i("KEY_MUSIC_FF\n");
+        app_status_handler(APP_STATUS_MUSIC_FFR);
         music_player_ff(3);
         break;
     case KEY_MUSIC_FR:
         log_i("KEY_MUSIC_FR\n");
+        app_status_handler(APP_STATUS_MUSIC_FFR);
         music_player_fr(3);
         break;
     case KEY_MUSIC_CHANGE_REPEAT:
@@ -477,6 +676,9 @@ static int music_key_event_opr(struct sys_event *event)
     case KEY_MUSIC_DELETE_FILE:
         log_i("KEY_MUSIC_DELETE_FILE\n");
         err = music_player_delete_playing_file();
+        break;
+    case KEY_MUSIC_PLAYER_AB_REPEAT_SWITCH:
+        file_dec_ab_repeat_switch();
         break;
 
     default:
@@ -532,6 +734,7 @@ static int music_sys_event_handler(struct sys_event *event)
                     if (music_player_get_playing_breakpoint(breakpoint, 1) == true) {
                         breakpoint_vm_write(breakpoint, logo);
                     }
+                    memset(__this->device_tone_dev, 0, sizeof(__this->device_tone_dev));
                     ///停止解码,防止设备掉线后还继续使用
                     music_player_stop(1);
                     ///重新选择活动设备播放
@@ -539,15 +742,9 @@ static int music_sys_event_handler(struct sys_event *event)
                     log_i("KEY_MUSIC_PLAYER_START AFTER UMOUNT\n");
                 }
             } else {
-                ///新设备上线, 先记录当前设备断点， 然后播放活动设备
-                if (music_player_get_playing_breakpoint(breakpoint, 1) == true) {
-                    breakpoint_vm_write(breakpoint, logo);
-                }
-                ///停止解码，播放新活动设备
-                music_player_stop(1);
-                app_task_put_key_msg(KEY_MUSIC_PLAYER_START, 0);
-                log_i("KEY_MUSIC_PLAYER_START AFTER MOUNT\n");
-                //先挂载了设备再执行
+#if (MUSIC_DEV_ONLINE_START_AFTER_MOUNT_EN == 0)
+                music_task_dev_online_start(logo);
+#endif
             }
             break;
         default://switch((u32)event->arg)
@@ -601,6 +798,54 @@ static void music_player_play_start(void)
     }
     ///提示音播放失败，直接推送KEY_MUSIC_PLAYER_START启动播放
 }
+
+#if (TCFG_PREVENT_TASK_FILL)
+static void music_task_prevent_task_fill_cb(u32 parm)
+{
+    prevent_task_fill_run(prevent_fill);
+}
+static void music_task_prevent_task_fill_resume(void *priv)
+{
+    if (music_task_pend_to == portMAX_DELAY) {
+        /* putchar('%'); */
+#if 0
+        struct sys_event e = {0};
+        e.type = SYS_KEY_EVENT;
+        e.u.key.type = KEY_DRIVER_TYPE_SOFTKEY;
+        e.u.key.event = KEY_NULL;
+        e.arg  = (void *)DEVICE_EVENT_FROM_KEY;
+        sys_event_notify(&e);//内部使用callback形式，music_task 中taskq_accept执行后，不往后跑，导致无法激活解码任务
+#else
+        int argv[3];
+        argv[0] = (int)music_task_prevent_task_fill_cb;
+        argv[1] = 1;
+        argv[2] = (int)priv;
+        os_taskq_post_type("app_core", Q_CALLBACK, 3, argv);
+#endif
+    }
+}
+#endif
+
+//*----------------------------------------------------------------------------*/
+/**@brief    music 模式新设备上线处理
+   @param    无
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+void music_task_dev_online_start(char *logo)
+{
+    ///新设备上线, 先记录当前设备断点， 然后播放活动设备
+    if (music_player_get_playing_breakpoint(breakpoint, 1) == true) {
+        breakpoint_vm_write(breakpoint, logo);
+    }
+    ///停止解码，播放新活动设备
+    music_player_stop(1);
+    app_task_put_key_msg(KEY_MUSIC_PLAYER_START, 0);
+    log_i("KEY_MUSIC_PLAYER_START AFTER MOUNT\n");
+    //先挂载了设备再执行
+}
+
 //*----------------------------------------------------------------------------*/
 /**@brief    music 模式初始化处理
    @param    无
@@ -613,6 +858,11 @@ static void music_task_start()
     printf("music task start!!!!!\n");
     ui_update_status(STATUS_MUSIC_MODE);
 
+#if (TCFG_LRC_LYRICS_ENABLE)
+    extern int lrc_init(void);
+    lrc_init();
+#endif
+
     ///显示初始化
     UI_SHOW_WINDOW(ID_WINDOW_MUSIC);
     UI_SHOW_MENU(MENU_WAIT, 0, 0, NULL);
@@ -620,9 +870,12 @@ static void music_task_start()
     clock_idle(MUSIC_IDLE_CLOCK);
     ///按键使能
     sys_key_event_enable();
+
+
     ///播放器初始化
     struct __player_parm parm = {0};
-    parm.cb = (struct __player_cb *)&music_player_callback;
+    parm.cb = &music_player_callback;
+    parm.scan_cb = &scan_cb;
     music_player_creat(NULL, &parm);
     ///获取断点句柄， 后面所有断点读/写都需要用到
     breakpoint = breakpoint_handle_creat();
@@ -630,6 +883,11 @@ static void music_task_start()
     __this->file_err_counter = 0;
     __this->file_play_direct = 0;
     __this->scandisk_break = 0;
+    memset(__this->device_tone_dev, 0, sizeof(__this->device_tone_dev));
+
+#if (TCFG_PREVENT_TASK_FILL)
+    prevent_task_fill_enable(prevent_fill, 1, music_task_prevent_task_fill_resume, NULL);
+#endif
 }
 //*----------------------------------------------------------------------------*/
 /**@brief    music 模式退出处理
@@ -640,6 +898,10 @@ static void music_task_start()
 /*----------------------------------------------------------------------------*/
 static void music_task_close()
 {
+#if (TCFG_PREVENT_TASK_FILL)
+    prevent_task_fill_enable(prevent_fill, 0, NULL, NULL);
+#endif
+
     UI_HIDE_CURR_WINDOW();
     tone_play_stop_by_path(tone_table[IDEX_TONE_MUSIC]);//停止播放提示音
     char *logo = music_player_get_dev_cur();
@@ -648,6 +910,10 @@ static void music_task_close()
     }
     breakpoint_handle_destroy(&breakpoint);
     music_player_destroy();
+#if (TCFG_LRC_LYRICS_ENABLE)
+    extern void lrc_exit(void);
+    lrc_exit();
+#endif
     memset(__this, 0, sizeof(struct __music));
 }
 //*----------------------------------------------------------------------------*/
@@ -678,14 +944,38 @@ void app_music_task()
     int msg[32];
     music_task_start();
 
-    int err =  tone_play_with_callback_by_name(tone_table[IDEX_TONE_MUSIC], 1, music_tone_play_end_callback, (void *)IDEX_TONE_MUSIC);
-//    if (err) {
-//        music_player_play_start();
-//    }
+#if (MUSIC_DEVICE_TONE_EN)
+    music_player_play_start();
+#else
+    tone_play_with_callback_by_name(tone_table[IDEX_TONE_MUSIC], 1, music_tone_play_end_callback, (void *)IDEX_TONE_MUSIC);
+#endif
 
 
     while (1) {
+#if (TCFG_PREVENT_TASK_FILL)
+        local_irq_disable();
+        if (prevent_task_fill_get_pend_to(prevent_fill) == 0) {
+            music_task_pend_to = portMAX_DELAY;
+        } else {
+            music_task_pend_to = 2;
+        }
+        local_irq_enable();
+        res = __os_taskq_pend(msg, ARRAY_SIZE(msg), music_task_pend_to);
+        prevent_task_fill_run(prevent_fill);
+        if (res == OS_TIMEOUT) {
+            continue;
+        }
+        if (res != OS_TASKQ) {
+            msg[0] = 0;
+        } else {
+            if ((msg[0] & 0xff0000) == Q_EVENT) {
+                msg[0] &= 0xff0000;
+            }
+        }
+#else /*(TCFG_PREVENT_TASK_FILL)*/
         app_task_get_msg(msg, ARRAY_SIZE(msg), 1);
+#endif /*(TCFG_PREVENT_TASK_FILL)*/
+
         switch (msg[0]) {
         case APP_MSG_SYS_EVENT:
             if (music_sys_event_handler((struct sys_event *)(&msg[1])) == false) {

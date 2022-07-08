@@ -99,6 +99,8 @@
 #define TCFG_SD0_CLK						(3000000*2L)
 
 
+#define TCFG_KEEP_CARD_AT_ACTIVE_STATUS      0 //保持卡活跃状态
+
 //*********************************************************************************//
 //                                 USB 配置                                        //
 //*********************************************************************************//
@@ -168,6 +170,8 @@
 //*********************************************************************************//
 #define TCFG_ADKEY_ENABLE                   ENABLE_THIS_MOUDLE//是否使能AD按键
 #define TCFG_ADKEY_LED_IO_REUSE				ENABLE_THIS_MOUDLE	//ADKEY 和 LED IO复用，led只能设置蓝灯显示
+#define TCFG_ADKEY_IR_IO_REUSE				DISABLE_THIS_MOUDLE	//ADKEY 和 红外IO复用
+#define TCFG_ADKEY_LED_SPI_IO_REUSE			DISABLE_THIS_MOUDLE	//ADKEY 和 LED SPI IO复用
 #define TCFG_ADKEY_PORT                     IO_PORTB_01         //AD按键端口(需要注意选择的IO口是否支持AD功能)
 #define TCFG_ADKEY_AD_CHANNEL               AD_CH_PB1
 #define TCFG_ADKEY_EXTERN_UP_ENABLE         DISABLE_THIS_MOUDLE //是否使用外部上拉
@@ -355,6 +359,15 @@ DAC硬件上的连接方式,可选的配置：
 #define APP_AUDIO_STATE_WTONE_BY_MUSIC      (1)
 // 0:提示音不使用默认音量； 1:默认提示音音量值
 #define TONE_MODE_DEFAULE_VOLUME            (0)
+
+/*
+ *支持省电容MIC模块
+ *(1)要使能省电容mic,首先要支持该模块:TCFG_SUPPORT_MIC_CAPLESS
+ *(2)只有支持该模块，才能使能该模块:TCFG_MIC_CAPLESS_ENABLE
+ */
+#define TCFG_SUPPORT_MIC_CAPLESS			ENABLE_THIS_MOUDLE
+//省电容MIC使能
+#define TCFG_MIC_CAPLESS_ENABLE				DISABLE_THIS_MOUDLE
 //*********************************************************************************//
 //                                  充电仓配置  (不支持)                                   //
 //*********************************************************************************//
@@ -425,8 +438,9 @@ DAC硬件上的连接方式,可选的配置：
 //*********************************************************************************//
 //                                  EQ配置                                         //
 //*********************************************************************************//
-//EQ配置，使用在线EQ时，EQ文件和EQ模式无效。有EQ文件时，默认不用EQ模式切换功能
-#define TCFG_EQ_ENABLE                      1     //支持EQ功能
+//EQ配置，使用在线EQ时，EQ文件和EQ模式无效。有EQ文件时，使能TCFG_USE_EQ_FILE,默认不用EQ模式切换功能
+#define TCFG_EQ_ENABLE                      1     //支持EQ功能,EQ总使能
+#if TCFG_EQ_ENABLE
 #define TCFG_EQ_ONLINE_ENABLE               0     //支持在线EQ调试
 #define TCFG_BT_MUSIC_EQ_ENABLE             1      //支持蓝牙音乐EQ
 #define TCFG_PHONE_EQ_ENABLE                1      //支持通话近端EQ
@@ -437,8 +451,33 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_PC_MODE_EQ_ENABLE              0     //支持pc模式EQ
 #define TCFG_AUDIO_OUT_EQ_ENABLE			0 	  //mix_out后高低音EQ
 
-
 #define TCFG_USE_EQ_FILE                    0    //离线eq使用配置文件还是默认系数表 1：使用文件  0 使用默认系数表
+#if !TCFG_USE_EQ_FILE
+#define TCFG_USER_EQ_MODE_NUM               7    //eq默认系数表的模式个数，默认是7个
+#endif
+
+#define EQ_SECTION_MAX                            10//eq 段数，最大10, drc使能时，段数不可小于4
+#endif//TCFG_EQ_ENABLE
+
+
+#define TCFG_DRC_ENABLE						0 	  //DRC 总使能
+#if TCFG_DRC_ENABLE
+#define TCFG_BT_MUSIC_DRC_ENABLE            0     //支持蓝牙音乐DRC
+#define TCFG_MUSIC_MODE_DRC_ENABLE          0     //支持音乐模式DRC
+#define TCFG_LINEIN_MODE_DRC_ENABLE         0     //支持LINEIN模式DRC
+#define TCFG_FM_MODE_DRC_ENABLE             0     //支持FM模式DRC
+#define TCFG_SPDIF_MODE_DRC_ENABLE          0     //支持SPDIF模式DRC
+#define TCFG_PC_MODE_DRC_ENABLE             0     //支持PC模式DRC
+#define TCFG_AUDIO_OUT_DRC_ENABLE			0 	  //音频输出时使用DRC
+#endif//TCFG_DRC_ENABLE
+
+// ONLINE CCONFIG
+// 使用eq调试串口时，需关闭usb宏
+#define TCFG_ONLINE_ENABLE                  (TCFG_EQ_ONLINE_ENABLE)    //是否支持EQ在线调试功能
+#define TCFG_ONLINE_TX_PORT					IO_PORT_DP                 //EQ调试TX口选择
+#define TCFG_ONLINE_RX_PORT					IO_PORT_DM                 //EQ调试RX口选择
+
+/***********************************非用户配置区***********************************/
 #if TCFG_EQ_ONLINE_ENABLE
 #if (TCFG_USE_EQ_FILE == 0)
 #undef TCFG_USE_EQ_FILE
@@ -449,25 +488,7 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_AUDIO_OUT_EQ_ENABLE            0    //开在线调试时，关闭高低音
 #endif
 #endif
-#define EQ_SECTION_MAX                            10//eq 段数，最大10, drc使能时，段数不可小于4
-
-
-#define TCFG_DRC_ENABLE						0 	  //DRC
-#define TCFG_BT_MUSIC_DRC_ENABLE            0     //支持蓝牙音乐DRC
-#define TCFG_MUSIC_MODE_DRC_ENABLE          0     //支持音乐模式DRC
-#define TCFG_LINEIN_MODE_DRC_ENABLE         0     //支持LINEIN模式DRC
-#define TCFG_FM_MODE_DRC_ENABLE             0     //支持FM模式DRC
-#define TCFG_SPDIF_MODE_DRC_ENABLE          0     //支持SPDIF模式DRC
-#define TCFG_PC_MODE_DRC_ENABLE             0     //支持PC模式DRC
-#define TCFG_AUDIO_OUT_DRC_ENABLE			0 	  //音频输出时使用DRC
-
-// ONLINE CCONFIG
-// 使用eq调试串口时，需关闭usb宏
-#define TCFG_ONLINE_ENABLE                  (TCFG_EQ_ONLINE_ENABLE)    //是否支持EQ在线调试功能
-#define TCFG_ONLINE_TX_PORT					IO_PORT_DP                 //EQ调试TX口选择
-#define TCFG_ONLINE_RX_PORT					IO_PORT_DM                 //EQ调试RX口选择
-
-
+/**********************************************************************************/
 
 
 
@@ -529,6 +550,14 @@ DAC硬件上的连接方式,可选的配置：
 #if(TCFG_BLUETOOTH_BACK_MODE)
 #error "ont support background mode!!!!"
 #endif
+
+#if (TCFG_BLUETOOTH_BACK_MODE == 0)
+//696非后台解码库空间使用overlay
+#ifdef TCFG_MEDIA_LIB_USE_MALLOC
+#undef TCFG_MEDIA_LIB_USE_MALLOC
+#define TCFG_MEDIA_LIB_USE_MALLOC			0
+#endif//TCFG_MEDIA_LIB_USE_MALLOC
+#endif//(TCFG_BLUETOOTH_BACK_MODE == 0)
 
 #if (TCFG_USER_TWS_ENABLE && TCFG_BLUETOOTH_BACK_MODE) && TCFG_BT_SNIFF_DISABLE && defined(CONFIG_LOCAL_TWS_ENABLE)
 #define TCFG_DEC2TWS_ENABLE					0
@@ -609,6 +638,8 @@ DAC硬件上的连接方式,可选的配置：
 
 #if TCFG_RTC_ENABLE
 #define TCFG_USE_FAKE_RTC                   ENABLE
+#else
+#define TCFG_USE_FAKE_RTC                   DISABLE
 #endif
 
 //*********************************************************************************//
@@ -667,6 +698,13 @@ DAC硬件上的连接方式,可选的配置：
 //*********************************************************************************//
 #define AUDIO_VOCAL_REMOVE_EN       0
 
+///*********************************************************************************//
+//          等响度 开启后，需要固定模拟音量,调节软件数字音量
+//          等响度使用eq实现，同个数据流中，若打开等响度，请开eq总使能，关闭其他eq,例如蓝牙模式eq
+//*********************************************************************************//
+#define AUDIO_EQUALLOUDNESS_CONFIG  0  //等响度
+#define AUDIO_VBASS_CONFIG  0  //虚拟低音
+#define AUDIO_SURROUND_CONFIG  0  //环绕音效
 
 //*********************************************************************************//
 //                                 编译警告                                         //

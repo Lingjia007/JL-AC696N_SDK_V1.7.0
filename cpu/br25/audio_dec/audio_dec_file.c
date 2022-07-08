@@ -89,6 +89,13 @@ extern void local_tws_sync_no_check_data_buf(u8 no_check);
 
 int file_dec_repeat_set(u8 repeat_num);
 
+surround_hdl *surround_open_demo(u8 ch_num);
+void surround_close(surround_hdl *surround);
+void surround_effect_switch(surround_hdl *surround, u32 effect_type);
+vbass_hdl *vbass_open_demo(u16 sample_rate, u8 ch_num);
+void vbass_close_demo(vbass_hdl *vbass);
+void vbass_switch(vbass_hdl *vbass, u32 vbass_switch);
+
 //////////////////////////////////////////////////////////////////////////////
 /*----------------------------------------------------------------------------*/
 /**@brief    获取文件解码hdl
@@ -438,6 +445,17 @@ __open_ok:
     }
 #endif
 
+#if TCFG_SPEED_PITCH_ENABLE
+    static	PS69_CONTEXT_CONF pitch_param;
+    pitch_param.pitchV = 32768;//32767 是原始音调  >32768是音调变高，《32768 音调变低，建议范围20000 - 50000
+    pitch_param.speedV = 40;//>80变快,<80 变慢，建议范围30-130
+    pitch_param.sr = dec->file_dec.sample_rate ;
+    pitch_param.chn = dec->file_dec.output_ch_num ;
+    dec->p_pitchspeed_hdl = open_pitchspeed(&pitch_param, NULL);
+#endif
+    if (!dec->file_dec.dec_no_out_sound) {
+        audio_mode_main_dec_open(AUDIO_MODE_MAIN_STATE_DEC_FILE);
+    }
     // 设置叠加功能
     audio_mixer_ch_open_head(&dec->mix_ch, p_mixer);
     audio_mixer_ch_set_src(&dec->mix_ch, 1, 0);
@@ -463,6 +481,15 @@ __open_ok:
     }
     dec->eq_drc = file_eq_drc_open(dec->file_dec.sample_rate, dec->file_dec.output_ch_num);
 
+#if AUDIO_SURROUND_CONFIG
+    dec->surround = surround_open_demo(dec->file_dec.output_ch_num);
+#endif
+#if AUDIO_VBASS_CONFIG
+    dec->vbass = vbass_open_demo(dec->file_dec.sample_rate, dec->file_dec.output_ch_num);
+#endif
+
+
+
     // 数据流串联
     struct audio_stream_entry *entries[8] = {NULL};
     u8 entry_cnt = 0;
@@ -475,9 +502,27 @@ __open_ok:
     } else
 #endif
     {
+#if TCFG_SPEED_PITCH_ENABLE
+        if (dec->p_pitchspeed_hdl) {
+            entries[entry_cnt++] = &dec->p_pitchspeed_hdl->entry;
+        }
+#endif
+
 #if TCFG_EQ_ENABLE && TCFG_MUSIC_MODE_EQ_ENABLE
         if (dec->eq_drc) {
             entries[entry_cnt++] = &dec->eq_drc->entry;
+        }
+#endif
+
+#if AUDIO_SURROUND_CONFIG
+        if (dec->surround) {
+            entries[entry_cnt++] = &dec->surround->entry;
+        }
+#endif
+
+#if AUDIO_VBASS_CONFIG
+        if (dec->vbass) {
+            entries[entry_cnt++] = &dec->vbass->entry;
         }
 #endif
         entries[entry_cnt++] = &dec->mix_ch.entry;
@@ -513,7 +558,17 @@ __stream_set_end:
 
 __err3:
     dec->file_dec.status = 0;
+    if (dec->p_pitchspeed_hdl) {
+        close_pitchspeed(dec->p_pitchspeed_hdl);
+    }
     file_eq_drc_close(dec->eq_drc);
+#if AUDIO_SURROUND_CONFIG
+    surround_close(dec->surround);
+#endif
+#if AUDIO_VBASS_CONFIG
+    vbass_close_demo(dec->vbass);
+#endif
+
     audio_mixer_ch_close(&dec->mix_ch);
 #if TCFG_PCM_ENC2TWS_ENABLE
     if (file_dec->file_dec.dec_no_out_sound) {
@@ -532,6 +587,7 @@ __err3:
     file_decoder_close(&dec->file_dec);
 __err1:
     file_dec_release();
+    // 设置时钟
     clock_set_cur();
     return err;
 }
@@ -561,7 +617,6 @@ static int file_wait_res_handler(struct audio_res_wait *wait, int event)
                 err = audio_decoder_start(&file_dec->file_dec.decoder);
                 if (!file_dec->pick_flag) {
                     audio_mixer_ch_pause(&file_dec->mix_ch, 0);
-                    audio_decoder_resume_all(&decode_task);
                 }
             }
         }
@@ -572,7 +627,6 @@ static int file_wait_res_handler(struct audio_res_wait *wait, int event)
                 file_dec->file_dec.status == FILE_DEC_STATUS_PAUSE) {
                 if (!file_dec->pick_flag) {
                     audio_mixer_ch_pause(&file_dec->mix_ch, 1);
-                    audio_decoder_resume_all(&decode_task);
                 }
                 err = audio_decoder_pause(&file_dec->file_dec.decoder);
                 /* os_time_dly(2); */
@@ -600,25 +654,32 @@ static void file_dec_pp_ctrl(u8 play)
     }
     if (play) {
         // 播放前处理
+#if (!TCFG_MIC_EFFECT_ENABLE)
         clock_pause_play(0);
+#endif/*TCFG_MIC_EFFECT_ENABLE*/
         if (!file_dec->pick_flag) {
             audio_mixer_ch_pause(&file_dec->mix_ch, 0);
         }
+#if TCFG_DEC2TWS_ENABLE
+        if (file_dec->file_dec.dec_no_out_sound) {
+            localtws_decoder_pause(0);
+        }
+#endif
     } else {
         // 暂停后处理
 #if TCFG_DEC2TWS_ENABLE
         if (file_dec->file_dec.dec_no_out_sound) {
-            // 发送一个暂停命令，避免从机收数超时进入stop
-            localtws_dec_pause();
+            localtws_decoder_pause(1);
         }
 #endif
         if (!file_dec->pick_flag) {
             audio_mixer_ch_pause(&file_dec->mix_ch, 1);
             //audio_decoder_resume_all(&decode_task);
         }
-        audio_decoder_resume_all_by_sem(&decode_task, 2); // 超时等待解码task运行一轮
         if (audio_mixer_get_active_ch_num(&mixer) == 0) {
+#if (!TCFG_MIC_EFFECT_ENABLE)
             clock_pause_play(1);
+#endif/*TCFG_MIC_EFFECT_ENABLE*/
         }
     }
 }
@@ -695,6 +756,7 @@ int file_dec_open(void *file, struct audio_dec_breakpoint *bp)
 
     dec->file_dec.ch_type = AUDIO_CH_MAX;
     dec->file_dec.output_ch_num = audio_output_channel_num();
+    dec->file_dec.output_ch_type = audio_output_channel_type();
 
 #if TCFG_DEC_DECRYPT_ENABLE
     cipher_init(&dec->mply_cipher, TCFG_DEC_DECRYPT_KEY);
@@ -729,10 +791,23 @@ void file_dec_close(void)
     }
 
     if (file_dec->file_dec.status) {
+        if (file_dec->file_dec.dec_no_out_sound == 0) {
+            audio_mixer_ch_try_fadeout(&file_dec->mix_ch, 50);
+        }
         file_dec->file_dec.status = 0;
         audio_mixer_ch_pause(&file_dec->mix_ch, 1);
         file_decoder_close(&file_dec->file_dec);
+        if (file_dec->p_pitchspeed_hdl) {
+            close_pitchspeed(file_dec->p_pitchspeed_hdl);
+        }
         file_eq_drc_close(file_dec->eq_drc);
+#if AUDIO_SURROUND_CONFIG
+        surround_close(file_dec->surround);
+#endif
+#if AUDIO_VBASS_CONFIG
+        vbass_close_demo(file_dec->vbass);
+#endif
+
         audio_mixer_ch_close(&file_dec->mix_ch);
 #if TCFG_PCM_ENC2TWS_ENABLE
         if (file_dec->file_dec.dec_no_out_sound) {
@@ -908,6 +983,102 @@ int file_dec_repeat_set(u8 repeat_num)
 }
 #endif
 
+
+#if FILE_DEC_AB_REPEAT_EN
+
+#define AUDIO_AB_REPEAT_CODING_TYPE		(AUDIO_CODING_MP3 | AUDIO_CODING_WMA | AUDIO_CODING_WAV | AUDIO_CODING_FLAC | AUDIO_CODING_APE | AUDIO_CODING_DTS)
+
+enum {
+    AB_REPEAT_STA_NON = 0,
+    AB_REPEAT_STA_ASTA,
+    AB_REPEAT_STA_BSTA,
+};
+
+static int file_dec_ab_repeat_set(int ab_cmd, int ab_mode)
+{
+    struct file_dec_hdl *dec = file_dec;
+    if (!dec || !dec->file_dec.decoder.dec_ops) {
+        return false;
+    }
+    y_printf("ab repat, cmd:0x%x, mode:%d \n", ab_cmd, ab_mode);
+    struct audio_ab_repeat_mode_param rpt = {0};
+    rpt.value = ab_mode;
+    audio_decoder_ioctrl(&dec->file_dec.decoder, ab_cmd, &rpt);
+    return true;
+}
+
+static int file_dec_ab_probe_check(void)
+{
+    struct file_dec_hdl *dec = file_dec;
+    if (!dec || !dec->file_dec.decoder.dec_ops) {
+        return false;
+    }
+    if (false == file_decoder_is_play(&dec->file_dec)) {
+        return false;
+    }
+    if (dec->file_dec.decoder.dec_ops->coding_type & AUDIO_CODING_STU_PICK) {
+        return false;
+    }
+    if (!(dec->file_dec.decoder.dec_ops->coding_type & AUDIO_AB_REPEAT_CODING_TYPE)) {
+        return false;
+    }
+    return true;
+}
+
+int file_dec_ab_repeat_switch(void)
+{
+    struct file_dec_hdl *dec = file_dec;
+    if (false == file_dec_ab_probe_check()) {
+        return false;
+    }
+    switch (dec->ab_repeat_status) {
+    case AB_REPEAT_STA_NON:
+        if (file_dec_ab_repeat_set(AUDIO_IOCTRL_CMD_SET_BREAKPOINT_A, 0)) {
+            dec->ab_repeat_status = AB_REPEAT_STA_ASTA;
+        }
+        break;
+    case AB_REPEAT_STA_ASTA:
+        if (file_dec_ab_repeat_set(AUDIO_IOCTRL_CMD_SET_BREAKPOINT_B, 0)) {
+            dec->ab_repeat_status = AB_REPEAT_STA_BSTA;
+        }
+        break;
+    case AB_REPEAT_STA_BSTA:
+        if (file_dec_ab_repeat_set(AUDIO_IOCTRL_CMD_SET_BREAKPOINT_MODE, AB_REPEAT_MODE_CUR)) {
+            dec->ab_repeat_status = AB_REPEAT_STA_NON;
+        }
+        break;
+    }
+    return true;
+}
+
+int file_dec_ab_repeat_close(void)
+{
+    struct file_dec_hdl *dec = file_dec;
+    if (false == file_dec_ab_probe_check()) {
+        return false;
+    }
+
+    if (dec->ab_repeat_status == AB_REPEAT_STA_NON) {
+        return true;
+    }
+
+    if (dec->ab_repeat_status == AB_REPEAT_STA_ASTA) {
+        switch (dec->file_dec.decoder.dec_ops->coding_type) {
+        case AUDIO_CODING_FLAC:
+        case AUDIO_CODING_DTS:
+        case AUDIO_CODING_APE:
+            file_dec_ab_repeat_set(AUDIO_IOCTRL_CMD_SET_BREAKPOINT_B, 0);
+            break;
+        }
+    }
+
+    file_dec_ab_repeat_set(AUDIO_IOCTRL_CMD_SET_BREAKPOINT_MODE, AB_REPEAT_MODE_CUR);
+    dec->ab_repeat_status = AB_REPEAT_STA_NON;
+    return true;
+}
+
+#endif /*FILE_DEC_AB_REPEAT_EN*/
+
 #endif /*TCFG_APP_MUSIC_EN*/
 
 
@@ -958,12 +1129,18 @@ void *file_eq_drc_open(u16 sample_rate, u8 ch_num)
 
     if (effect_parm.eq_en) {
         effect_parm.async_en = 1;
-        effect_parm.out_32bit = 1;
+        if (effect_parm.drc_en) {
+            effect_parm.out_32bit = 1;
+        }
         effect_parm.online_en = 1;
         effect_parm.mode_en = 1;
     }
 
     effect_parm.eq_name = song_eq_mode;
+#if TCFG_EQ_DIVIDE_ENABLE
+    effect_parm.divide_en = 1;
+#endif
+
 
     effect_parm.ch_num = ch_num;
     effect_parm.sr = sample_rate;
@@ -1008,4 +1185,82 @@ void file_eq_drc_close(struct audio_eq_drc *eq_drc)
 }
 
 
+
+/*----------------------------------------------------------------------------*/
+/**@brief    环绕音效、虚拟低音切换例子
+   @param    eff_mode:
+			KARAOKE_SPK_OST,//原声
+			KARAOKE_SPK_DBB,//重低音
+			KARAOKE_SPK_SURROUND,//全景环绕
+			KARAOKE_SPK_3D,//3d环绕
+			KARAOKE_SPK_FLOW_VOICE,//流动人声
+			KARAOKE_SPK_KING,//王者荣耀
+			KARAOKE_SPK_WAR,//四季战场
+			KARAOKE_SPK_MAX,
+
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+void audio_file_effect_switch(u8 eff_mode)
+{
+#if TCFG_APP_MUSIC_EN
+    if (!file_dec) {
+        return;
+    }
+    log_i("SPK eff***************:%d ", eff_mode);
+#if AUDIO_SURROUND_CONFIG
+    surround_hdl *surround = file_dec->surround;
+#if AUDIO_VBASS_CONFIG
+    vbass_hdl *vbass = file_dec->vbass;
+    if (eff_mode != KARAOKE_SPK_DBB) {
+        vbass_switch(vbass, 0);
+    }
+#endif
+    switch (eff_mode) {
+    case KARAOKE_SPK_OST://原声
+        surround_effect_switch(surround, EFFECT_OFF);
+        log_i("spk_OST\n");
+        break;
+    case KARAOKE_SPK_DBB://重低音
+        /* tone_play_index(IDEX_TONE_VABSS, 1); */
+        surround_effect_switch(surround, EFFECT_OFF);//这里要用回原声处理的地方不一样
+
+#if AUDIO_VBASS_CONFIG
+        vbass_switch(vbass, 1);
+#endif
+        log_i("spk_DDB\n");
+        break;
+    case KARAOKE_SPK_SURROUND://全景环绕
+        /* tone_play_index(IDEX_TONE_SURROUND, 1); */
+        surround_effect_switch(surround, EFFECT_3D_PANORAMA);
+        log_i("spk_SURRROUND\n");
+        break;
+    case KARAOKE_SPK_3D://3d旋转
+        /* tone_play_index(IDEX_TONE_3D, 1); */
+        surround_effect_switch(surround, EFFECT_3D_ROTATES);
+        log_i("spk_3D\n");
+        break;
+    case KARAOKE_SPK_FLOW_VOICE://流动人声
+        /* tone_play_index(IDEX_TONE_FLOW, 1); */
+        surround_effect_switch(surround, EFFECT_FLOATING_VOICE);
+        log_i("spk_FLOW\n");
+        break;
+    case KARAOKE_SPK_KING://王者荣耀
+        /* tone_play_index(IDEX_TONE_KING, 1); */
+        surround_effect_switch(surround, EFFECT_GLORY_OF_KINGS);
+        log_i("spk_KING\n");
+        break;
+    case KARAOKE_SPK_WAR://四季战场
+        /* tone_play_index(IDEX_TONE_WAR, 1); */
+        surround_effect_switch(surround, EFFECT_FOUR_SENSION_BATTLEFIELD);
+        log_i("spk_WAR\n");
+        break;
+    default:
+        log_i("spk_ERROR\n");
+        break;
+    }
+#endif
+#endif
+}
 

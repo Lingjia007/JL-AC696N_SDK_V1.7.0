@@ -175,7 +175,7 @@ void charge_full_deal(void)
 
     charge_full_flag = 1;
 
-    charge_close();
+    /* charge_close(); */
     if (get_charge_poweron_en() == 0) {
         /* power_set_soft_poweroff(); */
 #if TCFG_USER_TWS_ENABLE
@@ -283,9 +283,18 @@ void charge_ldo5v_in_deal(void)
             }
             wdt_init(WDT_32S);
             log_info("set wdt to 32s!\n");
+            goto _check_reset;
         }
     } else {
         charge_start();
+        goto _check_reset;
+    }
+    return;
+
+_check_reset:
+    //防止耳机低电时,插拔充电有几率出现关机不充电问题
+    if (app_var.goto_poweroff_flag) {
+        cpu_reset();
     }
 }
 
@@ -341,9 +350,7 @@ void charge_ldo5v_off_deal(void)
             log_info("ldo5v off,task switch to BT\n");
             app_var.play_poweron_tone = 0;
 #if TCFG_SYS_LVD_EN
-            extern void vbat_timer_update(u32 msec);
             vbat_check_init();
-            vbat_timer_update(20);
 #endif
             if ((app != APP_BT_TASK) && (app_var.goto_poweroff_flag == 0)) {
 #if TCFG_SYS_LVD_EN
@@ -411,7 +418,7 @@ int app_charge_event_handler(struct device_event *dev)
         charge_full_deal();
         break;
     case CHARGE_EVENT_LDO5V_IN:
-#if (TCFG_OTG_MODE & (OTG_HOST_MODE|OTG_SLAVE_MODE|OTG_CHARGE_MODE))
+#if ((TCFG_OTG_MODE & OTG_SLAVE_MODE) && (TCFG_OTG_MODE & OTG_CHARGE_MODE))
         while (1) {
             otg_status = usb_otg_online(0);
             if (otg_status != IDLE_MODE) {
@@ -425,7 +432,7 @@ int app_charge_event_handler(struct device_event *dev)
         }
         break;
     case CHARGE_EVENT_LDO5V_OFF:
-#if (TCFG_OTG_MODE & (OTG_HOST_MODE|OTG_SLAVE_MODE|OTG_CHARGE_MODE))
+#if ((TCFG_OTG_MODE & OTG_SLAVE_MODE) && (TCFG_OTG_MODE & OTG_CHARGE_MODE))
         while (1) {
             otg_status = usb_otg_online(0);
             if (otg_status != IDLE_MODE) {

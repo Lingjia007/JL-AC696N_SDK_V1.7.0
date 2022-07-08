@@ -16,6 +16,7 @@ enum {
     POWER_EVENT_POWER_LOW,
     POWER_EVENT_POWER_CHANGE,
     POWER_EVENT_SYNC_TWS_VBAT_LEVEL,
+    POWER_EVENT_POWER_CHARGE,
 };
 
 void app_power_set_tws_sibling_bat_level(u8 vbat, u8 percent);
@@ -34,6 +35,7 @@ void vbat_check(void *priv);
 bool vbat_is_low_power(void);
 void check_power_on_voltage(void);
 void app_reset_vddiom_lev(u8 lev);
+void vbat_timer_update(u32 msec);
 
 
 #endif

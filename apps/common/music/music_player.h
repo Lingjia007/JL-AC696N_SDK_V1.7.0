@@ -22,6 +22,7 @@ enum {
     MUSIC_PLAYER_ERR_DEV_READ,			///设备读错误
     MUSIC_PLAYER_ERR_FSCAN,				///设备扫描失败
     MUSIC_PLAYER_ERR_FILE_NOFOUND,		///没有找到文件
+    MUSIC_PLAYER_ERR_RECORD_DEV,		///录音文件夹操作错误
 };
 
 ///断点信息结构体
@@ -39,14 +40,13 @@ struct __player_cb {
     void (*start)(void *priv, int parm);
     ///解码结束回调
     void (*end)(void *priv, int parm);
-    ///扫盘打断回调
-    int (*fsn_break)(void);
 };
 
 ///参数设置结构体
 struct __player_parm {
-    struct __player_cb *cb;
+    const struct __player_cb *cb;
     ///其他扩展
+    const struct __scan_callback *scan_cb;//扫盘打断回调
 };
 
 //music_player创建接口
@@ -78,7 +78,7 @@ char *music_player_get_dev_cur(void);
 //music_player获取当前播放对应的music设备
 char *music_player_get_cur_music_dev(void);
 //music_player获取当前播放设备下一个设备
-char *music_player_get_dev_next(void);
+char *music_player_get_dev_next(u8 auto_next);
 //music_player获取当前播放设备上一个设备
 char *music_player_get_dev_prev(void);
 //music_player获取当前播放状态
@@ -91,6 +91,8 @@ int music_player_get_dec_total_time(void);
 u8 music_player_get_repeat_mode(void);
 //music_player获取当前录音区分播放状态
 bool music_player_get_record_play_status(void);
+//music_player从设备列表里面往前或往后找设备，并且过滤掉指定字符串的设备
+char *music_player_get_dev_flit(char *flit, u8 direct);
 //music_player播放/暂停
 int music_player_pp(void);
 //music_player快进
@@ -133,8 +135,9 @@ int music_player_play_by_sclust(char *logo, u32 sclust);
 int music_player_play_by_path(char *logo, const char *path);
 //music_player录音区分切换播放
 int music_player_play_record_folder(char *logo, struct __breakpoint *bp);
-const char *music_player_get_phy_dev(int *len);
 //获取当前设备的物理设备
-
+const char *music_player_get_phy_dev(int *len);
+//歌词分析
+int music_player_lrc_analy_start();
 #endif//__MUSIC_PLAYER_H__
 

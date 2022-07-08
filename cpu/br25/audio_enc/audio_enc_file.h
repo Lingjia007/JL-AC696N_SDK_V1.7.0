@@ -3,7 +3,9 @@
 #define _AUDIO_ENC_FILE_H_
 
 #include "media/audio_encoder.h"
+#ifndef CONFIG_LITE_AUDIO
 #include "dev_manager.h"
+#endif/*CONFIG_LITE_AUDIO*/
 
 
 // 写pcm数据

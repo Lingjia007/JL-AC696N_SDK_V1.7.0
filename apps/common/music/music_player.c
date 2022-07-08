@@ -2,6 +2,7 @@
 #include "key_event_deal.h"
 #include "app_config.h"
 #include "audio_enc.h"
+#include "app_main.h"
 
 #define LOG_TAG_CONST       APP_MUSIC
 #define LOG_TAG             "[APP_MUSIC]"
@@ -12,13 +13,17 @@
 #define LOG_CLI_ENABLE
 #include "debug.h"
 
-#if (TCFG_APP_MUSIC_EN)
+
+
+#define MUSIC_PLAYER_CYCLE_ALL_DEV_EN					1//FCYCLE_ALL循环模式是否使能所有设备循环
+
 
 ///music player总控制句柄
 struct __music_player {
     struct __dev 			*dev;//当前播放设备节点
     struct vfscan			*fsn;//设备扫描句柄
     FILE		 			*file;//当前播放文件句柄
+    FILE		 			*lrc_file;//当前播放文件句柄
     void 					*priv;//music回调函数，私有参数
     struct __player_parm 	parm;//回调及参数配置
 };
@@ -26,7 +31,6 @@ struct __music_player {
 static struct __music_player *music_player = NULL;
 #define __this 	music_player
 
-static u8 cycle_mode = FCYCLE_ALL;///循环播放模式
 static volatile u16 magic_cnt = 0;
 
 ///播放参数，文件扫描时用，文件后缀等
@@ -68,6 +72,32 @@ static const char scan_parm[] = "-t"
 #endif
                                 ;
 
+static volatile u8 save_mode_cnt = 0;
+static volatile u16 save_mode_timer = 0;
+//*----------------------------------------------------------------------------*/
+/**@brief    music_player循环模式处理接口
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+static void music_player_mode_save_do(void *priv)
+{
+    local_irq_disable();
+    if (++save_mode_cnt >= 5) {
+        if (save_mode_timer) {
+            sys_timer_del(save_mode_timer);
+        }
+        save_mode_timer = 0;
+        save_mode_cnt = 0;
+        local_irq_enable();
+        log_info("MODE_SAVE\n");
+        syscfg_write(CFG_MUSIC_MODE, &app_var.cycle_mode, 1);
+        return;
+    }
+    local_irq_enable();
+}
+
 //*----------------------------------------------------------------------------*/
 /**@brief    music_player释放接口
    @param
@@ -100,6 +130,7 @@ bool music_player_creat(void *priv, struct __player_parm *parm)
     __this->priv = priv;
     memcpy(&__this->parm, parm, sizeof(struct __player_parm));
     ASSERT(__this->parm.cb, "music_player parm error!!\n");
+    ASSERT(__this->parm.scan_cb, "music_player parm error 1 !!\n");
     return true;
 }
 //*----------------------------------------------------------------------------*/
@@ -129,6 +160,19 @@ int music_player_end_deal(int parm)
 
         } else {
             ///正常结束，自动下一曲
+#if (MUSIC_PLAYER_CYCLE_ALL_DEV_EN)
+            u32 cur_file = music_player_get_file_cur();
+            if ((music_player_get_record_play_status() == false)
+                && (app_var.cycle_mode == FCYCLE_ALL)
+                && (cur_file >= music_player_get_file_total())
+                && (dev_manager_get_total(1) > 1)) {
+                char *logo = music_player_get_dev_flit("_rec", 1);
+                if (logo) {
+                    err = music_player_play_first_file(logo);
+                    break;
+                }
+            }
+#endif/*MUSIC_PLAYER_CYCLE_ALL_DEV_EN*/
             err = music_player_play_auto_next();
         }
         break;
@@ -364,10 +408,37 @@ char *music_player_get_dev_cur(void)
    @note
 */
 /*----------------------------------------------------------------------------*/
-char *music_player_get_dev_next(void)
+char *music_player_get_dev_next(u8 auto_next)
 {
     if (__this) {
-        return dev_manager_get_logo(dev_manager_find_next(__this->dev, 1));
+        if (auto_next) {
+            return dev_manager_get_logo(dev_manager_find_next(__this->dev, 1));
+        } else {
+            //跳过录音设备
+            struct __dev *next = dev_manager_find_next(__this->dev, 1);
+            if (next) {
+                char *logo = dev_manager_get_logo(next);
+                if (logo) {
+                    char *str = strstr(logo, "_rec");
+                    if (str) {
+                        char *cur_phy_logo = dev_manager_get_phy_logo(__this->dev);
+                        char *next_phy_logo = dev_manager_get_phy_logo(next);
+                        if (cur_phy_logo && next_phy_logo && strcmp(cur_phy_logo, next_phy_logo) == 0)	{
+                            //是同一个物理设备的录音设别， 跳过
+                            next = dev_manager_find_next(next, 1);
+                            if (next != __this->dev) {
+                                logo = dev_manager_get_logo(next);
+                                return logo;
+                            } else {
+                                //没有其他设备了(只有录音文件夹设备及本身)
+                                return NULL;
+                            }
+                        }
+                    }
+                    return logo;
+                }
+            }
+        }
     }
     return NULL;
 }
@@ -397,7 +468,14 @@ char *music_player_get_dev_prev(void)
 /*----------------------------------------------------------------------------*/
 int music_player_get_play_status(void)
 {
-    return file_dec_get_status();
+    int status = file_dec_get_status();
+    if (status == FILE_DEC_STATUS_WAIT_PAUSE || status == FILE_DEC_STATUS_PAUSE || status == FILE_DEC_STATUS_PAUSE_SUCCESS) {
+        return FILE_DEC_STATUS_PAUSE;
+    } else if (status == FILE_DEC_STATUS_WAIT_PLAY || status == FILE_DEC_STATUS_PLAY) {
+        return FILE_DEC_STATUS_PLAY;
+    } else {
+        return FILE_DEC_STATUS_STOP;
+    }
 }
 //*----------------------------------------------------------------------------*/
 /**@brief    music_player获取当前播放歌曲时间
@@ -436,7 +514,7 @@ int music_player_get_dec_total_time(void)
 /*----------------------------------------------------------------------------*/
 u8 music_player_get_repeat_mode(void)
 {
-    return cycle_mode;
+    return app_var.cycle_mode;
 }
 //*----------------------------------------------------------------------------*/
 /**@brief    music_player获取当前播放对应的music设备
@@ -510,6 +588,52 @@ bool music_player_get_record_play_status(void)
     }
     return false;
 }
+
+//*----------------------------------------------------------------------------*/
+/**@brief    music_player从设备列表里面往前或往后找设备，并且过滤掉指定字符串的设备
+   @param
+   			flit:过滤字符串， 查找设备时发现设备logo包含这个字符串的会被过滤
+			direct：查找方向， 1:往后， 0：往前
+   @return   查找到符合条件的设备逻辑盘符， 找不到返回NULL
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+char *music_player_get_dev_flit(char *flit, u8 direct)
+{
+    if (__this) {
+        u32 counter = 0;
+        struct __dev *dev = __this->dev;
+        u32 dev_total = dev_manager_get_total(1);
+        if (dev_manager_online_check(__this->dev, 1) == 1) {
+            if (dev_total > 1) {
+                while (1) {
+                    if (direct) {
+                        dev = dev_manager_find_next(dev, 1);
+                    } else {
+                        dev = dev_manager_find_prev(dev, 1);
+                    }
+                    if (dev) {
+                        char *logo = dev_manager_get_logo(dev);
+                        if (flit) {
+                            char *str = strstr(logo, flit);
+                            if (!str) {
+                                return logo;
+                            }
+                            counter++;
+                            if (counter >= (dev_total - 1)) {
+                                break;
+                            }
+                        } else {
+                            return logo;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return NULL;
+}
+
 //*----------------------------------------------------------------------------*/
 /**@brief    music_player播放/暂停
    @param
@@ -539,12 +663,23 @@ void music_player_stop(u8 fsn_release)
     if (__this == NULL) {
         return ;
     }
+
+#if (defined(TCFG_LRC_LYRICS_ENABLE) && (TCFG_LRC_LYRICS_ENABLE))
+    extern void lrc_set_analysis_flag(u8 flag);
+    lrc_set_analysis_flag(0);
+#endif
     ///停止解码
     file_dec_close();
     if (__this->file) {
         fclose(__this->file);
         __this->file = NULL;
     }
+
+    if (__this->lrc_file) {
+        fclose(__this->lrc_file);
+        __this->lrc_file = NULL;
+    }
+
     if (fsn_release && __this->fsn) {
         ///根据播放情景， 通过设定flag决定是否需要释放fscan， 释放后需要重新扫盘!!!
         dev_manager_scan_disk_release(__this->fsn);
@@ -594,9 +729,16 @@ int music_player_set_repeat_mode(u8 mode)
         if (mode >= FCYCLE_MAX) {
             return -1;
         }
+        app_var.cycle_mode = mode;
         if (__this->fsn) {
             __this->fsn->cycle_mode = mode;
             log_i("cycle_mode = %d\n", mode);
+            local_irq_disable();
+            save_mode_cnt = 0;
+            if (save_mode_timer == 0) {
+                save_mode_timer = sys_timer_add(NULL, music_player_mode_save_do, 1000);
+            }
+            local_irq_enable();
             return mode;
         }
     }
@@ -612,11 +754,11 @@ int music_player_set_repeat_mode(u8 mode)
 int music_player_change_repeat_mode(void)
 {
     if (__this) {
-        cycle_mode++;
-        if (cycle_mode >= FCYCLE_MAX) {
-            cycle_mode = FCYCLE_ALL;
+        app_var.cycle_mode++;
+        if (app_var.cycle_mode >= FCYCLE_MAX) {
+            app_var.cycle_mode = FCYCLE_ALL;
         }
-        return  music_player_set_repeat_mode(cycle_mode);
+        return  music_player_set_repeat_mode(app_var.cycle_mode);
     }
     return -1;
 }
@@ -653,7 +795,7 @@ int music_player_delete_playing_file(void)
    @note
 */
 /*----------------------------------------------------------------------------*/
-int music_player_play_prev(void)
+int music_player_play_prev_cycle_single_dev(void)
 {
     ///close player first
     music_player_stop(0);
@@ -666,7 +808,7 @@ int music_player_play_prev(void)
         return MUSIC_PLAYER_ERR_FSCAN;
     }
     ///get file
-    __this->file = file_manager_select(__this->fsn, FSEL_PREV_FILE, 0);///选择上一曲
+    __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_PREV_FILE, 0, __this->parm.scan_cb);///选择上一曲
     if (__this->file == NULL) {
         return MUSIC_PLAYER_ERR_FILE_NOFOUND;
     }
@@ -679,6 +821,25 @@ int music_player_play_prev(void)
     }
     return err;
 }
+
+int music_player_play_prev(void)
+{
+    int err;
+#if (MUSIC_PLAYER_CYCLE_ALL_DEV_EN)
+    u32 cur_file = music_player_get_file_cur();
+    if ((music_player_get_record_play_status() == false)
+        && (app_var.cycle_mode == FCYCLE_ALL)
+        && (cur_file == 1)
+        && (dev_manager_get_total(1) > 1)) {
+        char *logo = music_player_get_dev_flit("_rec", 0);
+        err = music_player_play_last_file(logo);
+        return err;
+    }
+#endif/*MUSIC_PLAYER_CYCLE_ALL_DEV_EN*/
+    err = music_player_play_prev_cycle_single_dev();
+    return err;
+}
+
 //*----------------------------------------------------------------------------*/
 /**@brief    music_player播放下一曲
    @param
@@ -686,7 +847,7 @@ int music_player_play_prev(void)
    @note
 */
 /*----------------------------------------------------------------------------*/
-int music_player_play_next(void)
+int music_player_play_next_cycle_single_dev(void)
 {
     ///close player first
     music_player_stop(0);
@@ -699,7 +860,7 @@ int music_player_play_next(void)
         return MUSIC_PLAYER_ERR_FSCAN;
     }
     ///get file
-    __this->file = file_manager_select(__this->fsn, FSEL_NEXT_FILE, 0);///选择下一曲
+    __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_NEXT_FILE, 0, __this->parm.scan_cb);///选择下一曲
     if (__this->file == NULL) {
         return MUSIC_PLAYER_ERR_FILE_NOFOUND;
     }
@@ -712,6 +873,25 @@ int music_player_play_next(void)
     }
     return err;
 }
+
+int music_player_play_next(void)
+{
+    int err;
+#if (MUSIC_PLAYER_CYCLE_ALL_DEV_EN)
+    u32 cur_file = music_player_get_file_cur();
+    if ((music_player_get_record_play_status() == false)
+        && (app_var.cycle_mode == FCYCLE_ALL)
+        && (cur_file >= music_player_get_file_total())
+        && (dev_manager_get_total(1) > 1)) {
+        char *logo = music_player_get_dev_flit("_rec", 1);
+        err = music_player_play_first_file(logo);
+        return err;
+    }
+#endif/*MUSIC_PLAYER_CYCLE_ALL_DEV_EN*/
+    err = music_player_play_next_cycle_single_dev();
+    return err;
+}
+
 //*----------------------------------------------------------------------------*/
 /**@brief    music_player播放第一曲
    @param
@@ -733,13 +913,13 @@ int music_player_play_first_file(char *logo)
         if (__this->dev == NULL) {
             return MUSIC_PLAYER_ERR_DEV_NOFOUND;
         }
-        __this->fsn = dev_manager_scan_disk(__this->dev, NULL, scan_parm, cycle_mode, __this->parm.cb->fsn_break);
+        __this->fsn = dev_manager_scan_disk(__this->dev, NULL, scan_parm, app_var.cycle_mode, __this->parm.scan_cb);
     }
     if (__this->fsn == NULL) {
         return MUSIC_PLAYER_ERR_FSCAN;
     }
     ///get file
-    __this->file = file_manager_select(__this->fsn, FSEL_FIRST_FILE, 0);
+    __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_FIRST_FILE, 0, __this->parm.scan_cb);
     if (__this->file == NULL) {
         return MUSIC_PLAYER_ERR_FILE_NOFOUND;
     }
@@ -773,13 +953,13 @@ int music_player_play_last_file(char *logo)
         if (__this->dev == NULL) {
             return MUSIC_PLAYER_ERR_DEV_NOFOUND;
         }
-        __this->fsn = dev_manager_scan_disk(__this->dev, NULL, scan_parm, cycle_mode, __this->parm.cb->fsn_break);
+        __this->fsn = dev_manager_scan_disk(__this->dev, NULL, scan_parm, app_var.cycle_mode, __this->parm.scan_cb);
     }
     if (__this->fsn == NULL) {
         return MUSIC_PLAYER_ERR_FSCAN;
     }
     ///get file
-    __this->file = file_manager_select(__this->fsn, FSEL_LAST_FILE, 0);
+    __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_LAST_FILE, 0, __this->parm.scan_cb);
     if (__this->file == NULL) {
         return MUSIC_PLAYER_ERR_FILE_NOFOUND;
     }
@@ -812,7 +992,7 @@ int music_player_play_auto_next(void)
         return MUSIC_PLAYER_ERR_FSCAN;
     }
     ///get file
-    __this->file = file_manager_select(__this->fsn, FSEL_AUTO_FILE, 0);///选择自动下一曲
+    __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_AUTO_FILE, 0, __this->parm.scan_cb);///选择自动下一曲
     if (__this->file == NULL) {
         return MUSIC_PLAYER_ERR_FILE_NOFOUND;
     }
@@ -845,7 +1025,7 @@ int music_player_play_folder_prev(void)
         return MUSIC_PLAYER_ERR_FSCAN;
     }
     ///get file
-    __this->file = file_manager_select(__this->fsn, FSEL_PREV_FOLDER_FILE, 0);///选择播放下一个文件夹
+    __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_PREV_FOLDER_FILE, 0, __this->parm.scan_cb);///选择播放下一个文件夹
     if (__this->file == NULL) {
         return MUSIC_PLAYER_ERR_FILE_NOFOUND;
     }
@@ -878,7 +1058,7 @@ int music_player_play_folder_next(void)
         return MUSIC_PLAYER_ERR_FSCAN;
     }
     ///get file
-    __this->file = file_manager_select(__this->fsn, FSEL_NEXT_FOLDER_FILE, 0);///选择播放上一个文件夹
+    __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_NEXT_FOLDER_FILE, 0, __this->parm.scan_cb);///选择播放上一个文件夹
     if (__this->file == NULL) {
         return MUSIC_PLAYER_ERR_FILE_NOFOUND;
     }
@@ -908,20 +1088,20 @@ int music_player_play_devcie_prev(struct __breakpoint *bp)
         return MUSIC_PLAYER_ERR_DEV_NOFOUND;
     }
     ///get fscan
-    __this->fsn = dev_manager_scan_disk(__this->dev, NULL, (const char *)scan_parm, cycle_mode, __this->parm.cb->fsn_break);
+    __this->fsn = dev_manager_scan_disk(__this->dev, NULL, (const char *)scan_parm, app_var.cycle_mode, __this->parm.scan_cb);
     if (__this->fsn == NULL) {
         return MUSIC_PLAYER_ERR_FSCAN;
     }
     int err = 0;
     if (bp) {
-        __this->file = file_manager_select(__this->fsn, FSEL_BY_SCLUST, bp->sclust);//根据文件簇号查找断点文件
+        __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_BY_SCLUST, bp->sclust, __this->parm.scan_cb);//根据文件簇号查找断点文件
         if (__this->file == NULL) {
             return MUSIC_PLAYER_ERR_FILE_NOFOUND;
         }
         err = music_player_decode_start(__this->file, &(bp->dbp));
     } else {
-        /* __this->file = file_manager_select(__this->fsn, FSEL_LAST_FILE, 0); */
-        __this->file = file_manager_select(__this->fsn, FSEL_FIRST_FILE, 0);
+        /* __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_LAST_FILE, 0, __this->parm.scan_cb); */
+        __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_FIRST_FILE, 0, __this->parm.scan_cb);
         if (__this->file == NULL) {
             return MUSIC_PLAYER_ERR_FILE_NOFOUND;
         }
@@ -951,19 +1131,19 @@ int music_player_play_devcie_next(struct __breakpoint *bp)
         return MUSIC_PLAYER_ERR_DEV_NOFOUND;
     }
     ///get fscan
-    __this->fsn = dev_manager_scan_disk(__this->dev, NULL, scan_parm, cycle_mode, __this->parm.cb->fsn_break);
+    __this->fsn = dev_manager_scan_disk(__this->dev, NULL, scan_parm, app_var.cycle_mode, __this->parm.scan_cb);
     if (__this->fsn == NULL) {
         return MUSIC_PLAYER_ERR_FSCAN;
     }
     int err = 0;
     if (bp) {
-        __this->file = file_manager_select(__this->fsn, FSEL_BY_SCLUST, bp->sclust);//根据文件簇号查找断点文件
+        __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_BY_SCLUST, bp->sclust, __this->parm.scan_cb);//根据文件簇号查找断点文件
         if (__this->file == NULL) {
             return MUSIC_PLAYER_ERR_FILE_NOFOUND;
         }
         err = music_player_decode_start(__this->file, &(bp->dbp));
     } else {
-        __this->file = file_manager_select(__this->fsn, FSEL_FIRST_FILE, 0);//选择第一个文件播放
+        __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_FIRST_FILE, 0, __this->parm.scan_cb);//选择第一个文件播放
         if (__this->file == NULL) {
             return MUSIC_PLAYER_ERR_FILE_NOFOUND;
         }
@@ -987,8 +1167,10 @@ int music_player_play_devcie_next(struct __breakpoint *bp)
 /*----------------------------------------------------------------------------*/
 int music_player_play_by_breakpoint(char *logo, struct __breakpoint *bp)
 {
+    u32 bp_flag = 1;
     if (bp == NULL) {
-        return MUSIC_PLAYER_ERR_PARM;
+        return music_player_play_first_file(logo);
+        //return MUSIC_PLAYER_ERR_PARM;
     }
     if (logo == NULL) {
         music_player_stop(0);
@@ -1002,16 +1184,31 @@ int music_player_play_by_breakpoint(char *logo, struct __breakpoint *bp)
         if (__this->dev == NULL) {
             return MUSIC_PLAYER_ERR_DEV_NOFOUND;
         }
-        __this->fsn = dev_manager_scan_disk(__this->dev, NULL, scan_parm, cycle_mode, __this->parm.cb->fsn_break);
+        bp_flag = 0;
+        set_bp_info(bp->sclust, bp->fsize, &bp_flag); //断点若有效把bp_flag置1,注意后面要用put_bp_info释放资源
+        __this->fsn = dev_manager_scan_disk(__this->dev, NULL, scan_parm, app_var.cycle_mode, __this->parm.scan_cb);
     }
     if (__this->fsn == NULL) {
+        put_bp_info();
         return MUSIC_PLAYER_ERR_FSCAN;
     }
+    if (!bp_flag) { //断点无效
+        put_bp_info();
+        return MUSIC_PLAYER_ERR_PARM;
+    }
     ///get file
-    __this->file = file_manager_select(__this->fsn, FSEL_BY_SCLUST, bp->sclust);//根据文件簇号查找断点文件
+    __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_BY_SCLUST, bp->sclust, __this->parm.scan_cb);//根据文件簇号查找断点文件
+    put_bp_info();
     if (__this->file == NULL) {
         return MUSIC_PLAYER_ERR_FILE_NOFOUND;
     }
+
+    struct vfs_attr attr = {0};
+    fget_attrs(__this->file, &attr);
+    if (bp->fsize != attr.fsize) {
+        return MUSIC_PLAYER_ERR_PARM;
+    }
+
     ///start decoder
     int err = music_player_decode_start(__this->file, &(bp->dbp));
     if (err == MUSIC_PLAYER_SUCC) {
@@ -1032,7 +1229,8 @@ int music_player_play_by_breakpoint(char *logo, struct __breakpoint *bp)
 /*----------------------------------------------------------------------------*/
 int music_player_play_by_number(char *logo, u32 number)
 {
-    if (logo == NULL) {
+    char *cur_logo = dev_manager_get_logo(__this->dev);
+    if (logo == NULL || (cur_logo && logo && (0 == strcmp(logo, cur_logo)))) {
         music_player_stop(0);
         if (dev_manager_online_check(__this->dev, 1) == 0) {
             return MUSIC_PLAYER_ERR_DEV_OFFLINE;
@@ -1044,14 +1242,14 @@ int music_player_play_by_number(char *logo, u32 number)
         if (__this->dev == NULL) {
             return MUSIC_PLAYER_ERR_DEV_NOFOUND;
         }
-        __this->fsn = dev_manager_scan_disk(__this->dev, NULL, scan_parm, cycle_mode, __this->parm.cb->fsn_break);
+        __this->fsn = dev_manager_scan_disk(__this->dev, NULL, scan_parm, app_var.cycle_mode, __this->parm.scan_cb);
     }
 
     if (__this->fsn == NULL) {
         return MUSIC_PLAYER_ERR_FSCAN;
     }
     ///get file
-    __this->file = file_manager_select(__this->fsn, FSEL_BY_NUMBER, number);
+    __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_BY_NUMBER, number, __this->parm.scan_cb);
     if (__this->file == NULL) {
         return MUSIC_PLAYER_ERR_FILE_NOFOUND;
     }
@@ -1076,7 +1274,7 @@ int music_player_play_by_number(char *logo, u32 number)
 int music_player_play_by_sclust(char *logo, u32 sclust)
 {
     char *cur_logo = dev_manager_get_logo(__this->dev);
-    if (logo == NULL || (cur_logo && (0 == strcmp(logo, cur_logo)))) {
+    if (logo == NULL || (cur_logo && logo && (0 == strcmp(logo, cur_logo)))) {
         music_player_stop(0);
         if (dev_manager_online_check(__this->dev, 1) == 0) {
             return MUSIC_PLAYER_ERR_DEV_OFFLINE;
@@ -1088,13 +1286,13 @@ int music_player_play_by_sclust(char *logo, u32 sclust)
         if (__this->dev == NULL) {
             return MUSIC_PLAYER_ERR_DEV_NOFOUND;
         }
-        __this->fsn = dev_manager_scan_disk(__this->dev, NULL, scan_parm, cycle_mode, __this->parm.cb->fsn_break);
+        __this->fsn = dev_manager_scan_disk(__this->dev, NULL, scan_parm, app_var.cycle_mode, __this->parm.scan_cb);
     }
     if (__this->fsn == NULL) {
         return MUSIC_PLAYER_ERR_FSCAN;
     }
     ///get file
-    __this->file = file_manager_select(__this->fsn, FSEL_BY_SCLUST, sclust);//根据簇号查找文件
+    __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_BY_SCLUST, sclust, __this->parm.scan_cb);//根据簇号查找文件
     if (__this->file == NULL) {
         return MUSIC_PLAYER_ERR_FILE_NOFOUND;
     }
@@ -1133,13 +1331,13 @@ int music_player_play_by_path(char *logo, const char *path)
         if (__this->dev == NULL) {
             return MUSIC_PLAYER_ERR_DEV_NOFOUND;
         }
-        __this->fsn = dev_manager_scan_disk(__this->dev, NULL, scan_parm, cycle_mode, __this->parm.cb->fsn_break);
+        __this->fsn = dev_manager_scan_disk(__this->dev, NULL, scan_parm, app_var.cycle_mode, __this->parm.scan_cb);
     }
     if (__this->fsn == NULL) {
         return MUSIC_PLAYER_ERR_FSCAN;
     }
     ///get file
-    __this->file = file_manager_select(__this->fsn, FSEL_BY_PATH, (int)path);//根据簇号查找文件
+    __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_BY_PATH, (int)path, __this->parm.scan_cb);//根据簇号查找文件
     if (__this->file == NULL) {
         return MUSIC_PLAYER_ERR_FILE_NOFOUND;
     }
@@ -1168,14 +1366,12 @@ int music_player_play_record_folder(char *logo, struct __breakpoint *bp)
 #if (TCFG_RECORD_FOLDER_DEV_ENABLE)
     char rec_dev_logo[16] = {0};
     char music_dev_logo[16] = {0};
-    music_player_stop(1);
+    u8 rec_play = 0;
+    struct __dev *dev;
     if (logo == NULL) {
-        if (dev_manager_online_check(__this->dev, 1) == 0) {
-            return MUSIC_PLAYER_ERR_DEV_OFFLINE;
-        }
         logo = dev_manager_get_logo(__this->dev);
         if (logo == NULL) {
-            return MUSIC_PLAYER_ERR_DEV_OFFLINE;
+            return MUSIC_PLAYER_ERR_RECORD_DEV;
         }
     }
 
@@ -1184,34 +1380,41 @@ int music_player_play_record_folder(char *logo, struct __breakpoint *bp)
     if (str == NULL) {
         ///是非录音设备，切换到录音设备播放
         sprintf(rec_dev_logo, "%s%s", logo, "_rec");
-        __this->dev = dev_manager_find_spec(rec_dev_logo, 1);
+        dev = dev_manager_find_spec(rec_dev_logo, 1);
         logo = rec_dev_logo;
+        rec_play = 1;
     } else {
         ///录音设备,切换到音乐设备播放
         strncpy(music_dev_logo, logo, strlen(logo) - strlen(str));
         log_i("music_dev_logo = %s, logo = %s, str = %s, len = %d\n", music_dev_logo, logo, str, strlen(logo) - strlen(str));
-        __this->dev = dev_manager_find_spec(music_dev_logo, 1);
+        dev = dev_manager_find_spec(music_dev_logo, 1);
         logo = music_dev_logo;
+        rec_play = 0;
     }
-    if (__this->dev == NULL) {
-        return MUSIC_PLAYER_ERR_DEV_NOFOUND;
+    if (dev == NULL) {
+        return MUSIC_PLAYER_ERR_RECORD_DEV;
     }
 
     ///需要扫盘
-    __this->fsn = dev_manager_scan_disk(__this->dev, NULL, scan_parm, cycle_mode, __this->parm.cb->fsn_break);
-    if (__this->fsn == NULL) {
-        return MUSIC_PLAYER_ERR_FSCAN;
+    struct vfscan *fsn = dev_manager_scan_disk(dev, NULL, scan_parm, app_var.cycle_mode, __this->parm.scan_cb);
+    if (fsn == NULL) {
+        dev_manager_set_valid(dev, 0);
+        return MUSIC_PLAYER_ERR_RECORD_DEV;
+    } else {
+        music_player_stop(1);
+        __this->dev = dev;
+        __this->fsn = fsn;
     }
     ///get file
     if (bp) {
-        __this->file = file_manager_select(__this->fsn, FSEL_BY_SCLUST, bp->sclust);//播放录音文件夹第一个文件
+        __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_BY_SCLUST, bp->sclust, __this->parm.scan_cb);
         if (__this->file == NULL) {
             return MUSIC_PLAYER_ERR_FILE_NOFOUND;
         }
         ///start decoder
         err = music_player_decode_start(__this->file, &bp->dbp);
     } else {
-        __this->file = file_manager_select(__this->fsn, FSEL_FIRST_FILE, 0);//播放录音文件夹第一个文件
+        __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_FIRST_FILE, 0, __this->parm.scan_cb);//播放录音文件夹第一个文件
         if (__this->file == NULL) {
             return MUSIC_PLAYER_ERR_FILE_NOFOUND;
         }
@@ -1228,7 +1431,27 @@ int music_player_play_record_folder(char *logo, struct __breakpoint *bp)
 }
 
 
-#endif//TCFG_APP_MUSIC_EN
+int music_player_lrc_analy_start()
+{
+#if (defined(TCFG_LRC_LYRICS_ENABLE) && (TCFG_LRC_LYRICS_ENABLE))
+    extern bool lrc_analysis_api(FILE * file, FILE **newFile);
+    extern void lrc_set_analysis_flag(u8 flag);
+    log_i("lrc analys...");
+
+    if (__this && __this->file) {
+        if (lrc_analysis_api(__this->file, &(__this->lrc_file))) {
+            lrc_set_analysis_flag(1);
+            return 0;
+        } else {
+            lrc_set_analysis_flag(0);
+            return -1;
+        }
+    }
+
+#endif
+    return -1;
+}
+
 
 
 

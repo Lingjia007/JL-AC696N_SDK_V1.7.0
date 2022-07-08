@@ -8,65 +8,26 @@
 #include "encode/encode_write.h"
 #include "clock_cfg.h"
 #include "audio_config.h"
+#include "audio_track.h"
 #define LADC_MIC_BUF_NUM        2
 #define LADC_MIC_CH_NUM         1
 #define LADC_MIC_IRQ_POINTS     256
 #define LADC_MIC_BUFS_SIZE      (LADC_MIC_CH_NUM * LADC_MIC_BUF_NUM * LADC_MIC_IRQ_POINTS)
 
-struct ladc_mic_demo {
+typedef struct {
     struct audio_adc_output_hdl adc_output;
     struct adc_mic_ch mic_ch;
     s16 adc_buf[LADC_MIC_BUFS_SIZE];    //align 4Bytes
     int cut_timer;
-};
-struct ladc_mic_demo *ladc_mic = NULL;
-
+} ladc_mic_t;
+static ladc_mic_t *ladc_mic = NULL;
 
 extern struct audio_adc_hdl adc_hdl;
-
-static void adc_mic_demo_output(void *priv, s16 *data, int len)
-{
-    struct audio_adc_hdl *hdl = priv;
-    //putchar('o');
-    //printf("adc:%x,len:%d",data,len);
-    int wlen = app_audio_output_write(data, len * hdl->channel);
-    if (wlen != len) {
-        //printf("wlen:%d-%d",wlen,len);
-    }
-}
-
-static u8 mic_demo_idle_query()
-{
-    return (ladc_mic ? 0 : 1);
-}
-REGISTER_LP_TARGET(mic_demo_lp_target) = {
-    .name = "mic_demo",
-    .is_idle = mic_demo_idle_query,
-};
-
-void audio_adc_mic_demo(u16 sr)
-{
-    r_printf("audio_adc_mic_open:%d\n", sr);
-    ladc_mic = zalloc(sizeof(struct ladc_mic_demo));
-    if (ladc_mic) {
-        audio_adc_mic_open(&ladc_mic->mic_ch, AUDIO_ADC_MIC_CH, &adc_hdl);
-        audio_adc_mic_set_sample_rate(&ladc_mic->mic_ch, sr);
-        audio_adc_mic_set_gain(&ladc_mic->mic_ch, 20);
-        audio_adc_mic_set_buffs(&ladc_mic->mic_ch, ladc_mic->adc_buf, LADC_MIC_IRQ_POINTS * 2, LADC_MIC_BUF_NUM);
-        ladc_mic->adc_output.handler = adc_mic_demo_output;
-        audio_adc_add_output_handler(&adc_hdl, &ladc_mic->adc_output);
-        audio_adc_mic_start(&ladc_mic->mic_ch);
-
-        app_audio_output_samplerate_set(sr);
-        app_audio_output_start();
-    }
-}
-
 int audio_adc_mic_init(u16 sr)
 {
     //printf("ladc_mic_open:%d\n",sr);
     ASSERT(ladc_mic == NULL);
-    ladc_mic = zalloc(sizeof(struct ladc_mic_demo));
+    ladc_mic = zalloc(sizeof(ladc_mic_t));
     if (ladc_mic) {
         audio_adc_mic_open(&ladc_mic->mic_ch, AUDIO_ADC_MIC_CH, &adc_hdl);
         audio_adc_mic_set_sample_rate(&ladc_mic->mic_ch, sr);
@@ -87,6 +48,20 @@ void audio_adc_mic_exit(void)
         free(ladc_mic);
         ladc_mic = NULL;
     }
+}
+
+/*audio_adc采样输出回调函数*/
+static void audio_adc_data_hdl(void *priv, s16 *data, int len)
+{
+    struct audio_adc_hdl *hdl = priv;
+    putchar('o');
+    //printf("adc:%x,len:%d",data,len);
+#if 0 //直接推adc数据到dac听,用来测试adc采样数据是否正常
+    int wlen = app_audio_output_write(data, len * hdl->channel);
+    if (wlen != len) {
+        //printf("wlen:%d-%d",wlen,len);
+    }
+#endif
 }
 
 /******************************************************/
@@ -112,7 +87,7 @@ void audio_adc_linein_demo(void)
         audio_adc_linein_set_gain(&ladc_linein->ch, 5);
         printf("adc_buf_size:%d", sizeof(ladc_linein->adc_buf));
         audio_adc_set_buffs(&ladc_linein->ch, ladc_linein->adc_buf, LADC_LINEIN_CH_NUM * LADC_LINEIN_IRQ_POINTS * 2, LADC_LINEIN_BUF_NUM);
-        ladc_linein->adc_output.handler = adc_mic_demo_output;
+        ladc_linein->adc_output.handler = audio_adc_data_hdl;
         ladc_linein->adc_output.priv = &adc_hdl;
         audio_adc_add_output_handler(&adc_hdl, &ladc_linein->adc_output);
         audio_adc_linein_start(&ladc_linein->ch);
@@ -122,12 +97,17 @@ void audio_adc_linein_demo(void)
     }
 }
 
+
 #define ADC_BUF_NUM        2
 #define ADC_CH_NUM         1
 #define ADC_IRQ_POINTS     256
 #define ADC_BUFS_SIZE      (ADC_BUF_NUM *ADC_CH_NUM* ADC_IRQ_POINTS)
 
+#if TCFG_MIC_EFFECT_ENABLE
 #define ADC_STORE_PCM_SIZE	(ADC_BUFS_SIZE * 6)
+#else
+#define ADC_STORE_PCM_SIZE	(ADC_BUFS_SIZE * 16)
+#endif/*TCFG_MIC_EFFECT_ENABLE*/
 
 struct linein_sample_hdl {
     OS_SEM sem;
@@ -138,28 +118,13 @@ struct linein_sample_hdl {
     s16 *store_pcm_buf;
     cbuffer_t cbuf;
     void (*resume)(void);
+    volatile u8 wait_resume;
     u8 channel_num;
-    u8 trace_rate;
     int samples;
     u16 sample_rate;
-    u16 local_2ms_us_offset;
-    u32 local_2ms_count;
-    u32 next_period;
-    u16 timer;
+    void *audio_track;
 };
 
-static u32 linein_2ms_count = 0;
-
-__attribute__((weak))
-u32 local_timer_us_time(void)
-{
-    return 0;
-}
-
-static void audio_trace_sample_ms_timer(void *arg)
-{
-    linein_2ms_count++;
-}
 /* struct linein_sample_hdl g_linein_sample_hdl sec(.linein_pcm_mem); */
 /* static s16 linein_store_pcm_buf[ADC_STORE_PCM_SIZE] sec(.linein_pcm_mem); */
 
@@ -172,69 +137,25 @@ void linein_sample_set_resume_handler(void *priv, void (*resume)(void))
     }
 }
 
-static void audio_linein_trace_sample_rate(struct linein_sample_hdl *linein, int len)
-{
-    int samples = (len >> 1) / linein->channel_num;
-
-    if (linein->trace_rate == 0) {
-        linein->trace_rate = 1;
-        if (!linein->timer) {
-            linein->timer = sys_hi_timer_add(NULL, audio_trace_sample_ms_timer, 2);
-        }
-        return;
-    }
-
-    if (linein->trace_rate == 1) {
-        linein->trace_rate = 2;
-        linein->local_2ms_count = linein_2ms_count;
-        linein->local_2ms_us_offset = local_timer_us_time();
-        linein->next_period = linein_2ms_count + 1000;
-        linein->samples = 0;
-        return;
-    }
-
-    linein->samples += samples;
-    if (time_after(linein_2ms_count, linein->next_period)) {
-        u32 time = linein_2ms_count;
-        int time_us = local_timer_us_time();
-        if (time_us < 20) {
-            time = linein_2ms_count;
-        }
-
-        int sample_rate = (u64)linein->samples * 1000000 / (time * 2 * 1000 + time_us - (linein->local_2ms_count * 2 * 1000 + linein->local_2ms_us_offset));
-        /*printf("> linein trace : %d, %d, %d < \n", sample_rate, time, time_us);*/
-        linein->sample_rate = sample_rate;
-        linein->local_2ms_count = time;
-        linein->local_2ms_us_offset = time_us;
-        linein->next_period = time + 1000;
-        linein->samples = 0;
-    }
-}
-
-static void audio_linein_sample_trace_close(struct linein_sample_hdl *hdl)
-{
-    hdl->trace_rate = 0;
-    local_irq_disable();
-    if (hdl->timer) {
-        sys_hi_timer_del(hdl->timer);
-        hdl->timer = 0;
-    }
-    local_irq_enable();
-}
-
 void fm_inside_output_handler(void *priv, s16 *data, int len)
 {
     struct linein_sample_hdl *linein = (struct linein_sample_hdl *)priv;
 
-    audio_linein_trace_sample_rate(linein, len);
+    if (linein->audio_track) {
+        audio_local_sample_track_in_period(linein->audio_track, (len >> 1) / linein->channel_num);
+    }
 
     int wlen = cbuf_write(&linein->cbuf, data, len);
     os_sem_post(&linein->sem);
     if (wlen != len) {
-        putchar('W');
+        putchar('w');
     }
+
     if (linein->resume) {
-        linein->resume();
+        if (linein->wait_resume) {
+            linein->wait_resume = 0;
+            linein->resume();
+        }
     }
 }
 
@@ -242,7 +163,9 @@ static void linein_sample_output_handler(void *priv, s16 *data, int len)
 {
     struct linein_sample_hdl *linein = (struct linein_sample_hdl *)priv;
 
-    audio_linein_trace_sample_rate(linein, len);
+    if (linein->audio_track) {
+        audio_local_sample_track_in_period(linein->audio_track, (len >> 1));
+    }
 
     int wlen = cbuf_write(&linein->cbuf, data, len * linein->channel_num);
     os_sem_post(&linein->sem);
@@ -250,8 +173,21 @@ static void linein_sample_output_handler(void *priv, s16 *data, int len)
         putchar('W');
     }
     if (linein->resume) {
-        linein->resume();
+        if (linein->wait_resume) {
+            linein->wait_resume = 0;
+            linein->resume();
+        }
     }
+}
+
+int linein_stream_sample_rate(void *hdl)
+{
+    struct linein_sample_hdl *linein = (struct linein_sample_hdl *)hdl;
+
+    if (linein->audio_track) {
+        return audio_local_sample_track_rate(linein->audio_track);
+    }
+    return linein->sample_rate;
 }
 
 int linein_sample_read(void *hdl, void *data, int len)
@@ -260,22 +196,28 @@ int linein_sample_read(void *hdl, void *data, int len)
 #if 0
 // no wait
     u8 count = 0;
-__try:
+__retry:
+    if (cbuf_get_data_size(&linein->cbuf) < len) {
+        local_irq_disable();
+        os_sem_set(&linein->sem, 0);
+        local_irq_enable();
+        os_sem_pend(&linein->sem, 2);
         if (cbuf_get_data_size(&linein->cbuf) < len) {
-            local_irq_disable();
-            os_sem_set(&linein->sem, 0);
-            local_irq_enable();
-            os_sem_pend(&linein->sem, 2);
-            if (cbuf_get_data_size(&linein->cbuf) < len) {
-                if (++count > 4) {
-                    return 0;
-                }
-                goto __try;
+            if (++count > 4) {
+                return 0;
             }
-
+            goto __retry;
         }
+
+    }
 #endif
-    return cbuf_read(&linein->cbuf, data, len);
+    int rlen = cbuf_read(&linein->cbuf, data, len);
+    local_irq_disable();
+    if (rlen < len) {
+        linein->wait_resume = 1;
+    }
+    local_irq_enable();
+    return rlen;
 }
 
 int linein_sample_size(void *hdl)
@@ -312,6 +254,8 @@ void *linein_sample_open(u8 source, u16 sample_rate)
     }
 
     cbuf_init(&linein->cbuf, linein->store_pcm_buf, ADC_STORE_PCM_SIZE);
+    linein->sample_rate = sample_rate;
+    linein->audio_track = audio_local_sample_track_open(linein->channel_num, sample_rate, 1000);
     os_sem_create(&linein->sem, 0);
     if (source == 0xff) {
         return linein;
@@ -341,8 +285,10 @@ void linein_sample_close(void *hdl)
     }
     audio_adc_linein_close(&linein->linein_ch);
     audio_adc_del_output_handler(&adc_hdl, &linein->sample_output);
+    if (linein->audio_track) {
+        audio_local_sample_track_close(linein->audio_track);
+    }
 
-    audio_linein_sample_trace_close(linein);
 
     free(linein->store_pcm_buf);
     free(linein);
@@ -368,6 +314,8 @@ void *fm_sample_open(u8 source, u16 sample_rate)
     cbuf_init(&linein->cbuf, linein->store_pcm_buf, ADC_STORE_PCM_SIZE);
     os_sem_create(&linein->sem, 0);
 
+    linein->sample_rate = sample_rate;
+    linein->audio_track = audio_local_sample_track_open(linein->channel_num, sample_rate, 1000);
 
     linein->channel_num = 2;
     if (source == 1) { //line1
@@ -405,7 +353,9 @@ void fm_sample_close(void *hdl, u8 source)
         audio_adc_linein_close(&linein->linein_ch);
         audio_adc_del_output_handler(&adc_hdl, &linein->sample_output);
     }
-    audio_linein_sample_trace_close(linein);
+    if (linein->audio_track) {
+        audio_local_sample_track_close(linein->audio_track);
+    }
 
     free(linein->store_pcm_buf);
     free(linein);
@@ -421,6 +371,7 @@ void fm_sample_close(void *hdl, u8 source)
 #define RECORD_PLAYER_DEFULT_ADPCM_BLOCKSIZE (1024L) //256/512/1024/2048
 #define RECORD_PLAYER_MIXER_CHANNELS		 1     //mixer record single channel
 
+#define REC_ALIN(var,al)     ((((var)+(al)-1)/(al))*(al))
 
 struct record_hdl {
     struct audio_adc_output_hdl adc_output;
@@ -428,7 +379,8 @@ struct record_hdl {
     struct audio_adc_ch linein_ch;
     struct __dev *dev;
     void *file;
-    s16 adc_buf[ADC_BUFS_SIZE];
+    //s16 adc_buf[ADC_BUFS_SIZE];
+    s16 *adc_buf;
     u32 magic;
     u32 start_sys_tick;
     enum enc_source source;
@@ -450,25 +402,6 @@ extern struct audio_mixer mixer;
 
 static struct record_hdl *rec_hdl = NULL;
 
-static void dual_to_single(void *out, void *in, u16 len)
-{
-    s16 *outbuf = out;
-    s16 *inbuf = in;
-    s32 tmp = 0;
-    len >>= 2;
-    while (len--) {
-        tmp = inbuf[0] + inbuf[1];
-        if (tmp > 32767) {
-            tmp = 32767;
-        } else if (tmp < -32768) {
-            tmp = -32768;
-        }
-
-        /* *outbuf++ = (inbuf[0] + inbuf[1]) >> 1; */
-        *outbuf++ = tmp;
-        inbuf += 2;
-    }
-}
 int recorder_get_enc_time()
 {
     int ret = 0;
@@ -479,40 +412,29 @@ int recorder_get_enc_time()
     return ret;
 }
 
-void recorder_pcm2file_write_pcm_ex(s16 *data, int len)
+static void recorder_encode_clock_add(u32 coding_type)
 {
-    if (rec_hdl) {
-        if (false == pcm2file_enc_is_work(rec_hdl->file)) {
-            return ;
-        }
-
-        u16 cur_sr = audio_mixer_get_sample_rate(&mixer);
-        if (rec_hdl->sample_rate != cur_sr) {
-            ///采样率不一样， 应该停止录音，发消息停止mixer录音
-            if (rec_hdl->stop_req == 0) {
-                rec_hdl->stop_req = 1;
-                app_task_msg_post(USER_MSG_SYS_MIXER_RECORD_STOP, 0, 0);
-            }
-        } else {
-            int wlen = len;
-            u32 chls = audio_output_channel_num();
-            if (chls > 2) {
-                if (rec_hdl->stop_req == 0) {
-                    rec_hdl->stop_req = 1;
-                    app_task_msg_post(USER_MSG_SYS_MIXER_RECORD_STOP, 0, 0);
-                }
-                return;
-            } else if (chls == 2) {
-                if (rec_hdl->nchl == 1) {
-                    dual_to_single(data, data, len);
-                    wlen = len >> 1;
-                }
-            }
-            pcm2file_enc_write_pcm(rec_hdl->file, data, wlen);
-        }
+    if ((coding_type == AUDIO_CODING_WAV) || (coding_type == AUDIO_CODING_PCM)) {
+        clock_add(ENC_WAV_CLK);
+    } else if (coding_type == AUDIO_CODING_G726) {
+        clock_add(ENC_G726_CLK);
+    } else if (coding_type == AUDIO_CODING_MP3) {
+        clock_add(ENC_MP3_CLK);
     }
+    clock_set_cur();
 }
 
+static void recorder_encode_clock_remove(u32 coding_type)
+{
+    if ((coding_type == AUDIO_CODING_WAV) || (coding_type == AUDIO_CODING_PCM)) {
+        clock_remove(ENC_WAV_CLK);
+    } else if (coding_type == AUDIO_CODING_G726) {
+        clock_remove(ENC_G726_CLK);
+    } else if (coding_type == AUDIO_CODING_MP3) {
+        clock_remove(ENC_MP3_CLK);
+    }
+    clock_set_cur();
+}
 
 void recorder_encode_stop(void)
 {
@@ -545,26 +467,15 @@ void recorder_encode_stop(void)
             os_time_dly(2);
         }
         printf("[%s], wait busy ok\n", __FUNCTION__);
-
         pcm2file_enc_close(rec_hdl->file);
-
-        if (rec_hdl->coding_type == AUDIO_CODING_WAV) {
-            clock_remove(ENC_WAV_CLK);
-        } else if (rec_hdl->coding_type == AUDIO_CODING_G726) {
-            clock_remove(ENC_G726_CLK);
-        } else if (rec_hdl->coding_type == AUDIO_CODING_MP3) {
-            clock_remove(ENC_MP3_CLK);
-        }
-
+        recorder_encode_clock_remove(rec_hdl->coding_type);
         rec_hdl->file = NULL;
         sys_timeout_del(rec_hdl->cut_head_timer);
-
         local_irq_disable();
         free(rec_hdl);
         rec_hdl = NULL;
         local_irq_enable();
 
-        clock_set_cur();
     }
 }
 
@@ -665,10 +576,21 @@ int recorder_encode_start(struct record_file_fmt *f)
         recorder_encode_stop();
     }
 
-    rec = zalloc(sizeof(struct record_hdl));
-    if (!rec) {
+    u32 offset = 0;
+    u32 size = REC_ALIN(sizeof(struct record_hdl), 4);
+    if ((fmt.source == ENCODE_SOURCE_LINE0_LR)
+        || (fmt.source == ENCODE_SOURCE_LINE1_LR)
+        || (fmt.source == ENCODE_SOURCE_LINE2_LR)
+       ) {
+        size += REC_ALIN((sizeof(s16) * ADC_BUFS_SIZE), 4);
+    }
+
+    u8 *buf = zalloc(size);
+    if (!buf) {
         return -1;
     }
+    rec = (struct record_hdl *)(buf + offset);
+    offset += REC_ALIN(sizeof(struct record_hdl), 4);
 
     rec->source = fmt.source;
     rec->dev = dev_manager_find_spec(fmt.dev, 0);
@@ -680,9 +602,11 @@ int recorder_encode_start(struct record_file_fmt *f)
     rec->sample_rate = fmt.sample_rate;
     rec->nchl = fmt.channel;
     rec->coding_type = fmt.coding_type;
+    recorder_encode_clock_add(fmt.coding_type);
     rec->file = pcm2file_enc_open(&afmt, fmt.dev, fmt.folder, fmt.filename);
     if (!rec->file) {
         free(rec);
+        recorder_encode_clock_remove(fmt.coding_type);
         return -1;
     }
 
@@ -694,14 +618,6 @@ int recorder_encode_start(struct record_file_fmt *f)
         cut_tail_size = ((cut_tail_size + fmt.bit_rate - 1) / fmt.bit_rate) * fmt.bit_rate;
     } else {
         cut_tail_size = fmt.bit_rate * fmt.cut_tail_time / 8;
-    }
-
-    if (fmt.coding_type == AUDIO_CODING_WAV) {
-        clock_add(ENC_WAV_CLK);
-    } else if (fmt.coding_type == AUDIO_CODING_G726) {
-        clock_add(ENC_G726_CLK);
-    } else if (fmt.coding_type == AUDIO_CODING_MP3) {
-        clock_add(ENC_MP3_CLK);
     }
 
     rec->err_callback = NULL;
@@ -728,6 +644,7 @@ int recorder_encode_start(struct record_file_fmt *f)
     case ENCODE_SOURCE_LINE0_LR:
     case ENCODE_SOURCE_LINE1_LR:
     case ENCODE_SOURCE_LINE2_LR:
+        rec->adc_buf = (s16 *)(buf + offset);
         audio_adc_linein_open(&rec->linein_ch, AUDIO_ADC_LINE0_LR + (rec->source - ENCODE_SOURCE_LINE0_LR), &adc_hdl);
         audio_adc_linein_set_sample_rate(&rec->linein_ch, fmt.sample_rate);
         audio_adc_linein_set_gain(&rec->linein_ch, fmt.gain);
@@ -741,7 +658,6 @@ int recorder_encode_start(struct record_file_fmt *f)
         break;
     }
 
-    clock_set_cur();
     rec->start_sys_tick = timer_get_ms();
     rec_hdl = rec;
 

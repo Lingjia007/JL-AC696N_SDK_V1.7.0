@@ -108,6 +108,7 @@ struct app_bt_opr app_bt_hdl = {
     .replay_tone_flag = 1,
     .esco_dump_packet = ESCO_DUMP_PACKET_CALL,
     .hid_mode = 0,
+    .wait_exit = 0,
 };
 
 #define __this 	(&app_bt_hdl)
@@ -166,15 +167,6 @@ void bredr_handle_register()
     ////获取歌曲信息回调
     /* bt_music_info_handle_register(user_get_bt_music_info); */
 
-#if TCFG_USER_EMITTER_ENABLE
-    ////发射器设置回调等
-    void bt_emitter_init() ;
-    bt_emitter_init();
-    extern u8 emitter_search_result(char *name, u8 name_len, u8 * addr, u32 dev_class, char rssi);
-    inquiry_result_handle_register(emitter_search_result);
-    extern void emitter_or_receiver_switch(u8 flag);
-    emitter_or_receiver_switch(BT_EMITTER_EN);
-#endif
 }
 
 
@@ -187,6 +179,7 @@ void bredr_handle_register()
 /*----------------------------------------------------------------------------*/
 void bt_function_select_init()
 {
+    set_idle_period_slot(1600);
     ////设置协议栈支持设备数
     __set_user_ctrl_conn_num(TCFG_BD_NUM);
     ////msbc功能使能
@@ -236,9 +229,6 @@ void bt_function_select_init()
     //authentication_requirements: 0:not protect  1 :protect
     __set_simple_pair_param(3, 0, 2);
 
-#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_FM)
-    bt_set_ldos(0);
-#endif
 
 #if (USER_SUPPORT_PROFILE_PBAP==1)
     ////设置蓝牙设备类型
@@ -282,6 +272,9 @@ void bt_function_select_init()
     }
 #endif // TCFG_USER_BLE_ENABLE
 
+#if (CONFIG_BT_MODE != BT_NORMAL)
+    set_bt_enhanced_power_control(1);
+#endif
 }
 
 
@@ -308,9 +301,16 @@ static int bt_connction_status_event_handler(struct bt_event *bt)
     case BT_STATUS_INIT_OK:
         log_info("BT_STATUS_INIT_OK\n");
         bt_status_init_ok(bt);
+#if(TCFG_TEST_BOX_ENABLE || TCFG_CHARGESTORE_ENABLE)
+        chargestore_set_bt_init_ok(1);
+#endif
         break;
     case BT_STATUS_START_CONNECTED:
         log_info(" BT_STATUS_START_CONNECTED\n");
+#if CONFIG_TWS_DISCONN_NO_RECONN
+        extern u8 tws_detach_by_remove_key;
+        tws_detach_by_remove_key = 0;
+#endif
         break;
     case BT_STATUS_ENCRY_COMPLETE:
         log_info(" BT_STATUS_ENCRY_COMPLETE\n");
@@ -380,6 +380,7 @@ static int bt_connction_status_event_handler(struct bt_event *bt)
         break;
     case BT_STATUS_CONN_A2DP_CH:
         bt_status_conn_a2dp_ch(bt);
+        break;
     case BT_STATUS_CONN_HFP_CH:
         bt_status_conn_hfp_ch(bt);
         break;
@@ -528,30 +529,32 @@ int bt_background_event_handler_filter(struct sys_event *event)
                 /* log_info("sbc_packet_step : %d \n", __this->sbc_packet_step); */
                 break;
             }
+
         case BT_STATUS_FIRST_DISCONNECT:
         case BT_STATUS_SECOND_DISCONNECT:
-#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT)
+            //关机导致的断开不可以回去蓝牙，否则后台关机会有问题
+            if (app_var.goto_poweroff_flag) {
+                break;
+            }
+#if BACKGROUND_GOBACK
             ret = 1;
 #else
-
-#if BACKGROUND_GOBACK
-            /* ret = 1; */
-#else
-            /* if (tws_api_get_role() == TWS_ROLE_MASTER) {
-                bt_tws_api_push_cmd(SYNC_CMD_LED_PHONE_DISCONN_STATUS, 400);
-            } */
-#endif
+            //判断断开的是sink设备，默认切换蓝牙
+            if (event->u.bt.value) {
+                ret = 1;
+            }
+            if (ret == 0) {
+                bt_status_disconnect_background(&event->u.bt);
+            }
 #endif
             break;
+
         case BT_STATUS_SECOND_CONNECTED:
         case BT_STATUS_FIRST_CONNECTED:
 #if BACKGROUND_GOBACK
             ret = 1;
 #else
-
-#if TCFG_USER_TWS_ENABLE
-            /* bt_tws_phone_connected(); */
-#endif
+            bt_status_connect_background(&event->u.bt);
 #endif
             break;
 
@@ -564,10 +567,10 @@ int bt_background_event_handler_filter(struct sys_event *event)
         case  BT_STATUS_ENCRY_COMPLETE:
             break;
         case BT_STATUS_SCO_STATUS_CHANGE:
-#if BACKGROUND_GOBACK
             ret = 1;
-#endif
             break;
+        case BT_STATUS_LAST_CALL_TYPE_CHANGE:
+            bt_status_last_call_type_change(&event->u.bt);
         case BT_STATUS_VOICE_RECOGNITION:
         case BT_STATUS_PHONE_INCOME:
         case BT_STATUS_PHONE_NUMBER:
@@ -578,6 +581,9 @@ int bt_background_event_handler_filter(struct sys_event *event)
             ret = 2;
             break;
         // 不需要处理的命令
+        case BT_STATUS_INIT_OK:
+            bt_status_init_ok_background(&event->u.bt);
+            break;
         case BT_STATUS_A2DP_MEDIA_STOP:
             bt_drop_a2dp_frame_stop();
         case BT_STATUS_CALL_VOL_CHANGE:
@@ -654,6 +660,15 @@ int bt_background_event_handler(struct sys_event *event)
     return 0;
 }
 
+
+//#if (USER_SUPPORT_PROFILE_HID==1)
+////重写bt_get_hid_name
+//const char * bt_get_hid_name()
+//{
+//	return "HID_USER";
+//}
+//#endif
+
 /*----------------------------------------------------------------------------*/
 /**@brief    蓝牙模式按键响应处理
    @param    event: 按键
@@ -661,6 +676,7 @@ int bt_background_event_handler(struct sys_event *event)
    @note
 */
 /*----------------------------------------------------------------------------*/
+u8 map_test[10];
 int bt_key_event_handler(struct sys_event *event)
 {
     int ret = true;
@@ -741,9 +757,13 @@ int bt_key_event_handler(struct sys_event *event)
         break;
 
     case KEY_HID_MODE_SWITCH:
+#if (USER_SUPPORT_PROFILE_HID==1)
         __this->hid_mode = !__this->hid_mode;
         printf("KEY_HID_TAKE_PICTURE, %d\n", __this->hid_mode);
         user_change_profile_mode(__this->hid_mode);///HID设备名称， 默认蓝牙名称追加_HID
+        //如果要修改名称， 可以重写重写这个函数,上面有重写例子
+        //const char *__attribute__((weak)) bt_get_hid_name()
+#endif
         break;
     case KEY_HID_TAKE_PICTURE:
         if (__this->hid_mode) {
@@ -775,8 +795,8 @@ int bt_key_event_handler(struct sys_event *event)
         break;
     }
 #if (SMART_BOX_EN)
-    extern int smartbox_key_event_deal(u8 key_event, int ret);
-    ret = smartbox_key_event_deal(key_event, ret);
+    extern int smartbox_bt_key_event_deal(int key_event, int ret);
+    ret = smartbox_bt_key_event_deal(key_event, ret);
 #endif
     return ret;
 }
@@ -859,6 +879,7 @@ static void  bt_tone_play_end_callback(void *priv, int flag)
     switch (index) {
     case IDEX_TONE_BT_MODE:
         ///提示音播放结束， 启动播放器播放
+        bt_task_start();
         break;
     default:
         break;
@@ -878,11 +899,20 @@ void app_bt_task()
     int msg[32];
     ui_update_status(STATUS_EXIT_LOWPOWER);
 
+    bt_task_init();//初始化变量、时钟、显示(未进行协议栈初始化)
+
+#if TCFG_TONE2TWS_ENABLE
+    extern void tone2tws_bt_task_start(u8 tone_play);
+    tone2tws_bt_task_start(!__this->cmd_flag);
+#endif
+
     if (!__this->cmd_flag) { //蓝牙后台拉回蓝牙模式不播放提示音
         tone_play_with_callback_by_name(tone_table[IDEX_TONE_BT_MODE], 1, bt_tone_play_end_callback, (void *)IDEX_TONE_BT_MODE);
+        //协议栈初始化在提示音结束进行
+    } else {
+        //后台返回的情况没有播放提示音，需要在这里进行协议栈的resume
+        bt_task_start();
     }
-
-    bt_task_start();
 
     while (1) {
         app_task_get_msg(msg, ARRAY_SIZE(msg), 1);
@@ -897,13 +927,33 @@ void app_bt_task()
             break;
         }
 
+
+
+#if TCFG_BLUETOOTH_BACK_MODE
+        if (!__this->init_ok && !app_var.goto_poweroff_flag) {
+            //蓝牙后台方案必须要等待协议栈初始化完成
+            continue;
+        }
+#else
+        if (__this->init_start && (!__this->init_ok)) { //协议栈已经初始化 但没有初始化完成
+            //需要等待初始化完成才可以走退出流程
+            continue;
+        }
+#endif
+
         if (app_task_exitting()) {
-            bt_task_close();
-            __this->wait_exit = 1;
+            if (__this->init_start) {
+                bt_task_close();
+                __this->wait_exit = 1;
+            } else { //蓝牙协议栈没有初始化，可以直接退出
+                bt_task_close();
+                return;
+            }
         }
 
         if (__this->wait_exit) { //开始退出
             if (!__this->exiting) { ///等待蓝牙退出处理完成
+                __this->wait_exit = 0;
                 return;
             }
         }

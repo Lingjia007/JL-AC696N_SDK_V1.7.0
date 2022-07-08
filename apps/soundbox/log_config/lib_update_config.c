@@ -3,10 +3,22 @@
 #include "system/includes.h"
 #include "update_loader_download.h"
 
-#if TCFG_APP_BT_EN
-const int config_update_mode = UPDATE_BT_LMP_EN | UPDATE_STORAGE_DEV_EN | UPDATE_RCSP_BLE_EN		;
+#ifdef CONFIG_256K_FLASH
+const int config_update_mode = UPDATE_UART_EN;
 #else
-const int config_update_mode = 0;
+#ifdef CONFIG_SOUNDBOX_FLASH_256K
+const int config_update_mode = UPDATE_UART_EN;
+#else
+#ifdef  CONFIG_AC608N
+const int config_update_mode = UPDATE_STORAGE_DEV_EN | UPDATE_UART_EN;
+#else
+#ifdef   CONFIG_BOARD_AC6083A
+const int config_update_mode = UPDATE_STORAGE_DEV_EN | UPDATE_UART_EN;
+#else
+const int config_update_mode = UPDATE_BT_LMP_EN | UPDATE_STORAGE_DEV_EN | UPDATE_UART_EN | UPDATE_APP_EN;
+#endif
+#endif
+#endif
 #endif
 
 //是否采用双备份升级方案:0-单备份;1-双备份
@@ -22,7 +34,7 @@ const int support_ota_tws_same_time_new =  0;
 #endif
 
 //是否支持升级之后保留vm数据
-#if ((defined CONFIG_CPU_BR25) && SMART_BOX_EN)
+#if (((defined CONFIG_CPU_BR25) || (defined CONFIG_CPU_BR23)) && SMART_BOX_EN)
 const int support_vm_data_keep = 1;
 #else
 const int support_vm_data_keep = 0;

@@ -37,6 +37,7 @@ struct usb_interface_info {
         struct adb_device_t *adb;
         struct hid_device_t *hid;
         struct aoa_device_t *aoa;
+        struct audio_device_t *audio;
         void *p;
     } dev;
 };

@@ -21,9 +21,8 @@
 #if TCFG_ESCO_PLC
 #include "PLC.h"
 #define PLC_FRAME_LEN	60
-#endif
+#endif/*TCFG_ESCO_PLC*/
 
-#define TCFG_ESCO_LIMITER	1
 #if TCFG_ESCO_LIMITER
 #include "limiter_noiseGate_api.h"
 /*限幅器上限*/
@@ -38,6 +37,11 @@
 
 extern const int CONFIG_A2DP_DELAY_TIME;
 
+extern const int config_mixer_en;
+
+#define AUDIO_DEC_BT_MIXER_EN		config_mixer_en
+
+
 //////////////////////////////////////////////////////////////////////////////
 
 
@@ -45,15 +49,17 @@ struct a2dp_dec_hdl {
     struct a2dp_decoder dec;		// a2dp解码句柄
     struct audio_res_wait wait;		// 资源等待句柄
     struct audio_mixer_ch mix_ch;	// 叠加句柄
-#if (RECORDER_MIX_EN)
-    struct audio_mixer_ch rec_mix_ch;	// 叠加句柄
-#endif//RECORDER_MIX_EN
-
     struct audio_stream *stream;	// 音频流
     struct audio_eq_drc *eq_drc;    //eq drc句柄
+#if AUDIO_EQUALLOUDNESS_CONFIG
     equal_loudness_hdl *loudness;   //等响度句柄
+#endif
+#if AUDIO_SURROUND_CONFIG
     surround_hdl *surround;         //环绕音效句柄
+#endif
+#if AUDIO_VBASS_CONFIG
     vbass_hdl *vbass;               //虚拟低音句柄
+#endif
     struct audio_wireless_sync *sync;
 };
 
@@ -61,10 +67,6 @@ struct esco_dec_hdl {
     struct esco_decoder dec;		// esco解码句柄
     struct audio_res_wait wait;		// 资源等待句柄
     struct audio_mixer_ch mix_ch;	// 叠加句柄
-#if (RECORDER_MIX_EN)
-    struct audio_mixer_ch rec_mix_ch;	// 叠加句柄
-#endif//RECORDER_MIX_EN
-
     struct audio_stream *stream;	// 音频流
     struct audio_eq_drc *eq_drc;    //eq drc句柄
     u32 tws_mute_en : 1;	// 静音
@@ -80,7 +82,7 @@ struct esco_dec_hdl {
     struct audio_wireless_sync *sync;
 };
 
-/* extern struct audio_mixer recorder_mixer; */
+
 
 //////////////////////////////////////////////////////////////////////////////
 
@@ -88,7 +90,9 @@ struct a2dp_dec_hdl *bt_a2dp_dec = NULL;
 struct esco_dec_hdl *bt_esco_dec = NULL;
 
 extern s16 mix_buff[];
-extern s16 recorder_mix_buff[];
+
+extern struct audio_dac_hdl dac_hdl;
+extern struct audio_dac_channel default_dac;
 
 //////////////////////////////////////////////////////////////////////////////
 
@@ -96,19 +100,36 @@ void *a2dp_eq_drc_open(u16 sample_rate, u8 ch_num);
 void a2dp_eq_drc_close(struct audio_eq_drc *eq_drc);
 void *esco_eq_drc_open(u16 sample_rate, u8 ch_num);
 void esco_eq_drc_close(struct audio_eq_drc *eq_drc);
-struct audio_wireless_sync *a2dp_output_sync_open(u8 entry_select);
+struct audio_wireless_sync *a2dp_output_sync_open(int sample_rate, int output_sample_rate, u8 channel);
 void a2dp_output_sync_close(struct audio_wireless_sync *a2dp_sync);
-struct audio_wireless_sync *esco_output_sync_open(u8 entry_select);
+struct audio_wireless_sync *esco_output_sync_open(int sample_rate, int output_sample_rate, u8 channels);
 void esco_output_sync_close(struct audio_wireless_sync *esco_sync);
 
 extern int lmp_private_esco_suspend_resume(int flag);
 
-equal_loudness_hdl *equal_loudness_open_demo(u16 sample_rate, u8 ch_num);
-void equal_loudness_close_demo(equal_loudness_hdl *loudness);
 surround_hdl *surround_open_demo(u8 ch_num);
 void surround_close(surround_hdl *surround);
 vbass_hdl *vbass_open_demo(u16 sample_rate, u8 ch_num);
 void vbass_close_demo(vbass_hdl *vbass);
+
+
+static void bt_dec_stream_run_stop(struct audio_decoder *decoder)
+{
+#if AUDIO_DAC_MULTI_CHANNEL_ENABLE
+    struct audio_data_frame frame = {0};
+    struct audio_data_frame output = {0};
+    frame.stop = 1;
+    frame.channel = audio_output_channel_num();
+    frame.sample_rate = app_audio_output_samplerate_get();
+    /* audio_stream_run(&default_dac.entry, &frame); */
+    default_dac.entry.data_handler(&default_dac.entry, &frame, &output);
+    audio_stream_del_entry(&default_dac.entry);
+#else /*AUDIO_DAC_MULTI_CHANNEL_ENABLE*/
+    audio_dac_stop(&dac_hdl);
+#endif /*AUDIO_DAC_MULTI_CHANNEL_ENABLE*/
+}
+
+
 /*----------------------------------------------------------------------------*/
 /**@brief    a2dp解码close
    @param
@@ -126,13 +147,23 @@ static void a2dp_audio_res_close(void)
     bt_a2dp_dec->dec.start = 0;
     a2dp_decoder_close(&bt_a2dp_dec->dec);
     a2dp_eq_drc_close(bt_a2dp_dec->eq_drc);
-    audio_mixer_ch_close(&bt_a2dp_dec->mix_ch);
-#if (RECORDER_MIX_EN)
-    audio_mixer_ch_close(&bt_a2dp_dec->rec_mix_ch);
-#endif//RECORDER_MIX_EN
-
     a2dp_output_sync_close(bt_a2dp_dec->sync);
     bt_a2dp_dec->sync = NULL;
+    if (AUDIO_DEC_BT_MIXER_EN) {
+        audio_mixer_ch_close(&bt_a2dp_dec->mix_ch);
+    } else {
+        default_dac.entry.prob_handler = NULL;
+        bt_dec_stream_run_stop(&bt_a2dp_dec->dec.decoder);
+    }
+
+
+#if AUDIO_SURROUND_CONFIG
+    surround_close(bt_a2dp_dec->surround);
+#endif
+
+#if AUDIO_VBASS_CONFIG
+    vbass_close_demo(bt_a2dp_dec->vbass);
+#endif
 
     if (bt_a2dp_dec->stream) {
         audio_stream_close(bt_a2dp_dec->stream);
@@ -199,19 +230,22 @@ static void a2dp_dec_out_stream_resume(void *p)
 
     audio_decoder_resume(&dec->dec.decoder);
 }
-
-/*----------------------------------------------------------------------------*/
-/**@brief    蓝牙收数激活解码
-   @param
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
 void a2dp_rx_notice_to_decode(void)
 {
-    if (bt_a2dp_dec) {
-        a2dp_decoder_resume_form_bluetooeh(&bt_a2dp_dec->dec);
+    if (bt_a2dp_dec && bt_a2dp_dec->dec.start) {
+        a2dp_decoder_resume_from_bluetooth(&bt_a2dp_dec->dec);
     }
+}
+
+static int a2dp_to_dac_probe_handler(struct audio_stream_entry *entry,  struct audio_data_frame *in)
+{
+    if (!in->stop/* && in->data_len*/) {
+        if (bt_a2dp_dec->sync) {
+            in->data_sync = 1;
+        }
+    }
+
+    return 0;
 }
 /*----------------------------------------------------------------------------*/
 /**@brief    开始a2dp解码
@@ -226,6 +260,7 @@ static int a2dp_dec_start(void)
     struct audio_fmt *fmt;
     struct a2dp_dec_hdl *dec = bt_a2dp_dec;
     u8 ch_num = 0;
+    u8 ch_type = 0;
 
     if (!bt_a2dp_dec) {
         return -EINVAL;
@@ -245,27 +280,31 @@ static int a2dp_dec_start(void)
     }
 
     ch_num = audio_output_channel_num();
-    a2dp_decoder_set_output_channel(&dec->dec, ch_num);
+    ch_type = audio_output_channel_type();
+    a2dp_decoder_set_output_channel(&dec->dec, ch_num, ch_type);
 
-    audio_mixer_ch_open_head(&dec->mix_ch, &mixer); // 挂载到mixer最前面
-    audio_mixer_ch_set_src(&dec->mix_ch, 1, 0);
-    audio_mixer_ch_set_no_wait(&dec->mix_ch, 1, 10); // 超时自动丢数
-    audio_mixer_ch_sample_sync_enable(&dec->mix_ch, 1);
-
-#if (RECORDER_MIX_EN)
-    audio_mixer_ch_open_head(&dec->rec_mix_ch, &recorder_mixer); // 挂载到mixer最前面
-    audio_mixer_ch_set_src(&dec->rec_mix_ch, 1, 0);
-    audio_mixer_ch_set_no_wait(&dec->rec_mix_ch, 1, 10); // 超时自动丢数
-    /* audio_mixer_ch_sample_sync_enable(&dec->rec_mix_ch, 1); */
-#endif//RECORDER_MIX_EN
+    if (AUDIO_DEC_BT_MIXER_EN) {
+        audio_mode_main_dec_open(AUDIO_MODE_MAIN_STATE_DEC_A2DP);
+        audio_mixer_ch_open_head(&dec->mix_ch, &mixer); // 挂载到mixer最前面
+        audio_mixer_ch_set_src(&dec->mix_ch, 1, 0);
+        audio_mixer_ch_set_no_wait(&dec->mix_ch, 1, 20); // 超时自动丢数
+        audio_mixer_ch_sample_sync_enable(&dec->mix_ch, 1);
+        audio_mixer_ch_set_sample_rate(&dec->mix_ch, fmt->sample_rate);
+    }
 
     dec->eq_drc = a2dp_eq_drc_open(fmt->sample_rate, ch_num);
 
-    //dec->loudness = equal_loudness_open_demo(fmt->sample_rate, ch_num);
-    //dec->surround = surround_open_demo(ch_num);
-    //dec->vbass = vbass_open_demo(fmt->sample_rate, ch_num);
-
-    dec->sync = a2dp_output_sync_open(0);
+#if AUDIO_SURROUND_CONFIG
+    dec->surround = surround_open_demo(ch_num);
+#endif
+#if AUDIO_VBASS_CONFIG
+    dec->vbass = vbass_open_demo(fmt->sample_rate, ch_num);
+#endif
+    if (AUDIO_DEC_BT_MIXER_EN) {
+        dec->sync = a2dp_output_sync_open(fmt->sample_rate, audio_mixer_get_sample_rate(&mixer), ch_num);
+    } else {
+        dec->sync = a2dp_output_sync_open(fmt->sample_rate, fmt->sample_rate, ch_num);
+    }
 
     /*使能同步，配置延时时间*/
     a2dp_decoder_stream_sync_enable(&dec->dec, dec->sync->context, fmt->sample_rate, CONFIG_A2DP_DELAY_TIME);
@@ -276,22 +315,39 @@ static int a2dp_dec_start(void)
     entries[entry_cnt++] = &dec->dec.decoder.entry;
     if (dec->sync) {
         entries[entry_cnt++] = dec->sync->entry;
+        entries[entry_cnt++] = dec->sync->resample_entry;
     }
 #if TCFG_EQ_ENABLE && TCFG_BT_MUSIC_EQ_ENABLE
     if (dec->eq_drc) {
         entries[entry_cnt++] = &dec->eq_drc->entry;
     }
 #endif
+    /* if (dec->sync) { */
+    /* entries[entry_cnt++] = dec->sync->resample_entry; */
+    /* } */
+
+    /* if (dec->loudness){ */
     /* entries[entry_cnt++] = &dec->loudness->entry; */
-    /* entries[entry_cnt++] = &dec->surround->entry; */
-    /* entries[entry_cnt++] = &dec->vbass->entry; */
-    entries[entry_cnt++] = &dec->mix_ch.entry;
+    /* } */
+#if AUDIO_SURROUND_CONFIG
+    if (dec->surround) {
+        entries[entry_cnt++] = &dec->surround->entry;
+    }
+#endif
+
+#if AUDIO_VBASS_CONFIG
+    if (dec->vbass) {
+        entries[entry_cnt++] = &dec->vbass->entry;
+    }
+#endif
+    if (AUDIO_DEC_BT_MIXER_EN) {
+        entries[entry_cnt++] = &dec->mix_ch.entry;
+    } else {
+        default_dac.entry.prob_handler = a2dp_to_dac_probe_handler;
+        entries[entry_cnt++] = &default_dac.entry;
+    }
     dec->stream = audio_stream_open(dec, a2dp_dec_out_stream_resume);
     audio_stream_add_list(dec->stream, entries, entry_cnt);
-
-#if (RECORDER_MIX_EN)
-    audio_stream_add_entry(entries[entry_cnt - 2], &dec->rec_mix_ch.entry);
-#endif//RECORDER_MIX_EN
 
     audio_output_set_start_volume(APP_AUDIO_STATE_MUSIC);
 
@@ -319,10 +375,17 @@ static int a2dp_dec_start(void)
 __err3:
     dec->dec.start = 0;
     a2dp_eq_drc_close(dec->eq_drc);
-    audio_mixer_ch_close(&dec->mix_ch);
-#if (RECORDER_MIX_EN)
-    audio_mixer_ch_close(&dec->rec_mix_ch);
-#endif//RECORDER_MIX_EN
+#if AUDIO_SURROUND_CONFIG
+    surround_close(dec->surround);
+#endif
+#if AUDIO_VBASS_CONFIG
+    vbass_close_demo(dec->vbass);
+#endif
+    if (AUDIO_DEC_BT_MIXER_EN) {
+        audio_mixer_ch_close(&dec->mix_ch);
+    } else {
+        bt_dec_stream_run_stop(&dec->dec.decoder);
+    }
 
     if (dec->sync) {
         a2dp_output_sync_close(dec->sync);
@@ -669,6 +732,17 @@ static void esco_dec_event_handler(struct audio_decoder *decoder, int argc, int 
     }
 }
 
+static int esco_to_dac_probe_handler(struct audio_stream_entry *entry,  struct audio_data_frame *in)
+{
+    if (!in->stop) {
+        if (bt_esco_dec->sync) {
+            in->data_sync = 1;
+        }
+    }
+
+    return 0;
+}
+
 /*----------------------------------------------------------------------------*/
 /**@brief    esco解码close
    @param
@@ -691,13 +765,15 @@ static void esco_audio_res_close(void)
     esco_enc_close();
     esco_decoder_close(&bt_esco_dec->dec);
     esco_eq_drc_close(bt_esco_dec->eq_drc);
-    audio_mixer_ch_close(&bt_esco_dec->mix_ch);
-#if (RECORDER_MIX_EN)
-    audio_mixer_ch_close(&bt_esco_dec->rec_mix_ch);
-#endif//RECORDER_MIX_EN
-
+    spectrum_switch_demo(1);//打开频谱计算
     esco_output_sync_close(bt_esco_dec->sync);
     bt_esco_dec->sync = NULL;
+    if (AUDIO_DEC_BT_MIXER_EN) {
+        audio_mixer_ch_close(&bt_esco_dec->mix_ch);
+    } else {
+        default_dac.entry.prob_handler = NULL;
+        bt_dec_stream_run_stop(&bt_esco_dec->dec.decoder);
+    }
 
 #if TCFG_ESCO_PLC
     if (bt_esco_dec->plc) {
@@ -740,10 +816,17 @@ static void esco_dec_out_stream_resume(void *p)
     audio_decoder_resume(&dec->dec.decoder);
 }
 
+void esco_rx_notice_to_decode(void)
+{
+    if (bt_esco_dec && bt_esco_dec->dec.start) {
+        audio_decoder_resume(&bt_esco_dec->dec.decoder);
+    }
+}
+
 /*----------------------------------------------------------------------------*/
 /**@brief    开始esco解码
-  @param
-  @return   0: 成功
+   @param
+   @return   0: 成功
    @note
 */
 /*----------------------------------------------------------------------------*/
@@ -770,26 +853,25 @@ static int esco_dec_start()
     audio_mixer_set_output_buf(&mixer, mix_buff, AUDIO_MIXER_LEN / 240 * 240);
 #endif /*TCFG_ESCO_USE_SPEC_MIX_LEN*/
 
-    audio_mixer_ch_open_head(&dec->mix_ch, &mixer); // 挂载到mixer最前面
-    audio_mixer_ch_set_src(&dec->mix_ch, 1, 0);
-    audio_mixer_ch_set_no_wait(&dec->mix_ch, 1, 10); // 超时自动丢数
-    audio_mixer_ch_sample_sync_enable(&dec->mix_ch, 1);
+    if (AUDIO_DEC_BT_MIXER_EN) {
+        audio_mode_main_dec_open(AUDIO_MODE_MAIN_STATE_DEC_ESCO);
+        audio_mixer_ch_open_head(&dec->mix_ch, &mixer); // 挂载到mixer最前面
+        audio_mixer_ch_set_src(&dec->mix_ch, 1, 0);
+        audio_mixer_ch_set_no_wait(&dec->mix_ch, 1, 10); // 超时自动丢数
+        audio_mixer_ch_sample_sync_enable(&dec->mix_ch, 1);
+        audio_mixer_ch_set_sample_rate(&dec->mix_ch, dec->dec.sample_rate);
+    }
 
-#if (RECORDER_MIX_EN)
-    audio_mixer_ch_open_head(&dec->rec_mix_ch, &recorder_mixer); // 挂载到mixer最前面
-    audio_mixer_ch_set_src(&dec->rec_mix_ch, 1, 0);
-    audio_mixer_ch_set_no_wait(&dec->rec_mix_ch, 1, 10); // 超时自动丢数
-    audio_mixer_ch_sample_sync_enable(&dec->rec_mix_ch, 1);
-    audio_mixer_ch_set_sample_rate(&dec->mix_ch, dec->dec.sample_rate);
-    /* audio_mixer_ch_set_sample_rate(&dec->rec_mix_ch, dec->dec.sample_rate); */
-    printf("[%s], dec->dec.sample_rate = %d\n", __FUNCTION__, dec->dec.sample_rate);
-#endif//RECORDER_MIX_EN
-
-    dec->eq_drc = esco_eq_drc_open(dec->dec.sample_rate, dec->dec.ch_num);
-
+    dec->eq_drc = esco_eq_drc_open(dec->dec.sample_rate, dec->dec.out_ch_num);
+    spectrum_switch_demo(0);//关闭频谱计算
     dec->dec.decoder.entry.data_handler = esco_dec_data_handler;
 
-    dec->sync = esco_output_sync_open(0);
+    if (AUDIO_DEC_BT_MIXER_EN) {
+        dec->sync = esco_output_sync_open(dec->dec.sample_rate, audio_mixer_get_sample_rate(&mixer), dec->dec.ch_num);
+    } else {
+        dec->sync = esco_output_sync_open(dec->dec.sample_rate, dec->dec.sample_rate, dec->dec.ch_num);
+
+    }
     /*使能同步，配置延时时间*/
     esco_decoder_stream_sync_enable(&dec->dec, dec->sync->context, dec->dec.sample_rate, 25);
     // 数据流串联
@@ -804,13 +886,23 @@ static int esco_dec_start()
         entries[entry_cnt++] = &dec->eq_drc->entry;
     }
 #endif
-    entries[entry_cnt++] = &dec->mix_ch.entry;
+    if (dec->sync) {
+        entries[entry_cnt++] = dec->sync->resample_entry;
+    }
+
+#if SYS_DIGVOL_GROUP_EN
+    void *dvol_entry = sys_digvol_group_ch_open("call_esco", -1, NULL);
+    entries[entry_cnt++] = dvol_entry;
+#endif // SYS_DIGVOL_GROUP_EN
+
+    if (AUDIO_DEC_BT_MIXER_EN) {
+        entries[entry_cnt++] = &dec->mix_ch.entry;
+    } else {
+        default_dac.entry.prob_handler = esco_to_dac_probe_handler;
+        entries[entry_cnt++] = &default_dac.entry;
+    }
     dec->stream = audio_stream_open(dec, esco_dec_out_stream_resume);
     audio_stream_add_list(dec->stream, entries, entry_cnt);
-
-#if (RECORDER_MIX_EN)
-    audio_stream_add_entry(entries[entry_cnt - 2], &dec->rec_mix_ch.entry);
-#endif//RECORDER_MIX_EN
 
     audio_output_set_start_volume(APP_AUDIO_STATE_CALL);
 
@@ -854,10 +946,12 @@ static int esco_dec_start()
 __err3:
     dec->dec.start = 0;
     esco_eq_drc_close(dec->eq_drc);
-    audio_mixer_ch_close(&dec->mix_ch);
-#if (RECORDER_MIX_EN)
-    audio_mixer_ch_close(&dec->rec_mix_ch);
-#endif//RECORDER_MIX_EN
+    spectrum_switch_demo(1);//打开频谱计算
+    if (AUDIO_DEC_BT_MIXER_EN) {
+        audio_mixer_ch_close(&dec->mix_ch);
+    } else {
+        bt_dec_stream_run_stop(&dec->dec.decoder);
+    }
 
     if (dec->sync) {
         esco_output_sync_close(dec->sync);
@@ -1072,7 +1166,6 @@ void *a2dp_eq_drc_open(u16 sample_rate, u8 ch_num)
 #endif
 
 
-
     if (effect_parm.eq_en) {
         effect_parm.async_en = 1;
         effect_parm.out_32bit = 1;
@@ -1081,7 +1174,9 @@ void *a2dp_eq_drc_open(u16 sample_rate, u8 ch_num)
     }
 
     effect_parm.eq_name = song_eq_mode;
-
+#if TCFG_EQ_DIVIDE_ENABLE
+    effect_parm.divide_en = 1;
+#endif
 
     effect_parm.ch_num = ch_num;
     effect_parm.sr = sample_rate;
@@ -1186,125 +1281,55 @@ void esco_eq_drc_close(struct audio_eq_drc *eq_drc)
     return;
 }
 
-/*----------------------------------------------------------------------------*/
-/**@brief    a2dp软件数字音量设置
-   @param
-   @return
-   @note    该函数由应用实现
-*/
-/*----------------------------------------------------------------------------*/
-void set_a2dp_digital_vol_demo(u8 vol)
-{
-//调用数字音量接口设置 音量值
-}
 
-
-/*----------------------------------------------------------------------------*/
-/**@brief    a2dp软件数字音量获取
-   @param
-   @return  返回软件数字音量值
-   @note    该函数由应用实现
-*/
-/*----------------------------------------------------------------------------*/
-static int get_a2dp_cur_vol_test()
-{
-    u8 vol =  0;
-//调用数字音量接口获取 音量值
-    return vol;
-}
-
-static float alpha_tab[] = {0.2, 0.4, 0.6, 0.8, 1};
-/*----------------------------------------------------------------------------*/
-/**@brief    根据获取的软件数字音量值，选用不同的alpha值，提供给等响度模块使用
-   @param
-   @return  返回软件数字音量值
-   @note    该函数由使用者实现
-*/
-/*----------------------------------------------------------------------------*/
-static int get_alpha(float *alpha, u8 *volume, u8 threadhold_vol)
-{
-    int vol = get_a2dp_cur_vol_test();
-    if (vol < threadhold_vol) {
-        float tmp_alpha = alpha_tab[4];
-        if (vol < 3) {
-            tmp_alpha = alpha_tab[0];
-        } else if (vol < 6) {
-            tmp_alpha = alpha_tab[1];
-        } else if (vol < 9) {
-            tmp_alpha = alpha_tab[2];
-        } else if (vol < 12) {
-            tmp_alpha = alpha_tab[3];
-        }
-        *alpha = tmp_alpha;
-        *volume = vol;
-        return 0;
-    }
-    return -1;
-}
-/*----------------------------------------------------------------------------*/
-/**@brief    等响度模块打开 例子
-   @param
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-equal_loudness_hdl *equal_loudness_open_demo(u16 sample_rate, u8 ch_num)
-{
-    equal_loudness_hdl *loudness = NULL;
-    equalloudness_open_parm parm = {0};
-    parm.threadhold_vol = 17;
-    parm.sr = sample_rate;
-    parm.channel = ch_num;
-    parm.alpha_cb = get_alpha;
-    loudness = audio_equal_loudness_open(&parm);
-#if 0
-    if (loudness) {
-        equalloudness_update_parm parm = {0};
-        parm.threadhold_vol = 18;
-        audio_equal_loudness_parm_update(loudness, 0, &parm);
-    }
-#endif
-
-    clock_add(DEC_LOUDNES_CLK);
-    return loudness;
-
-}
-/*----------------------------------------------------------------------------*/
-/**@brief    等响度模块关闭例子
-   @param
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-
-void equal_loudness_close_demo(equal_loudness_hdl *loudness)
-{
-    if (loudness) {
-        audio_equal_loudness_close(loudness);
-        loudness = NULL;
-    }
-    clock_remove(DEC_LOUDNES_CLK);
-}
 
 /*----------------------------------------------------------------------------*/
 /**@brief    环绕音效切换测试例子
-   @param
+   @param   surround:句柄
+   @param   effect_type:
+   						EFFECT_3D_PANORAMA,             //3d全景
+    					EFFECT_3D_ROTATES,                  //3d环绕
+    					EFFECT_FLOATING_VOICE,              //流动人声
+    					EFFECT_GLORY_OF_KINGS,              //王者荣耀
+    					EFFECT_FOUR_SENSION_BATTLEFIELD,    //四季战场
+    					EFFECT_OFF,//原声
    @return
    @note
 */
 /*----------------------------------------------------------------------------*/
-void surround_switch_test(void *p)
+void surround_effect_switch(surround_hdl *surround, u32 effect_type)
 {
+#if AUDIO_SURROUND_CONFIG
+    if (surround) {
+        surround_update_parm parm = {0};
+        parm.rotatestep = 2;//旋转速度
+        parm.damping = 120;//高频衰减速度
+        parm.feedback = 110;//整体衰减速度
+        parm.roomsize = 128;//空间大小
+        if (EFFECT_OFF == effect_type) {
+            //中途关测试
+            /* u8 en = 0; */
+            /* audio_surround_parm_update(surround, effect_type, (surround_update_parm *)en); */
 
-    if (!p) {
-        return;
+            //此处关闭音效处理使用surround_type = 0的方式
+            u8 en = 1;
+            audio_surround_parm_update(surround, effect_type, (surround_update_parm *)en);
+            parm.surround_type = 0;
+            audio_surround_parm_update(surround, EFFECT_3D_PANORAMA, &parm);
+        } else {
+            //音效切换测试
+            u8 en = 1;
+            audio_surround_parm_update(surround, EFFECT_OFF, (surround_update_parm *)en);
+            if (effect_type == EFFECT_3D_PANORAMA) {
+                parm.surround_type = EFFECT_3D_TYPE1;
+                audio_surround_parm_update(surround, EFFECT_3D_PANORAMA, &parm);
+            } else {
+                audio_surround_parm_update(surround, effect_type, NULL);
+            }
+        }
     }
 
-    static u8 cnt_type = 0;
-    audio_surround_parm_update(p, cnt_type, NULL);
-    if (++cnt_type > EFFECT_FOUR_SENSION_BATTLEFIELD) {
-        cnt_type = EFFECT_3D_PANORAMA;
-    }
+#endif
 }
 
 /*----------------------------------------------------------------------------*/
@@ -1317,16 +1342,18 @@ void surround_switch_test(void *p)
 surround_hdl *surround_open_demo(u8 ch_num)
 {
     surround_hdl *surround = NULL;
+#if AUDIO_SURROUND_CONFIG
     surround_open_parm parm = {0};
-    parm.channel = ch_num;
-    surround = audio_surround_open(&parm);
-#if 0
-    if (surround) {
-        audio_surround_parm_update(surround, EFFECT_3D_PANORAMA, NULL);
+    if (ch_num == 1) {
+        ch_num = EFFECT_CH_L;//单声道时，默认做左声道
     }
-#endif
+    parm.channel = ch_num;
+    parm.surround_effect_type = EFFECT_3D_PANORAMA;//打开时默认使用3d全景音,使用者，根据需求修改
+    surround = audio_surround_open(&parm);
+
+    surround_effect_switch(surround, EFFECT_OFF);//不做处理,使用者根据需求是否关闭该动作
     clock_add(DEC_3D_CLK);
-    /* sys_timer_add(surround, surround_switch_test, 10000); */
+#endif
     return surround;
 }
 /*----------------------------------------------------------------------------*/
@@ -1338,13 +1365,33 @@ surround_hdl *surround_open_demo(u8 ch_num)
 /*----------------------------------------------------------------------------*/
 void surround_close(surround_hdl *surround)
 {
+#if AUDIO_SURROUND_CONFIG
     if (surround) {
         audio_surround_close(surround);
         surround = NULL;
     }
     clock_remove(DEC_3D_CLK);
+#endif
 }
 
+/*----------------------------------------------------------------------------*/
+/**@brief    虚拟低音参数更新例子
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+
+void vbass_switch(vbass_hdl *vbass, u32 vbass_switch)
+{
+#if AUDIO_VBASS_CONFIG
+    if (vbass) {
+        //关虚拟低音例子
+        u8 en = vbass_switch;
+        audio_vbass_parm_update(vbass, VBASS_SW, (void *)en);
+    }
+#endif
+}
 
 
 /*----------------------------------------------------------------------------*/
@@ -1357,19 +1404,21 @@ void surround_close(surround_hdl *surround)
 vbass_hdl *vbass_open_demo(u16 sample_rate, u8 ch_num)
 {
     vbass_hdl *vbass = NULL;
+
+#if AUDIO_VBASS_CONFIG
     vbass_open_parm parm = {0};
     parm.sr = sample_rate;
     parm.channel = ch_num;
     vbass = audio_vbass_open(&parm);
-#if 0
-    if (vbass) {
-        vbass_update_parm def_parm = {0};
-        def_parm.bass_f = 300;
-        def_parm.level = 8192;
-        audio_vbass_parm_update(vbass, 0, &def_parm);
-    }
-#endif
+
+    vbass_update_parm def_parm = {0};
+    def_parm.bass_f = 200;
+    def_parm.level = 8192;
+    audio_vbass_parm_update(vbass, VBASS_UPDATE_PARM, &def_parm);
     clock_add(DEC_VBASS_CLK);
+
+    vbass_switch(vbass, 0);//默认不做处理，使用者根据需要是否关闭该动作
+#endif
 
     return vbass;
 }
@@ -1383,9 +1432,104 @@ vbass_hdl *vbass_open_demo(u16 sample_rate, u8 ch_num)
 /*----------------------------------------------------------------------------*/
 void vbass_close_demo(vbass_hdl *vbass)
 {
+#if AUDIO_VBASS_CONFIG
     if (vbass) {
         audio_vbass_close(vbass);
         vbass = NULL;
     }
     clock_remove(DEC_VBASS_CLK);
+#endif
 }
+
+
+
+/*----------------------------------------------------------------------------*/
+/**@brief    环绕音效、虚拟低音切换例子
+   @param    eff_mode:
+			KARAOKE_SPK_OST,//原声
+			KARAOKE_SPK_DBB,//重低音
+			KARAOKE_SPK_SURROUND,//全景环绕
+			KARAOKE_SPK_3D,//3d环绕
+			KARAOKE_SPK_FLOW_VOICE,//流动人声
+			KARAOKE_SPK_KING,//王者荣耀
+			KARAOKE_SPK_WAR,//四季战场
+			KARAOKE_SPK_MAX,
+
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+void audio_bt_effect_switch(u8 eff_mode)
+{
+    if (!bt_a2dp_dec) {
+        return;
+    }
+    log_i("SPK eff***************:%d ", eff_mode);
+#if AUDIO_SURROUND_CONFIG
+    surround_hdl *surround = bt_a2dp_dec->surround;
+#if AUDIO_VBASS_CONFIG
+    vbass_hdl *vbass = bt_a2dp_dec->vbass;
+    if (eff_mode != KARAOKE_SPK_DBB) {
+        vbass_switch(vbass, 0);
+    }
+#endif
+    switch (eff_mode) {
+    case KARAOKE_SPK_OST://原声
+        surround_effect_switch(surround, EFFECT_OFF);
+        log_i("spk_OST\n");
+        break;
+    case KARAOKE_SPK_DBB://重低音
+        /* tone_play_index(IDEX_TONE_VABSS, 1); */
+        surround_effect_switch(surround, EFFECT_OFF);//这里要用回原声处理的地方不一样
+
+#if AUDIO_VBASS_CONFIG
+        vbass_switch(vbass, 1);
+#endif
+        log_i("spk_DDB\n");
+        break;
+    case KARAOKE_SPK_SURROUND://全景环绕
+        /* tone_play_index(IDEX_TONE_SURROUND, 1); */
+        surround_effect_switch(surround, EFFECT_3D_PANORAMA);
+        log_i("spk_SURRROUND\n");
+        break;
+    case KARAOKE_SPK_3D://3d旋转
+        /* tone_play_index(IDEX_TONE_3D, 1); */
+        surround_effect_switch(surround, EFFECT_3D_ROTATES);
+        log_i("spk_3D\n");
+        break;
+    case KARAOKE_SPK_FLOW_VOICE://流动人声
+        /* tone_play_index(IDEX_TONE_FLOW, 1); */
+        surround_effect_switch(surround, EFFECT_FLOATING_VOICE);
+        log_i("spk_FLOW\n");
+        break;
+    case KARAOKE_SPK_KING://王者荣耀
+        /* tone_play_index(IDEX_TONE_KING, 1); */
+        surround_effect_switch(surround, EFFECT_GLORY_OF_KINGS);
+        log_i("spk_KING\n");
+        break;
+    case KARAOKE_SPK_WAR://四季战场
+        /* tone_play_index(IDEX_TONE_WAR, 1); */
+        surround_effect_switch(surround, EFFECT_FOUR_SENSION_BATTLEFIELD);
+        log_i("spk_WAR\n");
+        break;
+    default:
+        log_i("spk_ERROR\n");
+        break;
+    }
+#endif
+}
+
+void audio_file_effect_switch(u8 eff_mode);
+//效果切换 测试
+void effect_test(void *p)
+{
+    static u8 cnt = 0;
+    audio_file_effect_switch(cnt);
+    audio_bt_effect_switch(cnt);
+    cnt++;
+    if (cnt == KARAOKE_SPK_MAX) {
+        cnt = 0;
+    }
+}
+
+

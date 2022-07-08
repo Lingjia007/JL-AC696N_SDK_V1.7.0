@@ -1,5 +1,4 @@
 
-
 rem @echo off
 
 @echo *****************************************************************
@@ -21,18 +20,24 @@ REM %OBJDUMP% -D -address-mask=0x1ffffff -print-dbg $1.elf > $1.lst
 
 
 %OBJCOPY% -O binary -j .overlay_aec %ELFFILE% aeco.bin
-%OBJCOPY% -O binary -j .overlay_wav %ELFFILE% wav.bin
-%OBJCOPY% -O binary -j .overlay_ape %ELFFILE% ape.bin
-%OBJCOPY% -O binary -j .overlay_flac %ELFFILE% flac.bin
-%OBJCOPY% -O binary -j .overlay_m4a %ELFFILE% m4a.bin
-%OBJCOPY% -O binary -j .overlay_amr %ELFFILE% amr.bin
-%OBJCOPY% -O binary -j .overlay_dts %ELFFILE% dts.bin
+%OBJCOPY% -O binary -j .overlay_wav %ELFFILE% wavo.bin
+%OBJCOPY% -O binary -j .overlay_ape %ELFFILE% apeo.bin
+%OBJCOPY% -O binary -j .overlay_flac %ELFFILE% flaco.bin
+%OBJCOPY% -O binary -j .overlay_m4a %ELFFILE% m4ao.bin
+%OBJCOPY% -O binary -j .overlay_amr %ELFFILE% amro.bin
+%OBJCOPY% -O binary -j .overlay_dts %ELFFILE% dtso.bin
 %OBJCOPY% -O binary -j .overlay_fm %ELFFILE% fmo.bin
 %OBJCOPY% -O binary -j .overlay_mp3 %ELFFILE% mp3o.bin
 %OBJCOPY% -O binary -j .overlay_wma %ELFFILE% wmao.bin
 
 
 remove_tailing_zeros -i aeco.bin -o aec.bin -mark ff
+remove_tailing_zeros -i wavo.bin -o wav.bin -mark ff
+remove_tailing_zeros -i apeo.bin -o ape.bin -mark ff
+remove_tailing_zeros -i flaco.bin -o flac.bin -mark ff
+remove_tailing_zeros -i m4ao.bin -o m4a.bin -mark ff
+remove_tailing_zeros -i amro.bin -o amr.bin -mark ff
+remove_tailing_zeros -i dtso.bin -o dts.bin -mark ff
 remove_tailing_zeros -i fmo.bin -o fm.bin -mark ff
 remove_tailing_zeros -i mp3o.bin -o mp3.bin -mark ff
 remove_tailing_zeros -i wmao.bin -o wma.bin -mark ff

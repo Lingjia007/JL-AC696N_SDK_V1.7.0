@@ -8,6 +8,7 @@
 enum {
     CMD_COMPLETE,
     CMD_RECVDATA,
+    CMD_RECVBYTE,
 };
 
 enum {
@@ -60,6 +61,11 @@ enum {
     HS_DELAY_16US,
 };
 
+//自定义指令
+enum {
+    CMD_USER = 0xC0,
+    /*可添加自定义指令*/
+};
 
 struct _hs_hdl {
     u32 port;
@@ -74,6 +80,7 @@ extern bool chargebox_api_write_read(u8 l_r, u8 *buf, u8 len, u8 timeout);
 extern void chargebox_api_init(const struct chargebox_platform_data *arg);
 extern void chargebox_api_uninit(void);
 extern void chargebox_api_set_baud(u8 l_r, u32 baudrate);
+extern void chargebox_api_shutdown_port(u8 l_r);
 extern void chargebox_api_close_port(u8 l_r);
 extern void chargebox_api_open_port(u8 l_r);
 extern void chargebox_api_reset(void);//左右耳掉线时调用

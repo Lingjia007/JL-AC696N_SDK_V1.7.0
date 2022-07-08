@@ -56,7 +56,7 @@ static void led7_show_pause(void *hd)
     dis->lock(0);
 }
 
-static void *ui_open_linein(void)
+static void *ui_open_linein(void *hd)
 {
     /* ui_set_auto_reflash(500);//设置主页500ms自动刷新 */
     return NULL;

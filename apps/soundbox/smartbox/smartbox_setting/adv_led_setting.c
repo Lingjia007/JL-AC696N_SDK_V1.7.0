@@ -1,18 +1,16 @@
 #include "app_config.h"
 #include "syscfg_id.h"
-#include "asm/pwm_led.h"
 #include "user_cfg.h"
-#include "ui_manage.h"
 #include "le_smartbox_module.h"
 
-#include "adv_led_setting.h"
-#include "smartbox_adv_common.h"
 #include "smartbox_setting_sync.h"
 #include "smartbox_setting_opt.h"
 
 //#if (SMART_BOX_EN && RCSP_SMARTBOX_ADV_EN)
 #if (SMART_BOX_EN)
 #if RCSP_ADV_LED_SET_ENABLE
+#include "asm/pwm_led.h"
+#include "ui_manage.h"
 
 enum ADV_LED_TYPE {
     ADV_LED_TYPE_ALL_OFF = 0x0,
@@ -22,6 +20,16 @@ enum ADV_LED_TYPE {
     ADV_LED_TYPE_BLUE_BREATHE,
     ADV_LED_TYPE_FAST_FLASH,
     ADV_LED_TYPE_SLOW_FLASH,
+};
+
+static u8 g_led_status[14] = {
+    0x01, 0x06, \
+    0x02, 0x05, \
+    0x03, 0x04, \
+    0x04, 0x00, \
+    0x05, 0x00, \
+    0x06, 0x00, \
+    0x07, 0x00
 };
 
 extern STATUS *get_led_config(void);
@@ -65,24 +73,25 @@ static u8 adv_led_value_conversion(u8 adv_led_opt)
 
 static void set_led_setting(u8 *led_setting_info)
 {
-    _s_info.led_status[2 * 0 + 1] = led_setting_info[0];
-    _s_info.led_status[2 * 1 + 1] = led_setting_info[1];
-    _s_info.led_status[2 * 2 + 1] = led_setting_info[2];
-    _s_info.led_status[2 * 3 + 1] = led_setting_info[3];
-    _s_info.led_status[2 * 4 + 1] = led_setting_info[4];
-    _s_info.led_status[2 * 5 + 1] = led_setting_info[5];
-    _s_info.led_status[2 * 6 + 1] = led_setting_info[6];
+    g_led_status[2 * 0 + 1] = led_setting_info[0];
+    g_led_status[2 * 1 + 1] = led_setting_info[1];
+    g_led_status[2 * 2 + 1] = led_setting_info[2];
+    g_led_status[2 * 3 + 1] = led_setting_info[3];
+    g_led_status[2 * 4 + 1] = led_setting_info[4];
+    g_led_status[2 * 5 + 1] = led_setting_info[5];
+    g_led_status[2 * 6 + 1] = led_setting_info[6];
 }
 
-static void get_led_setting(u8 *led_setting_info)
+static int get_led_setting(u8 *led_setting_info)
 {
-    led_setting_info[0] = _s_info.led_status[2 * 0 + 1];
-    led_setting_info[1] = _s_info.led_status[2 * 1 + 1];
-    led_setting_info[2] = _s_info.led_status[2 * 2 + 1];
-    led_setting_info[3] = _s_info.led_status[2 * 3 + 1];
-    led_setting_info[4] = _s_info.led_status[2 * 4 + 1];
-    led_setting_info[5] = _s_info.led_status[2 * 5 + 1];
-    led_setting_info[6] = _s_info.led_status[2 * 6 + 1];
+    led_setting_info[0] = g_led_status[2 * 0 + 1];
+    led_setting_info[1] = g_led_status[2 * 1 + 1];
+    led_setting_info[2] = g_led_status[2 * 2 + 1];
+    led_setting_info[3] = g_led_status[2 * 3 + 1];
+    led_setting_info[4] = g_led_status[2 * 4 + 1];
+    led_setting_info[5] = g_led_status[2 * 5 + 1];
+    led_setting_info[6] = g_led_status[2 * 6 + 1];
+    return 0;
 }
 
 // 1、写入VM
@@ -95,7 +104,7 @@ static void led_setting_sync(u8 *led_setting_info)
 {
 #if TCFG_USER_TWS_ENABLE
     if (get_bt_tws_connect_status()) {
-        update_smartbox_setting(BIT(ATTR_TYPE_LED_SETTING));
+        update_smartbox_setting(ATTR_TYPE_LED_SETTING);
     }
 #endif
 }
@@ -173,6 +182,29 @@ static void deal_led_setting(u8 *led_setting_info, u8 write_vm, u8 tws_sync)
     update_led_setting_state();
 }
 
+static int led_set_setting_extra_handle(void *setting_data, void *param)
+{
+    u8 dlen = *((u8 *)param);
+    u8 *led_setting_data = (u8 *) setting_data;
+    while (dlen >= 2) {
+        if (led_setting_data[0] == 0 || led_setting_data[0] > 7) {
+            return -1;
+        } else {
+            g_led_status[2 * (led_setting_data[0] - 1) + 1] = led_setting_data[1];
+        }
+        dlen -= 2;
+        led_setting_data += 2;
+    }
+    return 0;
+}
+
+static int led_get_setting_extra_handle(void *setting_data, void *param)
+{
+    int **setting_data_ptr = (int **)setting_data;
+    *setting_data_ptr = g_led_status;
+    return sizeof(g_led_status);
+}
+
 static SMARTBOX_SETTING_OPT adv_led_opt = {
     .data_len = 7,
     .setting_type = ATTR_TYPE_LED_SETTING,
@@ -185,6 +217,8 @@ static SMARTBOX_SETTING_OPT adv_led_opt = {
     .custom_setting_update = NULL,
     .custom_sibling_setting_deal = NULL,
     .custom_setting_release = NULL,
+    .set_setting_extra_handle = led_set_setting_extra_handle,
+    .get_setting_extra_handle = led_get_setting_extra_handle,
 };
 REGISTER_APP_SETTING_OPT(adv_led_opt);
 

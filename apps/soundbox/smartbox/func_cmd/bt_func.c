@@ -3,12 +3,10 @@
 #include "smartbox/function.h"
 #include "smartbox/config.h"
 #include "smartbox/event.h"
-#include "app_task.h"
 #include "app_action.h"
 
 #include "le_smartbox_module.h"
 #include "smartbox_music_info_setting.h"
-#include "btstack_3th_protocol_user.h"
 
 #if (SMART_BOX_EN)
 

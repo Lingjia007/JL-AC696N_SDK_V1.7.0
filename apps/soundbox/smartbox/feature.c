@@ -1,12 +1,9 @@
 #include "smartbox/config.h"
 #include "smartbox/feature.h"
 #include "btstack/avctp_user.h"
-#include "app_task.h"
 #include "smartbox/event.h"
 #include "custom_cfg.h"
-#include "btstack_3th_protocol_user.h"
-
-#include "app_main.h"
+#include "JL_rcsp_packet.h"
 
 #if (SMART_BOX_EN)
 
@@ -124,6 +121,7 @@ static u32 target_feature_dev_version(void *priv, u8 attr, u8 *buf, u16 buf_size
 {
     u32 rlen = 0;
     u16 ver = get_vid_pid_ver_from_cfg_file(GET_VER_FROM_EX_CFG);
+    ver = READ_BIG_U16(&ver);
     rlen = add_one_attr(buf, buf_size, offset, attr, (u8 *)&ver, sizeof(ver));
     return rlen;
 }
@@ -187,6 +185,8 @@ static u32 target_feature_pid_vid(void *priv, u8 attr, u8 *buf, u16 buf_size, u3
     u16 pvid[2] = {0};
     pvid[0] =  get_vid_pid_ver_from_cfg_file(GET_VID_FROM_EX_CFG);
     pvid[1] =  get_vid_pid_ver_from_cfg_file(GET_PID_FROM_EX_CFG);
+    pvid[0] = READ_BIG_U16(&pvid[0]);
+    pvid[1] = READ_BIG_U16(&pvid[1]);
     rlen = add_one_attr(buf, buf_size, offset, attr, (u8 *)&pvid, sizeof(pvid));
     return rlen;
 }
@@ -275,9 +275,10 @@ static u32 target_feature_md5_game_support(void *priv, u8 attr, u8 *buf, u16 buf
     }
 
     u32 rlen = 0;
-#if (UPDATE_MD5_ENABLE)
-    u8 md5_support = UPDATE_MD5_ENABLE;
-
+    u8 md5_support = 0;
+    if (md5_support) {
+        md5_support = UPDATE_MD5_ENABLE;
+    }
     /* if(get_work_setting() == 2) */
     if (smart->game_mode_en) {
         md5_support |= BIT(1);
@@ -285,8 +286,15 @@ static u32 target_feature_md5_game_support(void *priv, u8 attr, u8 *buf, u16 buf
     if (smart->find_dev_en) {
         md5_support |= BIT(2);
     }
-    rlen = add_one_attr(buf, buf_size, offset,  attr, &md5_support, 1);
-#endif
+    if (smart->karaoke_en) {
+        md5_support |= BIT(3);
+    }
+    if (smart->sound_effects_disable) {
+        md5_support |= BIT(4);
+    }
+    if (md5_support) {
+        rlen = add_one_attr(buf, buf_size, offset,  attr, &md5_support, 1);
+    }
 
     return rlen;
 }

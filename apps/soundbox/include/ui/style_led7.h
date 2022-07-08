@@ -87,7 +87,7 @@ enum {
 //=================================================================================//
 struct ui_dis_api {
     int ui;
-    void *(*open)();
+    void *(*open)(void *hd);
     void (*ui_main)(void *hd, void *private);
     int (*ui_user)(void *hd, void *private, int menu, int arg);
     void (*close)(void *hd, void *private);

@@ -121,6 +121,12 @@ SDP_RECORD_HANDLER_REGISTER(pbap_sdp_record_item) = {
 const u8 hid_conn_depend_on_dev_company = 1;
 const u8 sdp_get_remote_pnp_info = 0;
 
+#if (TCFG_BLE_DEMO_SELECT == DEF_BLE_DEMO_ADV)
+const u8 adt_profile_support = 1;
+#else
+const u8 adt_profile_support = 0;
+#endif
+
 #if (TCFG_BD_NUM == 2)
 const u8 a2dp_mutual_support = 1;
 const u8 more_addr_reconnect_support = 1;
@@ -139,10 +145,11 @@ const u8 more_avctp_cmd_support = 0;
 #if TCFG_USER_EMITTER_ENABLE
 const u8 hci_inquiry_support = 1;
 const u8 btstack_emitter_support  = 1;  /*定义用于优化代码编译*/
+const u8 emitter_hfp_hf_support = 1;
 extern const u8 sdp_a2dp_source_service_data[];
 
 #if (USER_SUPPORT_PROFILE_A2DP==0)
-u8 a2dp_profile_support = 1;
+u8 a2dp_profile_support = 2;
 #endif
 
 SDP_RECORD_HANDLER_REGISTER(a2dp_src_sdp_record_item) = {
@@ -170,4 +177,5 @@ u8 btstack_tws_debug_enable = 0xf;*/
 #else
 const u8 btstack_emitter_support  = 1;  /*定义用于优化代码编译*/
 const u8 a2dp_mutual_support = 1;
+const u8 adt_profile_support = 0;
 #endif

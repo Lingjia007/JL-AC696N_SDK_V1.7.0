@@ -66,7 +66,7 @@ static void led7_fm_show_station(void *hd, u32 arg)
 }
 
 
-static void *ui_open_fm(void)
+static void *ui_open_fm(void *hd)
 {
     return NULL;
 }

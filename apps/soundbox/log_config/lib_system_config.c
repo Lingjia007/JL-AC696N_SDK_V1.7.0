@@ -25,6 +25,25 @@ const int config_asser         = 0;
 #else
 const int config_asser         = 1;
 #endif
+
+//================================================//
+//                  SDFILE 精简使能               //
+//================================================//
+#ifdef CONFIG_SOUNDBOX_FLASH_256K
+const int SDFILE_VFS_REDUCE_ENABLE = 1;
+#else
+const int SDFILE_VFS_REDUCE_ENABLE = 0;
+#endif
+
+//================================================//
+//                  FLASH FAT管理使能             //
+//================================================//
+#ifdef  TCFG_VIRFAT_FLASH_SIMPLE
+const int VIRFAT_FLASH_ENABLE = 1;
+#else
+const int VIRFAT_FLASH_ENABLE = 0;
+#endif
+
 /**
  * @brief Log (Verbose/Info/Debug/Warn/Error)
  */

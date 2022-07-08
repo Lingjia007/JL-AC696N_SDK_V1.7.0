@@ -1,16 +1,15 @@
-#include "app_config.h"
-
+#include "smartbox/config.h"
 #include "smartbox_setting_opt.h"
 #include "smartbox_setting_sync.h"
+#include "smartbox_rcsp_manage.h"
 #include "btstack/avctp_user.h"
 #include "bt_tws.h"
 
-#include "smartbox_bt_manage.h"
-#include "smartbox_rcsp_manage.h"
 
 #if (SMART_BOX_EN)
 
 static SMARTBOX_SETTING_OPT *g_opt_link_head = NULL;
+static u32 g_opt_total_size = 0;
 
 int register_smartbox_setting_opt_setting(void *opt_param)
 {
@@ -32,22 +31,15 @@ int register_smartbox_setting_opt_setting(void *opt_param)
     return -1;
 }
 
-static u32 setting_event_flag = (u32) - 1;
-static void set_setting_event_flag(u32 flag)
-{
-    setting_event_flag = flag;
-}
-
-static u32 get_setting_event_flag(void)
-{
-    return setting_event_flag;
-}
-
 static u8 deal_setting_string_item(u8 *des, u8 *src, u8 src_len, u8 type)
 {
-    des[0] = type;
-    memcpy(des + 1, src, src_len);
-    return src_len + sizeof(type);
+    u8 offset = 0;
+    if (src_len) {
+        des[offset++] = type;
+        memcpy(des + offset, src, src_len);
+        offset += src_len;
+    }
+    return offset;
 }
 
 u8 smartbox_read_data_from_vm(u8 syscfg_id, u8 *buf, u8 buf_len)
@@ -68,13 +60,15 @@ u8 smartbox_read_data_from_vm(u8 syscfg_id, u8 *buf, u8 buf_len)
     return 0;
 }
 
-static u32 g_opt_total_size = 0;
 void smart_setting_init(void)
 {
     SMARTBOX_SETTING_OPT *opt = g_opt_link_head;
     u32 opt_total_size = 0;
     while (opt) {
-        u8 *data = zalloc(opt->data_len);
+        u8 *data = NULL;
+        if (opt->data_len) {
+            data = zalloc(opt->data_len);
+        }
         if (opt->custom_setting_init) {
             opt->custom_setting_init();
         } else if (smartbox_read_data_from_vm(opt->syscfg_id, data, opt->data_len)) {
@@ -87,7 +81,9 @@ void smart_setting_init(void)
         if (data) {
             free(data);
         }
-        opt_total_size += (opt->data_len + 1);
+        if (opt->data_len) {
+            opt_total_size += (opt->data_len + 1);
+        }
         opt = opt->next;
     }
 
@@ -96,17 +92,23 @@ void smart_setting_init(void)
     }
 }
 
-// type : 0 ~ 8
-// mode : 0 - 从vm读出并更新全局变量数据 // 1 - 同步
-void update_smartbox_setting(u16 type)
+void update_smartbox_setting(u8 type)
 {
-    u8 offset = 1;
-    u8 *setting_to_sync = zalloc(g_opt_total_size);
+    u16 offset = sizeof(u16);
+    u8 *setting_to_sync = NULL;
+    if (g_opt_total_size) {
+        setting_to_sync = zalloc(g_opt_total_size);
+    } else {
+        return;
+    }
     SMARTBOX_SETTING_OPT *opt = g_opt_link_head;
 
     while (opt) {
-        if (type & BIT(opt->setting_type)) {
-            u8 *data = zalloc(opt->data_len);
+        if (((u8) - 1 == type) || (type == opt->setting_type)) {
+            u8 *data = NULL;
+            if (opt->data_len) {
+                data = zalloc(opt->data_len);
+            }
             if (opt->custom_setting_update)	{
                 opt->custom_setting_update(data);
             } else if (opt->get_setting) {
@@ -120,9 +122,9 @@ void update_smartbox_setting(u16 type)
         opt = opt->next;
     }
 
-    if (offset > 1) {
-        setting_to_sync[0] = offset;
-        if (type == ((u16) - 1)) {
+    if (offset > sizeof(u16)) {
+        memcpy(setting_to_sync, &offset, sizeof(offset));
+        if (((u8) - 1) == type) {
             tws_api_send_data_to_sibling(setting_to_sync, offset, TWS_FUNC_ID_ADV_SETTING_SYNC);
             tws_api_sync_call_by_uuid(TWS_FUNC_APP_OPT_UUID, APP_OPT_SYNC_CMD_APP_RESET_LED_UI, 300);
         } else {
@@ -141,10 +143,10 @@ void update_smartbox_setting(u16 type)
 void deal_sibling_setting(u8 *buf)
 {
     u8 type;
-    u8 len = buf[0];
-    u8 offset = 1;
+    u16 len = 0;
+    memcpy(&len, buf, sizeof(len));
+    u16 offset = sizeof(len);
     u8 *data;
-    set_setting_event_flag(0);
     while (offset < len) {
         type = buf[offset++];
         data = buf + offset;
@@ -157,7 +159,7 @@ void deal_sibling_setting(u8 *buf)
                     opt->set_setting(data);
                 }
                 offset += opt->data_len;
-                set_setting_event_flag(get_setting_event_flag() | BIT(type));
+                opt->need_opt = true;
                 break;
             }
             opt = opt->next;
@@ -171,38 +173,59 @@ void update_info_from_vm_info(void)
 {
     SMARTBOX_SETTING_OPT *opt = g_opt_link_head;
     while (opt) {
-        if (get_setting_event_flag() & BIT(opt->setting_type)) {
+        if (opt->need_opt) {
             if (opt->custom_vm_info_update) {
                 opt->custom_vm_info_update();
             } else if (opt->deal_opt_setting) {
                 opt->deal_opt_setting(NULL, 1, 0);
             }
-        }
-        opt = opt->next;
-    }
-    set_setting_event_flag(0);
-}
-
-void set_smartbox_opt_setting(u16 setting_type, u8 *data)
-{
-    SMARTBOX_SETTING_OPT *opt = g_opt_link_head;
-    while (opt) {
-        if (opt->setting_type == setting_type && opt->deal_opt_setting) {
-            opt->deal_opt_setting(data, 1, 1);
+            opt->need_opt = false;
         }
         opt = opt->next;
     }
 }
 
-void get_smartbox_opt_setting(u16 setting_type, u8 *data)
+SMARTBOX_SETTING_OPT *get_smartbox_setting_opt_hdl(u16 setting_type)
 {
     SMARTBOX_SETTING_OPT *opt = g_opt_link_head;
     while (opt) {
-        if (opt->setting_type == setting_type && opt->get_setting) {
-            opt->get_setting(data);
+        if (opt->setting_type == setting_type) {
+            return opt;
         }
         opt = opt->next;
     }
+    return NULL;
+}
+
+void set_smartbox_opt_setting(SMARTBOX_SETTING_OPT *setting_opt_hdl, u8 *data)
+{
+    if (setting_opt_hdl && setting_opt_hdl->deal_opt_setting) {
+        setting_opt_hdl->deal_opt_setting(data, 1, 1);
+    }
+}
+
+int get_smartbox_opt_setting(SMARTBOX_SETTING_OPT *setting_opt_hdl, u8 *data)
+{
+    if (setting_opt_hdl && setting_opt_hdl->get_setting) {
+        return setting_opt_hdl->get_setting(data);
+    }
+    return 0;
+}
+
+int set_setting_extra_handle(SMARTBOX_SETTING_OPT *setting_opt_hdl, void *setting_data, void *param)
+{
+    if (setting_opt_hdl && setting_opt_hdl->set_setting_extra_handle) {
+        return setting_opt_hdl->set_setting_extra_handle(setting_data, param);
+    }
+    return -1;
+}
+
+int get_setting_extra_handle(SMARTBOX_SETTING_OPT *setting_opt_hdl, void *setting_data, void *param)
+{
+    if (setting_opt_hdl && setting_opt_hdl->get_setting_extra_handle) {
+        return setting_opt_hdl->get_setting_extra_handle(setting_data, param);
+    }
+    return 0;
 }
 
 void smartbox_opt_release(void)
@@ -214,6 +237,20 @@ void smartbox_opt_release(void)
         }
         opt = opt->next;
     }
+}
+
+int smartbox_opt_key_event_update(int event, void *param)
+{
+    SMARTBOX_SETTING_OPT *opt = g_opt_link_head;
+    while (opt) {
+        if (opt->custom_setting_key_event_update) {
+            if (opt->custom_setting_key_event_update(event, param)) {
+                return true;
+            }
+        }
+        opt = opt->next;
+    }
+    return false;
 }
 
 #if 1//RCSP_SMARTBOX_ADV_EN

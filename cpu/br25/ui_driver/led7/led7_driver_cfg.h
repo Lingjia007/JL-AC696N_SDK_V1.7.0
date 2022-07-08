@@ -3,6 +3,7 @@
 
 
 #if TCFG_UI_LED7_ENABLE
+#define AT_LED_CONST             AT(.LED_const)
 //LED7真值表选择
 //7脚LED7
 // #define UI_LED7_PIN7_TRUE_TABLE1
@@ -28,6 +29,7 @@
 */
 
 // 7断数码管通用数字类转换表
+AT_LED_CONST
 static const struct seg2pin led7_digit_seg2pin[28] = {
 //pinH, pinL
     {0, 1}, //1A
@@ -64,6 +66,7 @@ static const struct seg2pin led7_digit_seg2pin[28] = {
 };
 
 // 数码管字母类转换表
+AT_LED_CONST
 static const struct icon_seg2pin led7_icon_seg2pin[] = {
     //icon       pinH, pinL
     {LED7_CHARGE, 	{6, 0}},
@@ -90,6 +93,7 @@ static const struct icon_seg2pin led7_icon_seg2pin[] = {
 6  1F   SD    3D    3G    X     X     X */
 
 // 7断数码管通用数字类转换表
+AT_LED_CONST
 static const struct seg2pin led7_digit_seg2pin[28] = {
 //pinH, pinL
     {1, 0}, //1A
@@ -126,6 +130,7 @@ static const struct seg2pin led7_digit_seg2pin[28] = {
 };
 
 // 数码管字母类转换表
+AT_LED_CONST
 static const struct icon_seg2pin led7_icon_seg2pin[] = {
     //icon       	pinH, pinL
     {LED7_PLAY, 	{3, 1}},
@@ -153,6 +158,7 @@ static const struct icon_seg2pin led7_icon_seg2pin[] = {
 //(H)
 
 // 7断数码管通用数字类转换表
+AT_LED_CONST
 static const struct seg2pin led7_digit_seg2pin[28] = {
 //pinH, pinL
     {0, 1}, //1A
@@ -189,6 +195,7 @@ static const struct seg2pin led7_digit_seg2pin[28] = {
 };
 
 // 数码管字母类转换表
+AT_LED_CONST
 static const struct icon_seg2pin led7_icon_seg2pin[] = {
     //icon       	pinH, pinL
     {LED7_PLAY, 	{2, 5}},
@@ -216,6 +223,7 @@ COM4  	AUX  FM    USB   SD    :     WMA   MP3
 */
 
 // 7断数码管通用数字类转换表
+AT_LED_CONST
 static const struct seg2pin led7_digit_seg2pin[28] = {
 //comH, segL
     {0, 0}, //1A
@@ -252,6 +260,7 @@ static const struct seg2pin led7_digit_seg2pin[28] = {
 };
 
 //数码管字母类转换表
+AT_LED_CONST
 static const struct icon_seg2pin led7_icon_seg2pin[] = {
     //icon       comH, segL
     {LED7_AUX, 		{4, 0}},
@@ -276,6 +285,7 @@ COM5  	CLK2 BT    :     BAT1  BAT2  BAT3  BAT4
 */
 
 // 7断数码管通用数字类转换表
+AT_LED_CONST
 static const struct seg2pin led7_digit_seg2pin[28] = {
 //comL, segH
     {0, 0}, //1A
@@ -312,6 +322,7 @@ static const struct seg2pin led7_digit_seg2pin[28] = {
 };
 
 //数码管字母类转换表
+AT_LED_CONST
 static const struct icon_seg2pin led7_icon_seg2pin[] = {
     //icon          comL, segH
     {LED7_AUX, 		{4, 2}},

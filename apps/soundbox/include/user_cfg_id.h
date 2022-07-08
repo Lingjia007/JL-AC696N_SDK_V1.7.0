@@ -4,7 +4,7 @@
 //=================================================================================//
 //                            与APP CASE相关配置项[1 ~ 60]                         //
 //=================================================================================//
-// #define 	VM_FM_EMITTER_FREQ				 1
+#define 	VM_FM_EMITTER_FREQ				 1
 // #define 	VM_FM_EMITTER_DIG_VOL		 	 2
 // #define 	VM_MUSIC_LAST_DEV	    		 3
 // #define 	VM_WAKEUP_PND					 4
@@ -39,6 +39,8 @@
 #define     VM_ALARM_RING_NAME_2             32
 #define     VM_ALARM_RING_NAME_3             33
 #define     VM_ALARM_RING_NAME_4             34
+#define     VM_COLOR_LED_SETTING			 35
+#define     VM_KARAOKE_EQ_SETTING			 36
 
 // #define 	CFG_FLASH_BREAKPOINT			 29
 // #define 	CFG_USB_BREAKPOINT				 30
@@ -48,7 +50,7 @@
 // #define 	CFG_FM_RECEIVER_INFO			 34
 // #define 	CFG_FM_TRANSMIT_INFO			 35
 // #define 	CFG_AAP_MODE_INFO				 36
-// #define     CFG_UI_SYS_INFO					 37
+#define     CFG_UI_SYS_INFO					 37
 //
 //
 //
@@ -117,7 +119,7 @@
 #define 	CFG_REMOTE_DN_17		    186
 #define 	CFG_REMOTE_DN_18		    187
 #define 	CFG_REMOTE_DN_19		    188
-
+#define		CFG_MUSIC_MODE				189
 
 #endif//(VM_ITEM_MAX_NUM > 128)
 

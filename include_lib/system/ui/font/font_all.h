@@ -15,6 +15,7 @@ typedef struct {
 #define FONT_SHOW_PIXEL   		0x02
 #define FONT_SHOW_MULTI_LINE 	0x04 /* 显示多行文本(默认显示一行) */
 #define FONT_SHOW_SCROLL    	0x08 /* 滚动显示*/
+#define FONT_HIGHLIGHT_SCROLL 	0x10 /* 高亮滚动显示*/
 #define FONT_DEFAULT			(FONT_SHOW_PIXEL)
 
 #define FONT_ENCODE_ANSI		0x00

@@ -246,11 +246,21 @@ static void audio_pc_check_timer(void *priv)
             cnt++;
         }
         if (cnt == 5) {
+#if TCFG_DEC2TWS_ENABLE
+            if (uac_dec->pcm_dec.dec_no_out_sound) {
+                localtws_decoder_pause(1);
+            }
+#endif
             audio_mixer_ch_pause(&uac_dec->mix_ch, 1);
             audio_decoder_resume_all(&decode_task);
         }
     } else {
         if (cnt > 4) {
+#if TCFG_DEC2TWS_ENABLE
+            if (uac_dec->pcm_dec.dec_no_out_sound) {
+                localtws_decoder_pause(0);
+            }
+#endif
             audio_mixer_ch_pause(&uac_dec->mix_ch, 0);
             audio_decoder_resume_all(&decode_task);
         }
@@ -258,6 +268,30 @@ static void audio_pc_check_timer(void *priv)
     }
 }
 
+static int audio_pc_input_sample_rate(void *priv)
+{
+    struct uac_dec_hdl *dec = (struct uac_dec_hdl *)priv;
+    int sample_rate = uac_speaker_stream_sample_rate();
+    int buf_size = uac_speaker_stream_size();
+#if TCFG_PCM_ENC2TWS_ENABLE
+    if (dec->pcm_dec.dec_no_out_sound) {
+        /*TWS的上限在uac输入buffer，下限在tws push buffer*/
+        if (buf_size >= uac_speaker_stream_length() / 2) {
+            sample_rate += (sample_rate * 1 / 10000);
+        } else if (tws_api_local_media_trans_check_ready_total() < 1024) {
+            sample_rate -= (sample_rate * 1 / 10000);
+        }
+        return sample_rate;
+    }
+#endif
+    if (buf_size >= (uac_speaker_stream_length() * 3 / 4)) {
+        sample_rate += (sample_rate * 5 / 10000);
+    }
+    if (buf_size <= (uac_speaker_stream_length() / 4)) {
+        sample_rate -= (sample_rate * 5 / 10000);
+    }
+    return sample_rate;
+}
 
 /*----------------------------------------------------------------------------*/
 /**@brief    uac解码开始
@@ -304,18 +338,13 @@ static int uac_audio_start(void)
     }
 #endif
 
+    if (!dec->pcm_dec.dec_no_out_sound) {
+        audio_mode_main_dec_open(AUDIO_MODE_MAIN_STATE_DEC_PC);
+    }
+
     // 设置叠加功能
     audio_mixer_ch_open_head(&dec->mix_ch, p_mixer);
-    if (dec->pcm_dec.dec_no_out_sound) {
-        audio_mixer_ch_set_src(&dec->mix_ch, 1, 0);
-    } else {
-        struct audio_mixer_ch_sync_info info = {0};
-        info.priv = dec;
-        info.get_total = uac_dec_get_total;
-        info.get_size = uac_dec_get_size;
-        audio_mixer_ch_set_sync(&dec->mix_ch, &info, 1, 1);
-    }
-    /* audio_mixer_ch_set_no_wait(&dec->mix_ch, 1, 10); // 超时自动丢数 */
+    audio_mixer_ch_follow_resample_enable(&dec->mix_ch, dec, audio_pc_input_sample_rate);
     dec->eq_drc = pc_eq_drc_open(dec->pcm_dec.sample_rate, dec->pcm_dec.output_ch_num);
     // 数据流串联
     struct audio_stream_entry *entries[8] = {NULL};
@@ -346,7 +375,7 @@ static int uac_audio_start(void)
     if (err) {
         goto __err3;
     }
-    dec->check_data_timer = sys_hi_timer_add(NULL, audio_pc_check_timer, 5);
+    /*dec->check_data_timer = sys_hi_timer_add(NULL, audio_pc_check_timer, 5);*/
     clock_set_cur();
     return 0;
 
@@ -441,6 +470,7 @@ static int usb_audio_play_open(void *_info)
     dec->pcm_dec.sample_rate = (u32)_info & 0xFFFFFF;
     dec->pcm_dec.ch_num = (u32)_info >> 24;
     dec->pcm_dec.output_ch_num = audio_output_channel_num();
+    dec->pcm_dec.output_ch_type = audio_output_channel_type();
     printf("usb_audio_play_open sr:%d ch:%d\n", dec->pcm_dec.sample_rate, dec->pcm_dec.ch_num);
     set_uac_speaker_rx_handler(dec, uac_speaker_stream_rx_handler);
     dec->wait.priority = 2;
@@ -548,7 +578,8 @@ static int usb_device_event_handler(u8 event, int value)
         usb_audio_mic_set_gain(value);
         break;
     case USB_AUDIO_SET_PLAY_VOL:
-        app_audio_set_volume(APP_AUDIO_STATE_MUSIC, value & 0xffff, 1);
+        value = uac_vol_switch(value & 0xffff);  //left ch volume
+        app_audio_set_volume(APP_AUDIO_STATE_MUSIC, value, 1);
 #if (TCFG_DEC2TWS_ENABLE)
         bt_tws_sync_volume();
 #endif
@@ -571,19 +602,10 @@ static int usb_device_event_handler(u8 event, int value)
    @note
 */
 /*----------------------------------------------------------------------------*/
-static void usb_audio_event_handler(struct sys_event *event, void *priv)
+static void usb_audio_event_handler(struct sys_event *event)
 {
-    switch (event->type) {
-    case SYS_DEVICE_EVENT:
-        if ((u32)event->arg == DEVICE_EVENT_FROM_UAC) {
-            log_d("usb device event : %d %x\n", event->u.dev.event, event->u.dev.value);
-            usb_device_event_handler(event->u.dev.event, event->u.dev.value);
-        }
-        return;
-    default:
-        break;
-    }
-    return;
+    log_d("usb device event : %d %x\n", event->u.dev.event, event->u.dev.value);
+    usb_device_event_handler(event->u.dev.event, event->u.dev.value);
 }
 
 /*----------------------------------------------------------------------------*/
@@ -610,7 +632,8 @@ int usb_audio_demo_init(void)
     int err = 0;
 
     audio_dev_init();
-    sys_event_id = register_sys_event_handler(SYS_ALL_EVENT, 2, NULL, usb_audio_event_handler);
+    register_sys_event_handler(SYS_DEVICE_EVENT, DEVICE_EVENT_FROM_UAC, 2,
+                               usb_audio_event_handler);
 
     return 0;
 }
@@ -624,12 +647,9 @@ int usb_audio_demo_init(void)
 /*----------------------------------------------------------------------------*/
 void usb_audio_demo_exit(void)
 {
-    if (sys_event_id) {
-        unregister_sys_event_handler(sys_event_id);
-        sys_event_id = 0;
-        usb_audio_play_close(NULL);
-        usb_audio_mic_close(NULL);
-    }
+    unregister_sys_event_handler(usb_audio_event_handler);
+    usb_audio_play_close(NULL);
+    usb_audio_mic_close(NULL);
 }
 /*----------------------------------------------------------------------------*/
 /**@brief    pc模式 eq drc 打开
@@ -655,7 +675,6 @@ void *pc_eq_drc_open(u16 sample_rate, u8 ch_num)
 #endif
 
 
-
     if (effect_parm.eq_en) {
         effect_parm.async_en = 1;
         effect_parm.out_32bit = 1;
@@ -664,6 +683,9 @@ void *pc_eq_drc_open(u16 sample_rate, u8 ch_num)
     }
 
     effect_parm.eq_name = song_eq_mode;
+#if TCFG_EQ_DIVIDE_ENABLE
+    effect_parm.divide_en = 1;
+#endif
 
 
     effect_parm.ch_num = ch_num;

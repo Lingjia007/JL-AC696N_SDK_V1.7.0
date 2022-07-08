@@ -1,6 +1,5 @@
 #include "app_config.h"
 #include "smartbox_setting_sync.h"
-#include "smartbox_adv_common.h"
 #include "smartbox_setting_opt.h"
 #include "adv_time_stamp_setting.h"
 

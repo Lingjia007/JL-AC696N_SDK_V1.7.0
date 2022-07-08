@@ -8,7 +8,9 @@
 #include "media/audio_decoder.h"
 
 // 写入spdif数据
-int spdif_dec_write_data(s16 *data, int len);
+// int spdif_dec_write_data(s16 *data, int len);
+int spdif_dec_write_data(void *data, int len);
+void spdif_init(void);
 int spdif_dec_start(void);
 int spdif_dec_stop(void);
 int spdif_dec_open(struct audio_fmt fmt);

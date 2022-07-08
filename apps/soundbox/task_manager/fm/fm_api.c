@@ -19,6 +19,7 @@
 #include "bt/bt_tws.h"
 #include "ui/ui_style.h"
 #include "audio_dec/audio_dec_fm.h"
+#include "fm/fm_inside/fm_inside.h"
 
 #define LOG_TAG_CONST       APP_FM
 #define LOG_TAG             "[APP_FM]"
@@ -61,6 +62,7 @@ struct fm_opr {
     u16 fm_freq_channel_cur;//当前的台号,从1计算
     u16 fm_total_channel;//总共台数
     s16 scan_fre;//搜索过程的虚拟频率,因为--会少于0，使用带符号
+    u16 fm_freq_temp;		// 这是虚拟频率,从1计算  real_freq = fm_freq_cur + 874，用来做记录
 };
 
 #define  SCANE_ALL         (0x01)
@@ -220,6 +222,13 @@ static void __fm_scan_all(void)
     if (__this->scan_fre > VIRTUAL_FREQ(REAL_FREQ_MAX)) {
         __this->scan_fre = VIRTUAL_FREQ(REAL_FREQ_MIN);
         fm_app_mute(1);
+
+        if (__this->fm_freq_channel_cur) { //搜索到台就自动跳转1第一台
+            __this->fm_freq_cur = get_fre_via_channel(1);
+        } else {
+            __this->fm_freq_cur = 1;    //搜索不了就默认第一个
+        }
+
         fm_manage_set_fre(REAL_FREQ(__this->fm_freq_cur));
         __this->scan_flag = 0;
         fm_app_mute(0);
@@ -239,6 +248,7 @@ static void __fm_scan_all(void)
         __fm_ui_show_station();
         fm_app_mute(0);
     } else {
+        __this->fm_freq_cur  = __this->scan_fre;
         sys_timeout_add(NULL, __fm_scan_all, 20);
 
         __fm_ui_reflash_main();
@@ -276,8 +286,9 @@ static void __fm_semi_scan(void)//半自动收台
     }
 
 
-    if (__this->scan_fre == __this->fm_freq_cur) {
+    if (__this->scan_fre == __this->fm_freq_temp) {
         fm_app_mute(1);
+        __this->fm_freq_cur = __this->fm_freq_temp;
         fm_manage_set_fre(REAL_FREQ(__this->fm_freq_cur));
         fm_app_mute(0);
         __this->scan_flag = 0;
@@ -300,6 +311,7 @@ static void __fm_semi_scan(void)//半自动收台
         return;
     } else {
         __fm_ui_reflash_main();
+        __this->fm_freq_cur  = __this->scan_fre; //影响半自动搜台结束条件,先进行注释,app问题要重新解决
         sys_timeout_add(NULL, __fm_semi_scan, 20);
     }
 
@@ -329,6 +341,7 @@ void fm_scan_up()//半自动收台
     }
     __this->scan_fre =  __this->fm_freq_cur;
     __this->scan_flag = SEMI_SCANE_UP;
+    __this->fm_freq_temp = __this->fm_freq_cur;
     __fm_reverb_pause();
     fm_app_mute(1);
 
@@ -348,6 +361,7 @@ void fm_scan_down()//半自动收台
     }
     __this->scan_fre = __this->fm_freq_cur;
     __this->scan_flag = SEMI_SCANE_DOWN;
+    __this->fm_freq_temp = __this->fm_freq_cur;
 
     __fm_reverb_pause();
     fm_app_mute(1);
@@ -360,16 +374,25 @@ void fm_scan_down()//半自动收台
 
 }
 
+void fm_scan_stop(void)
+{
+    if (__this && __this->scan_flag) {
+        __this->scan_flag = 0;
+        os_time_dly(1);
+        __set_fm_station();
+        __fm_reverb_resume();
+    }
+}
 
 void fm_scan_all()
 {
     log_info("KEY_FM_SCAN_ALL\n");
-    if (!__this || __this->scan_flag) {
-        log_info("KEY_FM_SCAN_ALL\n");
-        __this->scan_flag = 0;
-        os_time_dly(1);
-        fm_app_mute(0);
-        __fm_reverb_resume();
+    if (!__this) {
+        return;
+    }
+
+    if (__this->scan_flag) {
+        fm_scan_stop();
         return;
     }
 
@@ -620,17 +643,16 @@ void fm_sel_station(u8 channel)
 
 u8 fm_set_fre(u16 fre)
 {
-    u8 ret = 0;
     if (!__this) {
-        return 0;
+        return -1;
     }
 
-    if ((fre < 875) || (fre > 1080)) {
-        return ret;
+    if ((fre < REAL_FREQ_MIN) || (fre > REAL_FREQ_MAX)) {
+        return -1;
     }
-    __this->fm_freq_cur = fre;
+    __this->fm_freq_cur = VIRTUAL_FREQ(fre);
     __set_fm_frq();
-    return ret;
+    return 0;
 }
 
 u8 get_fm_scan_status(void)
@@ -638,4 +660,37 @@ u8 get_fm_scan_status(void)
     return __this->scan_flag;
 }
 
+//FM发射模式下扫描强台，避开强台发射
+//在最低优先级的线程运行、关闭解调、关闭FM解码
+void txmode_fm_inside_freq_scan(void)
+{
+    u16 scan_cnt = 0;
+    fm_vm_check();
+    fm_inside_init(NULL);//初始化FM模块
+    save_scan_freq_org(REAL_FREQ_MIN * 10); //搜台的起始频点
+    for (scan_cnt = 1; scan_cnt <= MAX_CHANNEL; scan_cnt++) {
+        wdt_clear();//搜台时间较长，每次切频点要清看门狗
+        if (fm_inside_set_fre(NULL, REAL_FREQ(scan_cnt))) {  //真 判为有台
+            save_fm_point(REAL_FREQ(scan_cnt));//保存频点到VM
+
+            //REAL_FREQ(scan_cnt) * 10 ---->87.5M对应87500
+            printf("get_freq = %d\n", REAL_FREQ(scan_cnt) * 10);
+        }
+    }
+    fm_inside_powerdown(NULL);//关闭FM模块
+}
+
+//FM发射模式下获取扫描到的强台
+//REAL_FREQ(get_fre_via_channel(freq_channel)) * 10 ---->87.5M对应87500
+void txmode_fm_inside_freq_get(void)
+{
+    u16 freq_channel = 0;
+    FM_INFO info;
+    fm_vm_check();
+    fm_read_info(&info);//读取扫完台的信息
+    for (freq_channel = 1; freq_channel < info.total_chanel; freq_channel++) {
+        printf("freq_channel_%d : %dKHz\n", freq_channel,
+               REAL_FREQ(get_fre_via_channel(freq_channel)) * 10);
+    }
+}
 #endif

@@ -6,15 +6,21 @@
 #include "app_main.h"
 
 #include "audio_config.h"
-#include "audio_digital_vol.h"
 
 #include "audio_dec.h"
 
 #include "application/audio_output_dac.h"
+#include "application/audio_dig_vol.h"
 struct audio_dac_hdl dac_hdl;
 
 #if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_FM)
 #include "fm_emitter/fm_emitter_manage.h"
+#endif
+
+#include "update.h"
+
+#if (defined(AUDIO_OUTPUT_WAY) && AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT)
+extern void bt_emitter_set_vol(u8 vol);
 #endif
 
 #define LOG_TAG             "[APP_AUDIO]"
@@ -58,10 +64,31 @@ extern struct audio_dac_hdl dac_hdl;
 extern struct audio_adc_hdl adc_hdl;
 OS_SEM dac_sem;
 
-#if AUDIO_OUTPUT_ONLY_DAC
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DONGLE)
+s16 dac_buff[1 * 1024] SEC(.dac_buff);
+#elif (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_IIS)
+s16 dac_buff[1 * 1024] SEC(.dac_buff);
+#elif AUDIO_OUTPUT_INCLUDE_DAC
 s16 dac_buff[4 * 1024] SEC(.dac_buff);
 #endif
 
+/*关闭audio相关模块使能*/
+void audio_disable_all(void)
+{
+    //DAC:DACEN
+    JL_AUDIO->DAC_CON &= ~BIT(4);
+    //ADC:ADCEN
+    JL_AUDIO->ADC_CON &= ~BIT(4);
+    //EQ:
+    JL_EQ->CON0 &= ~BIT(0);
+    //FFT:
+    JL_FFT->CON = BIT(1);//置1强制关闭模块，不管是否已经运算完成
+}
+
+REGISTER_UPDATE_TARGET(audio_update_target) = {
+    .name = "audio",
+    .driver_close = audio_disable_all,
+};
 /*
  *************************************************************
  *
@@ -75,12 +102,12 @@ static void app_audio_volume_save_do(void *priv)
     /* log_info("app_audio_volume_save_do %d\n", __this->save_vol_cnt); */
     local_irq_disable();
     if (++__this->save_vol_cnt >= 5) {
-        sys_hi_timer_del(__this->save_vol_timer);
+        sys_timer_del(__this->save_vol_timer);
         __this->save_vol_timer = 0;
         __this->save_vol_cnt = 0;
         local_irq_enable();
         log_info("VOL_SAVE\n");
-        syscfg_write(CFG_MUSIC_VOL, &app_var.music_volume, 1);
+        syscfg_write(CFG_MUSIC_VOL, &app_var.music_volume, 1);//中断里不能操作vm 关中断不能操作vm
         return;
     }
     local_irq_enable();
@@ -91,7 +118,7 @@ static void app_audio_volume_change(void)
     local_irq_disable();
     __this->save_vol_cnt = 0;
     if (__this->save_vol_timer == 0) {
-        __this->save_vol_timer = sys_hi_timer_add(NULL, app_audio_volume_save_do, 1000);
+        __this->save_vol_timer = sys_timer_add(NULL, app_audio_volume_save_do, 1000);//中断里不能操作vm 关中断不能操作vm
     }
     local_irq_enable();
 }
@@ -101,6 +128,17 @@ static int audio_vol_set(u8 gain_l, u8 gain_r, u8 fade)
 #if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_FM)
     return 0;
 #endif
+
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_IIS)
+    extern void *iis_digvol_last;
+    if (iis_digvol_last) {
+        audio_dig_vol_set(iis_digvol_last, AUDIO_DIG_VOL_ALL_CH, gain_l);
+    }
+#endif
+
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT)
+    bt_emitter_set_vol(gain_l);
+#endif
     local_irq_disable();
     __this->fade_gain_l = gain_l;
     __this->fade_gain_r = gain_r;
@@ -108,9 +146,9 @@ static int audio_vol_set(u8 gain_l, u8 gain_r, u8 fade)
 #if (TCFG_AUDIO_DAC_CONNECT_MODE == DAC_OUTPUT_MONO_L)
     audio_dac_vol_set(TYPE_DAC_AGAIN, BIT(0), gain_l, fade);
     audio_dac_vol_set(TYPE_DAC_DGAIN, BIT(0), gain_l ? DEFAULT_DIGTAL_VOLUME : 0, fade);
-#elif (TCFG_AUDIO_DAC_CONNECT_MODE == DAC_OUTPUT_MONO_L)
+#elif (TCFG_AUDIO_DAC_CONNECT_MODE == DAC_OUTPUT_MONO_R)
     audio_dac_vol_set(TYPE_DAC_AGAIN, BIT(1), gain_r, fade);
-    audio_dac_vol_set(TYPE_DAC_DGAIN, BIT(0), gain_l ? DEFAULT_DIGTAL_VOLUME : 0, fade);
+    audio_dac_vol_set(TYPE_DAC_DGAIN, BIT(0), gain_r ? DEFAULT_DIGTAL_VOLUME : 0, fade);
 #else
     audio_dac_vol_set(TYPE_DAC_AGAIN, BIT(0), gain_l, fade);
     audio_dac_vol_set(TYPE_DAC_AGAIN, BIT(1), gain_r, fade);
@@ -209,10 +247,18 @@ static int audio_combined_vol_set(u8 gain_l, u8 gain_r, u8 fade)
     __this->fade_dgain_l = target_dgain_l;
     __this->fade_dgain_r = target_dgain_r;
 
+#if (TCFG_AUDIO_DAC_CONNECT_MODE == DAC_OUTPUT_MONO_L)
     audio_dac_vol_set(TYPE_DAC_AGAIN, BIT(0), __this->fade_gain_l, fade);
+    audio_dac_vol_set(TYPE_DAC_DGAIN, BIT(0), __this->fade_dgain_l, fade);
+#elif (TCFG_AUDIO_DAC_CONNECT_MODE == DAC_OUTPUT_MONO_R)
     audio_dac_vol_set(TYPE_DAC_AGAIN, BIT(1), __this->fade_gain_r, fade);
     audio_dac_vol_set(TYPE_DAC_DGAIN, BIT(0), __this->fade_dgain_r, fade);
+#else
+    audio_dac_vol_set(TYPE_DAC_AGAIN, BIT(0), __this->fade_gain_l, fade);
+    audio_dac_vol_set(TYPE_DAC_AGAIN, BIT(1), __this->fade_gain_r, fade);
+    audio_dac_vol_set(TYPE_DAC_DGAIN, BIT(0), __this->fade_dgain_l, fade);
     audio_dac_vol_set(TYPE_DAC_DGAIN, BIT(1), __this->fade_dgain_r, fade);
+#endif
 
     local_irq_enable();
 
@@ -260,7 +306,10 @@ void app_audio_set_volume(u8 state, s8 volume, u8 fade)
         }
         volume = app_var.aec_dac_gain * app_var.call_volume / 15;
 #if TCFG_CALL_USE_DIGITAL_VOLUME
-        audio_digital_vol_set(volume);
+        audio_dac_vol_set(TYPE_DAC_DGAIN, \
+                          BIT(0) | BIT(1), \
+                          16384L * (s32)app_var.call_volume / (s32)__this->max_volume[APP_AUDIO_STATE_CALL], \
+                          1);
         return;
 #endif
         break;
@@ -397,10 +446,6 @@ void app_audio_volume_up(u8 value)
             app_var.call_volume = 15;
         }
         volume = app_var.call_volume;
-#if TCFG_CALL_USE_DIGITAL_VOLUME
-        audio_digital_vol_set(volume);
-        return;
-#endif
         break;
     case APP_AUDIO_STATE_WTONE:
 #if TONE_MODE_DEFAULE_VOLUME != 0
@@ -451,10 +496,6 @@ void app_audio_volume_down(u8 value)
             app_var.call_volume = 0;
         }
         volume = app_var.call_volume;
-#if TCFG_CALL_USE_DIGITAL_VOLUME
-        audio_digital_vol_set(volume);
-        return;
-#endif
         break;
     case APP_AUDIO_STATE_WTONE:
 #if TONE_MODE_DEFAULE_VOLUME != 0
@@ -489,32 +530,27 @@ void app_audio_state_switch(u8 state, s16 max_volume)
     __this->state = state;
 #if TCFG_CALL_USE_DIGITAL_VOLUME
     if (__this->state == APP_AUDIO_STATE_CALL) {
-        audio_digital_vol_open(max_volume, max_volume, 4);
         /*调数字音量的时候，模拟音量定最大*/
         audio_dac_vol_set(TYPE_DAC_AGAIN, BIT(0) | BIT(1), max_volume, 1);
-        audio_dac_vol_set(TYPE_DAC_DGAIN, BIT(0) | BIT(1), DEFAULT_DIGTAL_VOLUME, 1);
+        audio_dac_vol_set(TYPE_DAC_DGAIN, BIT(0) | BIT(1), 0, 1);
     }
-#else
-    app_audio_set_volume(__this->state, app_audio_get_volume(__this->state), 1);
 #endif
 
     /*限制最大音量*/
     __this->digital_volume = DEFAULT_DIGTAL_VOLUME;
     __this->max_volume[state] = max_volume;
 
-#if (SYS_VOL_TYPE == 2)
     if (__this->state == APP_AUDIO_STATE_CALL) {
         __this->max_volume[state] = 15;
     }
-#endif
 
+    app_audio_set_volume(__this->state, app_audio_get_volume(__this->state), 1);
 }
 
 void app_audio_state_exit(u8 state)
 {
 #if TCFG_CALL_USE_DIGITAL_VOLUME
     if (__this->state == APP_AUDIO_STATE_CALL) {
-        audio_digital_vol_close();
     }
 #endif
 
@@ -569,6 +605,21 @@ void dac_power_off(void)
 #endif
     audio_dac_close(&dac_hdl);
 }
+/*
+ *自定义dac上电延时时间，具体延时多久应通过示波器测量
+ */
+#if 1
+void dac_power_on_delay()
+{
+#if TCFG_MC_BIAS_AUTO_ADJUST
+    void mic_capless_auto_adjust_init();
+    mic_capless_auto_adjust_init();
+#endif/*TCFG_MC_BIAS_AUTO_ADJUST*/
+    os_time_dly(50);
+}
+#endif
+
+#if TCFG_MIC_CAPLESS_ENABLE
 
 //#define LADC_CAPLESS_INFO_DEBUG
 #ifdef LADC_CAPLESS_INFO_DEBUG
@@ -610,6 +661,12 @@ s16 read_capless_DTB(void)
         /*没有收敛值的时候，使用快速收敛*/
         //printf("DAC_DTB NULL,use fast feedback");
         mic_capless_adjust_bud = MIC_CAPLESS_ADJUST_BUD;
+        /*
+         *未初始化状态，返回默认收敛值。可以通过修改默认收敛值，使其
+         *接近最终收敛值，来加快预收敛时间。比如最终收敛值是-2500，则
+         *可以把默认收敛值设置成-2000左右，因为不同的样机稍微有点小差
+         *异，所以这个值不用那么精确，只要差不多就行了。
+         */
         return 32767;
     }
     return dacr32;
@@ -628,6 +685,7 @@ s16 read_vm_capless_DTB(void)
 
 s16 save_dacr32 = DACR32_DEFAULT;
 static u8 adjust_complete = 0;
+static u16 dtb_step_limit = 0; /*dtb收敛步进限制*/
 void save_capless_DTB()
 {
     s16 diff;
@@ -661,13 +719,17 @@ void ladc_capless_adjust_post(s32 dacr32, u8 begin)
 
     /*adjust_begin,clear*/
     if (begin) {
+        printf("dtb_step_limit = %d\n", dtb_step_limit);
         last_dacr32 = 0;
         adjust_complete = 0;
         check_cnt = 0;
         save_dacr32 = DACR32_DEFAULT;
         return;
     }
-    //printf("<%d>",dacr32);
+
+#if TCFG_MC_CONVERGE_TRACE
+    printf("<%d>", dacr32);
+#endif/*MIC_CAPLESS_CONVERGE_TRACE*/
     if (adjust_complete == 0) {
         if (++check_cnt > CHECK_INTERVAL) {
             check_cnt = 0;
@@ -701,19 +763,6 @@ u8 dac_trim_fast_en()
 }
 #endif
 
-/*
- *自定义dac上电延时时间，具体延时多久应通过示波器测量
- */
-#if 1
-void dac_power_on_delay()
-{
-#if TCFG_MC_BIAS_AUTO_ADJUST
-    void mic_capless_auto_adjust_init();
-    mic_capless_auto_adjust_init();
-#endif
-    os_time_dly(50);
-}
-#endif
 
 /*
  *capless模式一开始不要的数据包数量
@@ -837,13 +886,12 @@ s8 mic_capless_auto_adjust(void)
 
     log_info("mic_bias idx:%d,rsel:%d\n", mic_bias_idx, mic_bias_tab[mic_bias_idx]);
 
-    gpio_set_die(ADC_MIC_IO, 0);
-    gpio_direction_input(ADC_MIC_IO);
-    gpio_set_pull_up(ADC_MIC_IO, 0);
-    gpio_set_pull_down(ADC_MIC_IO, 0);
-
+    /*采样MIC_port(PA1)的偏置电压值*/
+    JL_PORTA->DIE &= ~BIT(1);
+    JL_PORTA->DIR |=  BIT(1);
+    JL_PORTA->PU  &= ~BIT(1);
+    JL_PORTA->PD  &= ~BIT(1);
     adc_add_sample_ch(ADC_MIC_CH);
-
 
 #if 0
     /*
@@ -996,6 +1044,14 @@ u8 mc_bias_adjust_check()
     return 0;
 }
 
+#if TCFG_MC_DTB_STEP_LIMIT
+/*获取省电容mic收敛信息配置*/
+int get_mc_dtb_step_limit(void)
+{
+    return dtb_step_limit;
+}
+#endif /*TCFG_MC_DTB_STEP_LIMIT*/
+
 /*
  *pos = 1:dac trim begin
  *pos = 2:dac trim end
@@ -1027,6 +1083,8 @@ void _audio_dac_trim_hook(u8 pos)
             ret = os_sem_pend(&mc_sem, 250);
             if (ret == OS_TIMEOUT) {
                 log_info("mc_trim1 timeout!\n");
+            } else {
+                dtb_step_limit = TCFG_MC_DTB_STEP_LIMIT;
             }
             audio_mic_capless_feedback_control(0, 16000);
         } else {
@@ -1050,20 +1108,26 @@ void _audio_dac_trim_hook(u8 pos)
                 ret = os_sem_pend(&mc_sem, 250);
                 if (ret == OS_TIMEOUT) {
                     log_info("mc_trim2 timeout!\n");
+                } else {
+                    dtb_step_limit = TCFG_MC_DTB_STEP_LIMIT;
                 }
                 audio_mic_capless_feedback_control(0, 16000);
                 audio_dac2micbias_en(&dac_hdl, 0);
             } else {
                 log_info("auto_adjust err:%d\n", ret);
+                if (ret == 0) {
+                    dtb_step_limit = TCFG_MC_DTB_STEP_LIMIT;
+                }
             }
         } else {
             log_info("MC_BIAS_OK...\n");
+            dtb_step_limit = TCFG_MC_DTB_STEP_LIMIT;
         }
     }
     mic_capless_feedback_sw = 0;
 #endif/*TCFG_MC_BIAS_AUTO_ADJUST*/
 }
-
+#endif/*TCFG_MIC_CAPLESS_ENABLE*/
 
 
 ////////////////////////////////// audio_output_api //////////////////////////////////////////////
@@ -1091,8 +1155,15 @@ void _audio_adc_irq_hook(void)
 ********************* -HB ******************************/
 void app_audio_output_init(void)
 {
-#if AUDIO_OUTPUT_ONLY_DAC
+#if AUDIO_OUTPUT_INCLUDE_DAC
     audio_dac_init(&dac_hdl, &dac_data);
+
+#if TCFG_MIC_CAPLESS_ENABLE
+    /*初始化DAC_DTB*/
+    s16 dacr32 = read_capless_DTB();
+    audio_dac_set_capless_DTB(&dac_hdl, dacr32);
+#endif/*TCFG_MIC_CAPLESS_ENABLE*/
+
     audio_dac_set_buff(&dac_hdl, dac_buff, sizeof(dac_buff));
 
     struct audio_dac_trim dac_trim;
@@ -1101,7 +1172,9 @@ void app_audio_output_init(void)
         audio_dac_do_trim(&dac_hdl, &dac_trim, 0);
         syscfg_write(CFG_DAC_TRIM_INFO, (void *)&dac_trim, sizeof(dac_trim));
     } else {
+#if TCFG_MIC_CAPLESS_ENABLE
         _audio_dac_trim_hook(5);
+#endif/*TCFG_MIC_CAPLESS_ENABLE*/
     }
 
     audio_dac_set_trim_value(&dac_hdl, &dac_trim);
@@ -1119,7 +1192,7 @@ void app_audio_output_init(void)
 ********************* -HB ******************************/
 void app_audio_output_sync_buff_init(void *sync_buff, int len)
 {
-#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DAC)
+#if AUDIO_OUTPUT_INCLUDE_DAC
     /*音频同步DA端buffer设置*/
     /*audio_output_dac_sync_buff_init(sync_buff, len);*/
 #endif
@@ -1148,7 +1221,7 @@ int app_audio_output_samplerate_select(u32 sample_rate, u8 high)
 ********************* -HB ******************************/
 int app_audio_output_samplerate_set(int sample_rate)
 {
-#if AUDIO_OUTPUT_ONLY_DAC
+#if AUDIO_OUTPUT_INCLUDE_DAC
     return audio_dac_set_sample_rate(&dac_hdl, sample_rate);
 #endif
     return 0;
@@ -1161,7 +1234,7 @@ int app_audio_output_samplerate_set(int sample_rate)
 ********************* -HB ******************************/
 int app_audio_output_samplerate_get(void)
 {
-#if AUDIO_OUTPUT_ONLY_DAC
+#if AUDIO_OUTPUT_INCLUDE_DAC
     return audio_dac_get_sample_rate(&dac_hdl);
 #endif
     return 0;
@@ -1174,7 +1247,7 @@ int app_audio_output_samplerate_get(void)
 ********************* -HB ******************************/
 int app_audio_output_mode_get(void)
 {
-#if AUDIO_OUTPUT_ONLY_DAC
+#if AUDIO_OUTPUT_INCLUDE_DAC
     return audio_dac_get_pd_output(&dac_hdl);
 #endif
     return 0;
@@ -1187,7 +1260,7 @@ int app_audio_output_mode_get(void)
 ********************* -HB ******************************/
 int app_audio_output_mode_set(u8 output)
 {
-#if AUDIO_OUTPUT_ONLY_DAC
+#if AUDIO_OUTPUT_INCLUDE_DAC
     return audio_dac_set_pd_output(&dac_hdl, output);
 #endif
     return 0;
@@ -1200,7 +1273,7 @@ int app_audio_output_mode_set(u8 output)
 ********************* -HB ******************************/
 int app_audio_output_channel_get(void)
 {
-#if AUDIO_OUTPUT_ONLY_DAC
+#if AUDIO_OUTPUT_INCLUDE_DAC
     return audio_dac_get_channel(&dac_hdl);
 #endif
     return 0;
@@ -1215,7 +1288,7 @@ int app_audio_output_channel_get(void)
 ********************* -HB ******************************/
 int app_audio_output_channel_set(u8 channel)
 {
-#if AUDIO_OUTPUT_ONLY_DAC
+#if AUDIO_OUTPUT_INCLUDE_DAC
     return audio_dac_set_channel(&dac_hdl, channel);
 #endif
     return 0;
@@ -1231,7 +1304,7 @@ int app_audio_output_channel_set(u8 channel)
 ********************* -HB ******************************/
 int app_audio_output_write(void *buf, int len)
 {
-#if AUDIO_OUTPUT_ONLY_DAC
+#if AUDIO_OUTPUT_INCLUDE_DAC
     return audio_dac_write(&dac_hdl, buf, len);
 #elif AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_FM
     return fm_emitter_cbuf_write(buf, len);
@@ -1247,7 +1320,7 @@ int app_audio_output_write(void *buf, int len)
 ********************* -HB ******************************/
 int app_audio_output_start(void)
 {
-#if AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DAC
+#if AUDIO_OUTPUT_INCLUDE_DAC
     audio_dac_start(&dac_hdl);
 #endif
     return 0;
@@ -1260,7 +1333,7 @@ int app_audio_output_start(void)
 ********************* -HB ******************************/
 int app_audio_output_stop(void)
 {
-#if AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DAC
+#if AUDIO_OUTPUT_INCLUDE_DAC
     audio_dac_stop(&dac_hdl);
 #endif
     return 0;
@@ -1275,7 +1348,7 @@ int app_audio_output_stop(void)
 ********************* -HB ******************************/
 int app_audio_output_reset(u32 msecs)
 {
-#if AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DAC
+#if AUDIO_OUTPUT_INCLUDE_DAC
     return audio_dac_sound_reset(&dac_hdl, msecs);
 #endif
     return 0;
@@ -1294,7 +1367,7 @@ int app_audio_output_get_cur_buf_points(void)
 
 int app_audio_output_ch_analog_gain_set(u8 ch, u8 again)
 {
-#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DAC) || (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT) || (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DONGLE)
+#if AUDIO_OUTPUT_INCLUDE_DAC
     return audio_dac_ch_analog_gain_set(&dac_hdl, ch, again);
 #endif
     return 0;
@@ -1302,7 +1375,7 @@ int app_audio_output_ch_analog_gain_set(u8 ch, u8 again)
 
 int app_audio_output_ch_digital_gain_set(u8 ch, u32 dgain)
 {
-#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DAC) || (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT) || (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DONGLE)
+#if AUDIO_OUTPUT_INCLUDE_DAC
     return audio_dac_ch_digital_gain_set(&dac_hdl, ch, dgain);
 #endif
     return 0;
@@ -1310,8 +1383,7 @@ int app_audio_output_ch_digital_gain_set(u8 ch, u32 dgain)
 
 int app_audio_output_state_get(void)
 {
-
-#if AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DAC
+#if AUDIO_OUTPUT_INCLUDE_DAC
     return audio_dac_get_status(&dac_hdl);
 #endif
     return 0;
@@ -1324,7 +1396,7 @@ void app_audio_output_ch_mute(u8 ch, u8 mute)
 
 int audio_output_buf_time(void)
 {
-#if AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DAC
+#if AUDIO_OUTPUT_INCLUDE_DAC
     return audio_dac_data_time(&dac_hdl);
 #endif
     return 0;
@@ -1332,7 +1404,7 @@ int audio_output_buf_time(void)
 
 int audio_output_dev_is_working(void)
 {
-#if AUDIO_OUTPUT_ONLY_DAC
+#if AUDIO_OUTPUT_INCLUDE_DAC
     return audio_dac_is_working(&dac_hdl);
 #endif
     return 1;

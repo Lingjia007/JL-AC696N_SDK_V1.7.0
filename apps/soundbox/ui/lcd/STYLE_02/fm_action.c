@@ -1,6 +1,7 @@
 #include "ui/ui.h"
 #include "app_config.h"
 #include "ui/ui_style.h"
+#include "ui/ui_api.h"
 #include "app_task.h"
 #include "system/timer.h"
 #include "key_event_deal.h"
@@ -39,6 +40,7 @@ static int fm_fre_handler(const char *type, u32 arg)
     u16 fre = fm_manage_get_fre();//8750
 
     struct unumber num;
+    num.type = TYPE_NUM;
     num.numbs =  2;
     num.number[0] = fm_get_cur_channel();
     num.number[1] = get_total_mem_channel();
@@ -48,8 +50,8 @@ static int fm_fre_handler(const char *type, u32 arg)
     num.number[0] = fre / 100 % 1000;
     num.number[1] = fre / 10 % 10;
     ui_number_update_by_id(FM_FREQ, &num);
-
-    ui_slider_set_persent_by_id(FM_SLIDER, VIRTUAL_FREQ(fre) * 100 / MAX_CHANNEL);
+    //显示进度图标是从87开始
+    ui_slider_set_persent_by_id(FM_SLIDER, (fre - 8700) * 100 / (REAL_FREQ_MAX - 8700));
 
     return 0;
 }
@@ -66,7 +68,7 @@ static int fm_mode_onchange(void *ctr, enum element_change_event e, void *arg)
     switch (e) {
     case ON_CHANGE_INIT:
         puts("\n***fm_mode_onchange***\n");
-        key_ui_takeover(1);
+        /* key_ui_takeover(1); */
         ui_register_msg_handler(ID_WINDOW_FM, ui_msg_handler);
         /*
          * 注册APP消息响应
@@ -93,6 +95,24 @@ REGISTER_UI_EVENT_HANDLER(ID_WINDOW_FM)
 
 
 
+static void fm_layout_init(int id)
+{
+    u16 fre = fm_manage_get_fre();//8750
+
+    struct unumber num;
+    num.type = TYPE_NUM;
+    num.numbs =  2;
+    num.number[0] = fm_get_cur_channel();
+    num.number[1] = get_total_mem_channel();
+    ui_number_update_by_id(FM_CH, &num);
+
+    num.numbs =  2;
+    num.number[0] = fre / 100 % 1000;
+    num.number[1] = fre / 10 % 10;
+    ui_number_update_by_id(FM_FREQ, &num);
+    //显示进度图标是从87开始
+    ui_slider_set_persent_by_id(FM_SLIDER, (fre - 8700) * 100 / (REAL_FREQ_MAX - 8700));
+}
 
 static int fm_layout_onchange(void *ctr, enum element_change_event e, void *arg)
 {
@@ -100,6 +120,7 @@ static int fm_layout_onchange(void *ctr, enum element_change_event e, void *arg)
     switch (e) {
     case ON_CHANGE_INIT:
         layout_on_focus(layout);
+        ui_set_call(fm_layout_init, 0);
         break;
     case ON_CHANGE_RELEASE:
         layout_lose_focus(layout);
@@ -125,16 +146,20 @@ static int fm_layout_onkey(void *ctr, struct element_key_event *e)
         }
         break;
     case KEY_UP:
-        fm_server_msg_post(FM_PREV_FREQ);//test
+        app_task_put_key_msg(KEY_FM_PREV_FREQ, 0);
         break;
     case KEY_DOWN:
-        fm_server_msg_post(FM_NEXT_FREQ);//test
+        app_task_put_key_msg(KEY_FM_NEXT_FREQ, 0);
         break;
     case KEY_VOLUME_INC:
     case KEY_VOLUME_DEC:
         if (ui_get_disp_status_by_id(FM_VOL_LAYOUT) <= 0) {
             ui_show(FM_VOL_LAYOUT);
         }
+        break;
+    case KEY_MODE:
+        ui_hide_curr_main();
+        ui_show_main(ID_WINDOW_SYS);
         break;
     case KEY_POWER_START:
     case KEY_POWER:
@@ -169,11 +194,11 @@ static int fm_menu_list_onkey(void *ctr, struct element_key_event *e)
         sel_item = ui_grid_cur_item(grid);
         switch (sel_item) {
         case 0:
-            fm_server_msg_post(FM_SCAN_ALL_DOWN);
+            app_task_put_key_msg(KEY_FM_SCAN_ALL, 0);
             ui_hide(FM_MENU_LAYOUT);
             break;
         case 1:
-            fm_server_msg_post(FM_DEL_FREQ);
+            /* fm_server_msg_post(FM_DEL_FREQ); */
             ui_hide(FM_MENU_LAYOUT);
             break;
         case 2:
@@ -227,6 +252,7 @@ static int fm_vol_layout_onkey(void *ctr, struct element_key_event *e)
     case KEY_VOLUME_INC:
         fm_volume_up();
         vol = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);
+        num.type = TYPE_NUM;
         num.numbs =  1;
         num.number[0] = vol;
         ui_number_update_by_id(FM_VOL_NUM, &num);
@@ -234,6 +260,7 @@ static int fm_vol_layout_onkey(void *ctr, struct element_key_event *e)
     case KEY_VOLUME_DEC:
         fm_volume_down();
         vol = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);
+        num.type = TYPE_NUM;
         num.numbs =  1;
         num.number[0] = vol;
         ui_number_update_by_id(FM_VOL_NUM, &num);
@@ -245,6 +272,15 @@ static int fm_vol_layout_onkey(void *ctr, struct element_key_event *e)
     return true;
 }
 
+
+static void vol_init(int id)
+{
+    struct unumber num;
+    num.type = TYPE_NUM;
+    num.numbs =  1;
+    num.number[0] = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);
+    ui_number_update_by_id(FM_VOL_NUM, &num);
+}
 
 
 
@@ -269,10 +305,7 @@ static int fm_vol_layout_onchange(void *ctr, enum element_change_event e, void *
         }
         break;
     case ON_CHANGE_FIRST_SHOW:
-        vol = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);
-        num.numbs =  1;
-        num.number[0] = vol;
-        ui_number_update_by_id(FM_VOL_NUM, &num);
+        ui_set_call(vol_init, 0);
         break;
     default:
         break;

@@ -9,11 +9,9 @@
 #include "gpio.h"
 #include "app_config.h"
 
-#if TCFG_PC_ENABLE
-
-
 static void usb_device_init(const usb_dev usb_id)
 {
+
     usb_config(usb_id);
     usb_g_sie_init(usb_id);
     usb_slave_init(usb_id);
@@ -24,6 +22,8 @@ static void usb_device_init(const usb_dev usb_id)
     usb_set_dma_raddr(usb_id, 4, usb_get_ep_buffer(usb_id, 0));
 
     usb_write_intr_usbe(usb_id, INTRUSB_RESET_BABBLE | INTRUSB_SUSPEND);
+    usb_clr_intr_txe(usb_id, -1);
+    usb_clr_intr_rxe(usb_id, -1);
     usb_set_intr_txe(usb_id, 0);
     usb_set_intr_rxe(usb_id, 0);
     usb_g_isr_reg(usb_id, 3, 0);
@@ -33,8 +33,6 @@ static void usb_device_init(const usb_dev usb_id)
 }
 static void usb_device_hold(const usb_dev usb_id)
 {
-    usb_clr_intr_txe(usb_id, -1);
-    usb_clr_intr_rxe(usb_id, -1);
 
     usb_g_hold(usb_id);
     usb_release(usb_id);
@@ -64,7 +62,9 @@ int usb_device_mode(const usb_dev usb_id, const u32 class)
 #if USB_DEVICE_CLASS_CONFIG & MASSSTORAGE_CLASS
         msd_release(usb_id);
 #endif
+#if USB_DEVICE_CLASS_CONFIG & AUDIO_CLASS
         uac_release(usb_id);
+#endif
         usb_device_hold(usb_id);
         return 0;
     }
@@ -77,6 +77,7 @@ int usb_device_mode(const usb_dev usb_id, const u32 class)
     }
 #endif
 
+#if USB_DEVICE_CLASS_CONFIG & AUDIO_CLASS
     if ((class & AUDIO_CLASS) == AUDIO_CLASS) {
         usb_add_desc_config(usb_id, class_index++, uac_audio_desc_config);
     } else if ((class & SPEAKER_CLASS) == SPEAKER_CLASS) {
@@ -84,10 +85,13 @@ int usb_device_mode(const usb_dev usb_id, const u32 class)
     } else if ((class & MIC_CLASS) == MIC_CLASS) {
         usb_add_desc_config(usb_id, class_index++, uac_mic_desc_config);
     }
+#endif
 
+#if USB_DEVICE_CLASS_CONFIG & HID_CLASS
     if ((class & HID_CLASS) == HID_CLASS) {
         usb_add_desc_config(usb_id, class_index++, hid_desc_config);
     }
+#endif
 
     usb_device_init(usb_id);
     user_setup_filter_install(usb_id2device(usb_id));
@@ -107,12 +111,4 @@ void usb_otg_sof_check_init(const usb_dev id)
     }
     usb_sof_clr_pnd(id);
 }
-#else
-
-void usb_otg_sof_check_init(const usb_dev id)
-{
-
-}
 /* module_initcall(usb_device_mode); */
-
-#endif

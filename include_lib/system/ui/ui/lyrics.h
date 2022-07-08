@@ -102,9 +102,15 @@ extern void lrc_destroy(void);
 extern int lrc_param_init(LRC_CFG *cfg, u8 *lrc_info_buf);
 extern bool lrc_analysis(void *lrc_handle, const LRC_FILE_IO *file_io);
 extern bool lrc_get(u16 dbtime_s, u8 btime_100ms);
+extern bool lrc_show(int text_id, u16 dbtime_s, u8 btime_100ms);
 
-extern bool lrc_show(int text_id,u16 dbtime_s, u8 btime_100ms);
-extern void lrc_label_save_to_flash_init(u32 addr, u32 len, u32 base_addr);
+enum {
+    LRC_GBK = 0, //内码
+    LRC_UTF16_S, //unicode小端码
+    LRC_UTF16_B, //unicode大端码
+    LRC_UTF8,
+};
+
 
 #endif
 

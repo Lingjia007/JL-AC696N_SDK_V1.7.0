@@ -23,7 +23,7 @@
 #define FMSCAN_SEEK_CNT_MAX  600 //最大过零点数 600左右
 #define FMSCAN_960_CNR       34  //谐波96M的基础cnr 30~40
 #define FMSCAN_1080_CNR      34  //谐波108M的基础cnr 30~40
-#define FMSCAN_AGC 			 -55 //AGC阈值  -55左右
+#define FMSCAN_AGC 			 -1  //AGC阈值  -55左右,默认最大增益
 #define FMSCAN_ADD_DIFFER 	 -67 //低于此值增加noise differ, -67左右
 
 #define FMSCAN_CNR           2   //cnr  1以上
@@ -32,7 +32,14 @@
 
 #define FM_IF                3   //0,1.875; 1,2.143; 2,1.5; 3,cnr低的中频听台
 
-#endif
 
+
+void fm_inside_init(void *priv);
+bool fm_inside_set_fre(void *priv, u16 fre);
+bool fm_inside_read_id(void *priv);
+void fm_inside_powerdown(void *priv);
+void fm_inside_mute(void *priv, u8 flag);
+
+#endif
 #endif // _FM_INSIDE_H_
 

@@ -44,6 +44,8 @@ extern void ui_common(void *hd, void *private, u8 menu, u32 arg);//公共显示
 
 
 //lcd api
+//
+extern int lcd_ui_init(void *arg);
 extern int ui_hide_main(int id);
 extern int ui_show_main(int id);
 
@@ -53,7 +55,14 @@ extern int ui_touch_msg_post(struct touch_event *event);
 extern int ui_key_msg_post(int msg);
 extern void key_ui_takeover(u8 on);
 extern int key_is_ui_takeover();
+extern void ui_backlight_open(void);
+extern void ui_backlight_close(void);
 
+extern void ui_touch_timer_delete();
+extern void ui_touch_timer_start();
+extern void ui_auto_shut_down_modify(void);
+extern void ui_auto_shut_down_enable(void);
+extern void ui_auto_shut_down_disable(void);
 
 
 
@@ -72,8 +81,8 @@ extern int key_is_ui_takeover();
 #define UI_GET_CURR_MENU()     ui_get_app_menu(GRT_CUR_MENU)
 #define UI_REFLASH_WINDOW(a)   ui_menu_reflash(a)
 #define UI_SHOW_MENU           ui_set_tmp_menu
-
 #define UI_MSG_POST(...)
+#define UI_KEY_MSG_POST(...)
 
 #else
 
@@ -82,11 +91,12 @@ extern int key_is_ui_takeover();
 #define UI_HIDE_WINDOW(a)   ui_hide_main(a)
 #define UI_HIDE_CURR_WINDOW() ui_hide_curr_main()
 #define UI_GET_WINDOW_ID()    ui_get_current_window_id()
-#define UI_MSG_POST(...)      ui_server_msg_post(...)
-
+#define UI_MSG_POST           ui_server_msg_post
 #define UI_SHOW_MENU(...)
 #define UI_GET_CURR_MENU()
 #define UI_REFLASH_WINDOW(a)
+#define UI_KEY_MSG_POST(a)    ui_key_msg_post
+
 
 #endif
 

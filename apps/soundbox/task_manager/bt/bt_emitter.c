@@ -3,7 +3,16 @@
 
              此文件函数主要是蓝牙发射器接口处理
 
+1、关于AG对讲功能使用说明：
+   发射器需要通过user_emitter_cmd_prepare接口来给接收器发送命令,例如：
+   (1)发射器主动发起通话
+   user_emitter_cmd_prepare(USER_CTRL_HFP_CALL_LAST_NO, 0, NULL)
 
+   (2)发射器主动关断通话
+   user_emitter_cmd_prepare(USER_CTRL_HFP_CALL_HANGUP, 0, NULL)
+
+   (3)接收器来电接听
+   user_emitter_cmd_prepare(USER_CTRL_HFP_CALL_ANSWER, 0, NULL)
 
 **************************************************************/
 
@@ -20,7 +29,6 @@
 
 #include "bt/bt.h"
 #include "bt/bt_emitter.h"
-
 #include "user_cfg.h"
 #include "vm.h"
 #include "app_main.h"
@@ -34,7 +42,9 @@
 #include "audio_digital_vol.h"
 #include "audio_enc.h"
 #include "audio_sbc_codec.h"
+#include "media/file_decoder.h"
 
+#include "music/music_player.h"
 
 #if TCFG_APP_BT_EN
 
@@ -59,6 +69,7 @@
 
 #define SEARCH_LIMITED_MODE  SEARCH_BD_NAME_LIMITED
 
+#define SEARCH_NAME_DEBUG      0
 
 struct remote_name {
     u16 crc;
@@ -77,10 +88,29 @@ struct inquiry_noname_remote {
 };
 
 
+extern int music_player_get_play_status(void);
+extern int music_player_pp(void);
+extern u16 get_emitter_curr_channel_state();
 static u8 read_name_start = 0;
 static u8 bt_search_busy = 0;
 static u8 search_spp_device = 0;
+static u8 emitter_dac_mute_en = 0;
+static u8 bt_emitter_start = 0;
 
+/*----------------------------------------------------------------------------*/
+/**@brief    音频数据清0
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+int audio_data_set_zero(struct audio_stream_entry *entry,  struct audio_data_frame *data_buf)
+{
+    if (emitter_dac_mute_en) {
+        memset(data_buf->data, 0, data_buf->data_len);
+    }
+    return 0;
+}
 /*----------------------------------------------------------------------------*/
 /**@brief    蓝牙发射发起搜索设备
    @param    无
@@ -98,6 +128,10 @@ void bt_search_device(void)
         /* log_info("bt_search_busy >>>>>>>>>>>>>>>>>>>>>>>\n"); */
         //return;
     }
+
+    user_send_cmd_prepare(USER_CTRL_WRITE_SCAN_DISABLE, 0, NULL);
+    user_send_cmd_prepare(USER_CTRL_WRITE_CONN_DISABLE, 0, NULL);
+
     read_name_start = 0;
     bt_search_busy = 1;
     u8 inquiry_length = 20;   // inquiry_length * 1.28s
@@ -127,7 +161,7 @@ u8 bt_search_status()
 /*----------------------------------------------------------------------------*/
 void emitter_connect_switch()
 {
-    if (get_curr_channel_state() != 0) {
+    if (get_emitter_curr_channel_state() != 0) {
         user_send_cmd_prepare(USER_CTRL_POWER_OFF, 0, NULL);
         while (hci_standard_connect_check() != 0) {
             //wait disconnect;
@@ -139,6 +173,119 @@ void emitter_connect_switch()
     }
 }
 
+u8 bt_emitter_role_get()
+{
+    return bt_user_priv_var.emitter_or_receiver;
+}
+
+void bt_emitter_stop_search_device()
+{
+    user_send_cmd_prepare(USER_CTRL_INQUIRY_CANCEL, 0, NULL);
+}
+
+
+
+void emitter_bt_connect(u8 *mac)
+{
+    if (bt_user_priv_var.emitter_or_receiver != BT_EMITTER_EN) {
+        return ;
+    }
+
+    while (hci_standard_connect_check() == 0x80) {
+        //wait profile connect ok;
+        if (get_curr_channel_state()) {
+            break;
+        }
+        os_time_dly(10);
+    }
+
+
+    ////断开链接
+    if (get_curr_channel_state() != 0) {
+        user_send_cmd_prepare(USER_CTRL_POWER_OFF, 0, NULL);
+    } else {
+        if (hci_standard_connect_check()) {
+            user_send_cmd_prepare(USER_CTRL_PAGE_CANCEL, 0, NULL);
+            user_send_cmd_prepare(USER_CTRL_CONNECTION_CANCEL, 0, NULL);
+        }
+    }
+    /* if there are some connected channel ,then disconnect*/
+    while (hci_standard_connect_check() != 0) {
+        //wait disconnect;
+        os_time_dly(10);
+    }
+
+    user_send_cmd_prepare(USER_CTRL_START_CONNEC_VIA_ADDR, 6, mac);
+}
+
+
+void bt_emitter_start_search_device()
+{
+    if (bt_user_priv_var.emitter_or_receiver != BT_EMITTER_EN) {
+        return ;
+    }
+    while (hci_standard_connect_check() == 0x80) {
+        //wait profile connect ok;
+        if (get_curr_channel_state()) {
+            break;
+        }
+        os_time_dly(10);
+    }
+
+    ////断开链接
+    if (get_curr_channel_state() != 0) {
+        user_send_cmd_prepare(USER_CTRL_POWER_OFF, 0, NULL);
+    } else {
+        if (hci_standard_connect_check()) {
+            user_send_cmd_prepare(USER_CTRL_PAGE_CANCEL, 0, NULL);
+            user_send_cmd_prepare(USER_CTRL_CONNECTION_CANCEL, 0, NULL);
+        }
+    }
+    /* if there are some connected channel ,then disconnect*/
+    while (hci_standard_connect_check() != 0) {
+        //wait disconnect;
+        os_time_dly(10);
+    }
+
+    ////关闭可发现可链接
+    user_send_cmd_prepare(USER_CTRL_WRITE_SCAN_DISABLE, 0, NULL);
+    user_send_cmd_prepare(USER_CTRL_WRITE_CONN_DISABLE, 0, NULL);
+    ////切换样机状态
+    bt_search_device();
+
+}
+
+////回链耳机音箱
+u8 connect_last_sink_device_from_vm()
+{
+    bd_addr_t mac_addr;
+    u8 flag = 0;
+    flag = restore_remote_device_info_profile(&mac_addr, 1, get_remote_dev_info_index(), REMOTE_SINK);
+    if (flag) {
+        //connect last conn
+        printf("last source device addr from vm:");
+        put_buf(mac_addr, 6);
+        user_send_cmd_prepare(USER_CTRL_START_CONNEC_VIA_ADDR, 6, mac_addr);
+    }
+    //r_printf("connect last vm addr\n");
+    return flag;
+}
+
+////回链手机
+u8 connect_last_source_device_from_vm()
+{
+    bd_addr_t mac_addr;
+    u8 flag = 0;
+    flag = restore_remote_device_info_profile(&mac_addr, 1, get_remote_dev_info_index(), REMOTE_SOURCE);
+    if (flag) {
+        //connect last conn
+        printf("last source device addr from vm:");
+        put_buf(mac_addr, 6);
+        user_send_cmd_prepare(USER_CTRL_START_CONNEC_VIA_ADDR, 6, mac_addr);
+    }
+    //r_printf("connect last vm addr\n");
+    return flag;
+}
 
 /*----------------------------------------------------------------------------*/
 /**@brief    蓝牙发射 提供按键切换发射器或者是音箱功能
@@ -149,7 +296,6 @@ void emitter_connect_switch()
 /*----------------------------------------------------------------------------*/
 void emitter_or_receiver_switch(u8 flag)
 {
-    u8 buffer_control_flag = 0;
     /* log_info("===emitter_or_receiver_switch %d %x\n", flag, hci_standard_connect_check()); */
     /*如果上一次操作记录跟传进来的参数一致，则不操作*/
     if (bt_user_priv_var.emitter_or_receiver == flag) {
@@ -178,13 +324,10 @@ void emitter_or_receiver_switch(u8 flag)
         os_time_dly(10);
     }
 
-    buffer_control_flag = bt_user_priv_var.emitter_or_receiver;
     /* g_printf("===wait to switch to mode %d\n", flag); */
     bt_user_priv_var.emitter_or_receiver = flag;
     if (flag == BT_EMITTER_EN) {   ///蓝牙发射器
-        if (buffer_control_flag) {
-            bredr_bulk_change(0);
-        }
+        bredr_bulk_change(0);
         ////关闭可发现可链接
         user_send_cmd_prepare(USER_CTRL_WRITE_SCAN_DISABLE, 0, NULL);
         user_send_cmd_prepare(USER_CTRL_WRITE_CONN_DISABLE, 0, NULL);
@@ -196,14 +339,12 @@ void emitter_or_receiver_switch(u8 flag)
 #endif
         ////开启搜索设备
         if (connect_last_device_from_vm()) {
-            /* log_info("start connect device vm addr\n"); */
+            log_info("start connect device vm addr\n");
         } else {
             bt_search_device();
         }
     } else if (flag == BT_RECEIVER_EN) {  ///蓝牙接收
-        if (buffer_control_flag) {
-            bredr_bulk_change(1);
-        }
+        bredr_bulk_change(1);
         ////切换样机状态
         __set_emitter_enable_flag(0);
         emitter_media_source(1, 0);
@@ -213,12 +354,12 @@ void emitter_or_receiver_switch(u8 flag)
         hfp_ag_buf_init(NULL, 0, 0);
 #endif
         ////开启可发现可链接
-        if (connect_last_device_from_vm()) {
-            /* log_info("start connect vm addr phone \n"); */
+        /*if (connect_last_device_from_vm()) {
+            log_info("start connect vm addr phone \n");
         } else {
             user_send_cmd_prepare(USER_CTRL_WRITE_SCAN_ENABLE, 0, NULL);
             user_send_cmd_prepare(USER_CTRL_WRITE_CONN_ENABLE, 0, NULL);
-        }
+        }*/
     }
 }
 
@@ -241,8 +382,10 @@ void bt_emitter_receiver_sw()
 /*----------------------------------------------------------------------------*/
 void bt_emitter_init()
 {
+    bt_emitter_start = 1;
     INIT_LIST_HEAD(&inquiry_noname_list);
 
+    lmp_set_sniff_establish_by_remote(1);
     audio_sbc_enc_init();
 }
 
@@ -259,6 +402,10 @@ void bt_emitter_init()
 void emitter_search_noname(u8 status, u8 *addr, u8 *name)
 {
     struct  inquiry_noname_remote *remote, *n;
+    if (!bt_emitter_start) {
+        return ;
+    }
+
     u8 res = 0;
     local_irq_disable();
     if (status) {
@@ -308,7 +455,8 @@ __find_next:
    @note
 */
 /*----------------------------------------------------------------------------*/
-void emitter_search_stop()
+
+void emitter_search_stop(u8 result)
 {
     struct  inquiry_noname_remote *remote, *n;
     bt_search_busy = 0;
@@ -319,13 +467,15 @@ void emitter_search_stop()
         user_send_cmd_prepare(USER_CTRL_PAGE_CANCEL, 0, NULL);
     }
 
-    list_for_each_entry_safe(remote, n, &inquiry_noname_list, entry) {
-        if (remote->match) {
-            user_send_cmd_prepare(USER_CTRL_START_CONNEC_VIA_ADDR, 6, remote->addr);
-            wait_connect_flag = 0;
+    if (!result) {
+        list_for_each_entry_safe(remote, n, &inquiry_noname_list, entry) {
+            if (remote->match) {
+                user_send_cmd_prepare(USER_CTRL_START_CONNEC_VIA_ADDR, 6, remote->addr);
+                wait_connect_flag = 0;
+            }
+            list_del(&remote->entry);
+            free(remote);
         }
-        list_del(&remote->entry);
-        free(remote);
     }
     read_name_start = 0;
     if (wait_connect_flag) {
@@ -335,7 +485,9 @@ void emitter_search_stop()
         user_send_cmd_prepare(USER_CTRL_WRITE_CONN_DISABLE, 0, NULL);
 #else
         user_send_cmd_prepare(USER_CTRL_WRITE_SCAN_DISABLE, 0, NULL);
-        user_send_cmd_prepare(USER_CTRL_WRITE_CONN_ENABLE, 0, NULL);
+        if (!result) {
+            user_send_cmd_prepare(USER_CTRL_WRITE_CONN_ENABLE, 0, NULL);
+        }
 #endif
 
     }
@@ -374,7 +526,7 @@ u8 search_bd_addr_filt(u8 *addr)
 
 
 #if (SEARCH_LIMITED_MODE == SEARCH_BD_NAME_LIMITED)
-#if (1)
+#if (0)
 u8 bd_name_filt[][32] = {
     "BeMine",
     "EDIFIER CSR8635",/*CSR*/
@@ -429,7 +581,8 @@ u8 bd_name_filt[][32] = {
 };
 #else
 u8 bd_name_filt[20][30] = {
-    "AC69_BT_SDK",
+    "JBL Flip 4",
+    "JBL GO",
 };
 #endif
 
@@ -460,9 +613,10 @@ u8 search_bd_name_filt(char *data, u8 len, u32 dev_class, char rssi)
     memset(bd_name, 0, sizeof(bd_name));
     memcpy(bd_name, data, len);
     log_info("name:%s,len:%d,class %x ,rssi %d\n", bd_name, len, dev_class, rssi);
-#if 0
-    printf("tar name:%s,len:%d\n", bt_get_emitter_connect_name(), strlen(bt_get_emitter_connect_name()));
-    targe_name = (char *)bt_get_emitter_connect_name();
+#if SEARCH_NAME_DEBUG
+    extern char *get_edr_name(void);
+    printf("tar name:%s,len:%d\n", get_edr_name(), strlen(get_edr_name()));
+    targe_name = (char *)get_edr_name();
 #if 1
 //不区分大小写
     for (i = 0; i < len; i++) {
@@ -629,10 +783,15 @@ void emitter_rx_avctp_opid_deal(u8 cmd, u8 id)
         app_task_put_key_msg(KEY_MUSIC_PREV, 0);
         break;
     case AVCTP_OPID_PAUSE:
-    case AVCTP_OPID_PLAY:
     case AVCTP_OPID_STOP:
+        log_info("AVCTP_OPID_PAUSE\n");
+        /* bt_emitter_pp(0); */
+        app_task_put_key_msg(KEY_MUSIC_PP, 0);
+        break;
+    case AVCTP_OPID_PLAY:
+        /* bt_emitter_pp(1); */
+        app_task_put_key_msg(KEY_MUSIC_PP, 0);
         log_info("AVCTP_OPID_PP\n");
-        app_task_put_key_msg(KEY_BT_EMITTER_SW, 0);
         break;
     case AVCTP_OPID_VOLUME_UP:
         log_info("AVCTP_OPID_VOLUME_UP\n");
@@ -671,6 +830,32 @@ EMITTER_INFO_T emitter_info = {
     .role = 0/*EMITTER_ROLE_SLAVE*/,
 };
 
+void emitter_open(u8 source)
+{
+    emitter_info.source_record |= source;
+    if (emitter_info.media_source == source) {
+        return;
+    }
+    emitter_info.media_source = source;
+    __emitter_send_media_toggle(1);
+}
+
+void emitter_close(u8 source)
+{
+    if (music_player_get_play_status() == FILE_DEC_STATUS_PLAY) {
+        music_player_pp();
+    }
+    emitter_info.source_record &= ~source;
+    if (emitter_info.media_source == source) {
+        emitter_info.media_source = 0/*EMITTER_SOURCE_NULL*/;
+        __emitter_send_media_toggle(0);
+        //emitter_media_source_next();
+    }
+    while (bt_emitter_stu_get()) {
+        os_time_dly(2);
+        putchar('K');
+    }
+}
 /*----------------------------------------------------------------------------*/
 /**@brief    蓝牙发射接收设备同步音量
    @param    source: 高级音频角色  1：source  0：sink
@@ -684,6 +869,14 @@ void emitter_media_source(u8 source, u8 en)
     if (en) {
         /*关闭当前的source通道*/
         //emitter_media_source_close(emitter_info.media_source);
+        if ((true != app_check_curr_task(APP_MUSIC_TASK))) {
+            app_task_switch_to(APP_MUSIC_TASK);
+        }
+
+        if (music_player_get_play_status() != FILE_DEC_STATUS_PLAY) {
+            music_player_pp();
+        }
+
         emitter_info.source_record |= source;
         if (emitter_info.media_source == source) {
             return;
@@ -691,11 +884,17 @@ void emitter_media_source(u8 source, u8 en)
         emitter_info.media_source = source;
         __emitter_send_media_toggle(1);
     } else {
+        if (music_player_get_play_status() == FILE_DEC_STATUS_PLAY) {
+            music_player_pp();
+        }
         emitter_info.source_record &= ~source;
         if (emitter_info.media_source == source) {
             emitter_info.media_source = 0/*EMITTER_SOURCE_NULL*/;
             __emitter_send_media_toggle(0);
             //emitter_media_source_next();
+        }
+        if ((true == app_check_curr_task(APP_MUSIC_TASK))) {
+            app_task_switch_to(APP_BT_TASK);
         }
     }
     log_info("current source: %x-%x\n", source, emitter_info.source_record);
@@ -712,6 +911,10 @@ u8 bt_emitter_stu_set(u8 on)
     if (bt_user_priv_var.emitter_or_receiver != BT_EMITTER_EN) {
         return 0;
     }
+    if (!(get_emitter_curr_channel_state() & A2DP_SRC_CH)) {
+        emitter_media_source(1, 0);
+        return 0;
+    }
     log_debug("total con dev:%d ", get_total_connect_dev());
     if (on && (get_total_connect_dev() == 0)) {
         on = 0;
@@ -720,22 +923,28 @@ u8 bt_emitter_stu_set(u8 on)
     emitter_media_source(1, on);
     return on;
 }
-u8 bt_emitter_stu_sw(void)
+
+u8 bt_emitter_pp(u8 pp)
 {
     if (bt_user_priv_var.emitter_or_receiver != BT_EMITTER_EN) {
         return 0;
     }
     if (get_total_connect_dev() == 0) {
         //如果没有连接就启动一下搜索
-        bt_search_device();
+        /* bt_search_device(); */
         return 0;
     }
-    if (!(get_curr_channel_state() & A2DP_CH)) {
+    if (!(get_emitter_curr_channel_state() & A2DP_SRC_CH)) {
         return 0;
     }
-    return bt_emitter_stu_set(!bt_emitter_stu_get());
+    return bt_emitter_stu_set(pp);
 }
 
+
+u8 bt_emitter_stu_sw(void)
+{
+    return bt_emitter_pp(!bt_emitter_stu_get());
+}
 
 
 
@@ -744,109 +953,6 @@ u8 bt_emitter_stu_sw(void)
 #define ESCO_ADC_BUF_NUM        2
 #define ESCO_ADC_IRQ_POINTS     256
 #define ESCO_ADC_BUFS_SIZE      (ESCO_ADC_BUF_NUM * ESCO_ADC_IRQ_POINTS)
-
-#if 0
-struct bt_emitter_mic_hdl {
-    struct audio_adc_output_hdl adc_output;
-    struct adc_mic_ch mic_ch;
-    s16 adc_buf[ESCO_ADC_BUFS_SIZE];    //align 4Bytes
-    s16 temp_data[ESCO_ADC_IRQ_POINTS * 2];
-    volatile u32 start : 1;
-    };
-    static struct bt_emitter_mic_hdl *bt_emitter_mic = NULL;
-
-    extern struct audio_adc_hdl adc_hdl;
-
-
-    static void adc_mic_output_handler(void *priv, s16 *data, int len)
-{
-    if (!bt_emitter_mic || !bt_emitter_mic->start) {
-        return ;
-    }
-    u8 ch = audio_sbc_enc_get_channel_num();
-    if (ch == 2) {
-        //单变双
-        u16 points = len >> 1;
-        for (int i = 0; i < points ; i++) {
-            bt_emitter_mic->temp_data[i * 2] = data[i];
-            bt_emitter_mic->temp_data[i * 2 + 1] = data[i];
-        }
-        u32 wlen = audio_sbc_enc_write(bt_emitter_mic->temp_data, len * 2);
-        /* if (wlen != (len*2)) { */
-        /* putchar('A'); */
-        /* } else { */
-        /* putchar('O');	 */
-        /* } */
-    } else {
-        u32 wlen = audio_sbc_enc_write(data, len);
-        /* if (wlen != len) { */
-        /* putchar('B'); */
-        /* } else { */
-        /* putchar('O');	 */
-        /* } */
-    }
-}
-
-/*----------------------------------------------------------------------------*/
-/**@brief    蓝牙发射接,发送mic数据关闭
-   @param    无
-   @return   无
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-void bt_emitter_mic_close(void)
-{
-    if (!bt_emitter_mic) {
-        return ;
-    }
-    log_debug("bt emitter mic close \n");
-    bt_emitter_mic->start = 0;
-    audio_adc_mic_close(&bt_emitter_mic->mic_ch);
-    audio_adc_del_output_handler(&adc_hdl, &bt_emitter_mic->adc_output);
-    free(bt_emitter_mic);
-    bt_emitter_mic = NULL;
-}
-
-/*----------------------------------------------------------------------------*/
-/**@brief    蓝牙发射接,发送mic数据启动
-   @param    无
-   @return   无
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-int bt_emitter_mic_open(void)
-{
-    struct audio_fmt fmt = {0};
-    if (bt_user_priv_var.emitter_or_receiver != BT_EMITTER_EN) {
-        return 0;
-    }
-    if (bt_emitter_mic) {
-        bt_emitter_mic_close();
-    }
-    log_debug("bt emitter mic open \n");
-    bt_emitter_mic = zalloc(sizeof(*bt_emitter_mic));
-    if (!bt_emitter_mic) {
-        return -1;
-    }
-    bt_emitter_set_vol(app_var.music_volume);
-    audio_sbc_enc_reset_buf(1);
-
-    fmt.sample_rate = audio_sbc_enc_get_rate();//44100;
-    audio_adc_mic_open(&bt_emitter_mic->mic_ch, AUDIO_ADC_MIC_CH, &adc_hdl);
-    audio_adc_mic_set_sample_rate(&bt_emitter_mic->mic_ch, fmt.sample_rate);
-    audio_adc_mic_set_gain(&bt_emitter_mic->mic_ch, app_var.aec_mic_gain);
-    audio_adc_mic_set_buffs(&bt_emitter_mic->mic_ch, bt_emitter_mic->adc_buf,
-                            ESCO_ADC_IRQ_POINTS * 2, ESCO_ADC_BUF_NUM);
-    bt_emitter_mic->adc_output.handler = adc_mic_output_handler;
-    audio_adc_add_output_handler(&adc_hdl, &bt_emitter_mic->adc_output);
-
-    audio_adc_mic_start(&bt_emitter_mic->mic_ch);
-
-    bt_emitter_mic->start = 1;
-    return 0;
-}
-
-#else
 
 #include "audio_dec.h"
 #include "clock_cfg.h"
@@ -869,6 +975,7 @@ struct bt_emitter_mic_dec_hdl {
     cbuffer_t cbuf;
     u32 lost;
     u32 cbuf_use_max;
+    u8 skip_cnt; //用来丢掉刚开mic时的前几包异常数据
 };
 
 static struct bt_emitter_mic_dec_hdl *bt_emitter_mic_dec = NULL;
@@ -882,6 +989,11 @@ static void adc_mic_output_handler(void *priv, s16 *data, int len)
     if (!dec || !dec->start) {
         return ;
     }
+    if (dec->skip_cnt) {
+        dec->skip_cnt--;
+        memset(data, 0, len);
+    }
+
     int wlen = cbuf_write(&dec->cbuf, data, len);
     if (wlen != len) {
         dec->lost++;
@@ -976,6 +1088,8 @@ int bt_emitter_mic_dec_start()
 
     audio_adc_mic_start(&dec->mic_ch);
     dec->mic_start = 1;
+
+    dec->skip_cnt = 30;
 
     pcm_decoder_set_event_handler(&dec->pcm_dec, bt_emitter_mic_dec_event_handler, dec->id);
     pcm_decoder_set_read_data(&dec->pcm_dec, bt_emitter_mic_dec_read, dec);
@@ -1090,6 +1204,11 @@ int bt_emitter_mic_open(void)
     dec->pcm_dec.ch_num = 1;
     dec->pcm_dec.output_ch_num = audio_sbc_enc_get_channel_num();
     dec->pcm_dec.sample_rate = audio_sbc_enc_get_rate();
+    if (dec->pcm_dec.output_ch_num == 2) {
+        dec->pcm_dec.output_ch_type = AUDIO_CH_LR;
+    } else {
+        dec->pcm_dec.output_ch_type = AUDIO_CH_DIFF;
+    }
 
     dec->wait.priority = 2;
     dec->wait.preemption = 1;
@@ -1101,7 +1220,6 @@ int bt_emitter_mic_open(void)
 }
 
 
-#endif
 
 
 
@@ -1270,6 +1388,41 @@ void emitter_get_vm_device()
     }
 }
 
+/*----------------------------------------------------------------------------*/
+/**@brief  蓝牙  开关ag_a2dp
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+void bredr_ag_a2dp_open_and_close()
+{
+    if (get_emitter_curr_channel_state() & A2DP_SRC_CH) {
+        puts("start to disconnect a2dp ");
+        user_emitter_cmd_prepare(USER_CTRL_DISCONN_A2DP, 0, NULL);
+    } else {
+        puts("start to connect a2dp ");
+        user_emitter_cmd_prepare(USER_CTRL_CONN_A2DP, 0, NULL);
+    }
+}
+
+/*----------------------------------------------------------------------------*/
+/**@brief  蓝牙  开关ag_hfp
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+void bredr_ag_hfp_open_and_close()
+{
+    if (get_emitter_curr_channel_state() & HFP_AG_CH) {
+        puts("start to disconnect HFP ");
+        user_emitter_cmd_prepare(USER_CTRL_HFP_DISCONNECT, 0, NULL);
+    } else {
+        puts("start to connect HFP ");
+        user_emitter_cmd_prepare(USER_CTRL_HFP_CMD_BEGIN, 0, NULL);
+    }
+}
 #else
 
 void emitter_media_source(u8 source, u8 en)

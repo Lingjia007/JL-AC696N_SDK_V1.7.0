@@ -24,9 +24,12 @@
 #define TCFG_MY_LED3_PORT    IO_PORTB_02
 #define TCFG_MY_LED4_PORT    IO_PORTB_00
 
-void soundcard_led_set(u8 led,u8 sw);
-void soundcard_led_mode(u8 mode,u8 sw);
-void soundcard_led_self_set(u8 led,u8 sw);
+void soundcard_led_all_on(void);
+void soundcard_led_all_off(void);
+void soundcard_low_power_led(u8 onoff);
+void soundcard_led_set(u8 led, u8 sw);
+void soundcard_led_mode(u8 mode, u8 sw);
+void soundcard_led_self_set(u8 led, u8 sw);
 void soundcard_led_init(void);
 
 #endif//__LAMP_H__

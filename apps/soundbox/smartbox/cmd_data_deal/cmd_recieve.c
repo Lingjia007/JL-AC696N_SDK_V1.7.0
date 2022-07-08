@@ -5,12 +5,11 @@
 #include "smartbox/switch_device.h"
 #include "smartbox/event.h"
 #include "btstack/avctp_user.h"
-#include "app_task.h"
 #include "app_action.h"
 #include "smartbox_adv_bluetooth.h"
 #include "smartbox_update.h"
+#include "le_smartbox_module.h"
 #include "fs.h"
-#include "btstack_3th_protocol_user.h"
 
 ////<<<<<<<<APP 下发命令响应处理
 #if (SMART_BOX_EN)
@@ -161,6 +160,7 @@ static void function_cmd_handle(void *priv, u8 OpCode, u8 OpCode_SN, u8 *data, u
 
 static void find_device_handle(void *priv, u8 OpCode, u8 OpCode_SN, u8 *data, u16 len)
 {
+#if RCSP_ADV_FIND_DEVICE_ENABLE
     struct smartbox *smart = (struct smartbox *)priv;
     if (smart == NULL) {
         return ;
@@ -176,14 +176,15 @@ static void find_device_handle(void *priv, u8 OpCode, u8 OpCode_SN, u8 *data, u1
     if (opt) {
         // 播放铃声
         u16 timeout = READ_BIG_U16(data + 2);
-        extern void find_devic_timeout_handle(u32 sec);
-        find_devic_timeout_handle(timeout);
+        extern void find_device_timeout_handle(u32 sec);
+        find_device_timeout_handle(timeout);
     } else {
         // 关闭铃声
         extern void smartbox_stop_find_device(void *priv);
         smartbox_stop_find_device(NULL);
     }
     JL_CMD_response_send(OpCode, JL_PRO_STATUS_SUCCESS, OpCode_SN, NULL, 0);
+#endif
 }
 
 static void get_md5_handle(void *priv, u8 OpCode, u8 OpCode_SN, u8 *data, u16 len)

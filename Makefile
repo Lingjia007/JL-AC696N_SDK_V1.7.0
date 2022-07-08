@@ -76,6 +76,7 @@ CFLAGS := \
 	-fallow-pointer-null \
 	-fprefer-gnu-section \
 	-Wno-shift-negative-value \
+	-fms-extensions \
 
 
 # C++额外的编译参数
@@ -84,12 +85,13 @@ CXXFLAGS :=
 
 # 宏定义
 DEFINES := \
+	-DSUPPORT_MS_EXTENSIONS \
 	-DCONFIG_CPU_BR25 \
 	-DCONFIG_PRINT_IN_MASK \
 	-DCONFIG_RELEASE_ENABLE \
 	-DCONFIG_EQ_SUPPORT_ASYNC \
+	-DCONFIG_MIXER_CYCLIC \
 	-DCONFIG_FREE_RTOS_ENABLE \
-	-DCONFIG_LINK_INQUIRY_ENABLE=1 \
 	-DSUPPORT_BLUETOOTH_PROFILE_RELEASE \
 	-DCONFIG_SOUNDBOX \
 	-DEVENT_HANDLER_NUM_CONFIG=2 \
@@ -115,9 +117,6 @@ DEFINES := \
 	-DCONFIG_TONE_LOCK_BY_BT_TIME \
 	-DCONFIG_LMP_CONN_SUSPEND_ENABLE \
 	-DCONFIG_BTCTRLER_TASK_DEL_ENABLE \
-	-DCONFIG_LMP_NAME_REQ_ENABLE \
-	-DCONFIG_LMP_MASTER_ESCO_ENABLE \
-	-DCONFIG_LMP_PASSKEY_ENABLE \
 	-DCONFIG_UPDATA_ENABLE \
 	-DCONFIG_OTA_UPDATA_ENABLE \
 	-DCONFIG_ITEM_FORMAT_VM \
@@ -127,9 +126,12 @@ DEFINES := \
 	-DCONFIG_AEC_M=256 \
 	-DCONFIG_AUDIO_ONCHIP \
 	-DCONFIG_MEDIA_DEVELOP_ENABLE \
-	-DCONFIG_LOCAL_TWS_ENABLE \
 	-D__GCC_PI32V2__ \
 	-DCONFIG_NEW_ECC_ENABLE \
+	-DUSB_SLAVE_SUPPORT_MSD \
+	-DUSB_SLAVE_SUPPORT_HID \
+	-DUSB_SLAVE_SUPPORT_AUDIO \
+	-DUSB_HOST_SUPPORT_MSD \
 
 
 DEFINES += $(EXT_CFLAGS) # 额外的一些定义
@@ -163,6 +165,7 @@ INCLUDES := \
 	-Iapps/common \
 	-Iapps/common/device \
 	-Iapps/common/audio \
+	-Iapps/common/audio/stream \
 	-Iapps/common/power_manage \
 	-Iapps/common/charge_box \
 	-Iapps/common/third_party_profile/common \
@@ -202,9 +205,13 @@ INCLUDES := \
 # 需要编译的 .c 文件
 c_SRC_FILES := \
 	apps/common/audio/audio_digital_vol.c \
+	apps/common/audio/decode/audio_key_tone.c \
 	apps/common/audio/decode/decode.c \
 	apps/common/audio/encode/encode_write_file.c \
 	apps/common/audio/sine_make.c \
+	apps/common/audio/stream/stream_entry.c \
+	apps/common/audio/stream/stream_src.c \
+	apps/common/audio/stream/stream_sync.c \
 	apps/common/audio/uartPcmSender.c \
 	apps/common/bt_common/bt_test_api.c \
 	apps/common/charge_box/chargeIc_manage.c \
@@ -213,8 +220,9 @@ c_SRC_FILES := \
 	apps/common/charge_box/chgbox_det.c \
 	apps/common/charge_box/chgbox_handshake.c \
 	apps/common/charge_box/chgbox_ui.c \
+	apps/common/charge_box/chgbox_ui_drv_pwmled.c \
+	apps/common/charge_box/chgbox_ui_drv_timer.c \
 	apps/common/charge_box/chgbox_wireless.c \
-	apps/common/charge_box/ic_self.c \
 	apps/common/config/app_config.c \
 	apps/common/config/bt_profile_config.c \
 	apps/common/config/ci_transport_uart.c \
@@ -237,10 +245,17 @@ c_SRC_FILES := \
 	apps/common/device/gSensor/SC7A20.c \
 	apps/common/device/gSensor/da230.c \
 	apps/common/device/gSensor/gSensor_manage.c \
+	apps/common/device/nandflash/nandflash.c \
 	apps/common/device/norflash/norflash.c \
+	apps/common/fat_nor/nor_fs.c \
+	apps/common/fat_nor/phone_rec_fs.c \
+	apps/common/fat_nor/virfat_flash.c \
 	apps/common/file_operate/file_api.c \
 	apps/common/file_operate/file_bs_deal.c \
 	apps/common/file_operate/file_manager.c \
+	apps/common/iap/iAP_des.c \
+	apps/common/iap/iAP_device.c \
+	apps/common/iap/iAP_iic.c \
 	apps/common/key/adkey.c \
 	apps/common/key/adkey_rtcvdd.c \
 	apps/common/key/ctmu_touch_key.c \
@@ -251,9 +266,12 @@ c_SRC_FILES := \
 	apps/common/key/slidekey.c \
 	apps/common/key/touch_key.c \
 	apps/common/music/breakpoint.c \
+	apps/common/music/general_player.c \
 	apps/common/music/music_decrypt.c \
 	apps/common/music/music_id3.c \
 	apps/common/music/music_player.c \
+	apps/common/rec_nor/nor_interface.c \
+	apps/common/rec_nor/nor_rec_fs.c \
 	apps/common/third_party_profile/ancs_client_demo/le_ancs_client.c \
 	apps/common/third_party_profile/common/3th_profile_api.c \
 	apps/common/third_party_profile/common/custom_cfg.c \
@@ -285,6 +303,7 @@ c_SRC_FILES := \
 	apps/common/usb/device/uac_stream.c \
 	apps/common/usb/device/usb_device.c \
 	apps/common/usb/device/user_setup.c \
+	apps/common/usb/host/apple_mfi.c \
 	apps/common/usb/host/usb_bulk_transfer.c \
 	apps/common/usb/host/usb_ctrl_transfer.c \
 	apps/common/usb/host/usb_host.c \
@@ -293,24 +312,54 @@ c_SRC_FILES := \
 	apps/common/usb/usb_host_config.c \
 	apps/soundbox/aec/br25/audio_aec.c \
 	apps/soundbox/app_main.c \
-	apps/soundbox/board/br25/board_ac6082_demo/board_ac6082_demo.c \
-	apps/soundbox/board/br25/board_ac6082_demo/key_table/adkey_table.c \
-	apps/soundbox/board/br25/board_ac6082_demo/key_table/iokey_table.c \
-	apps/soundbox/board/br25/board_ac6082_demo/key_table/irkey_table.c \
-	apps/soundbox/board/br25/board_ac6082_demo/key_table/rdec_key_table.c \
-	apps/soundbox/board/br25/board_ac6082_demo/key_table/touch_key_table.c \
+	apps/soundbox/board/br25/board_ac6366c_chargebox_inside/board_ac6366c_chargebox_inside.c \
+	apps/soundbox/board/br25/board_ac6366c_chargebox_inside/key_table/adkey_table.c \
+	apps/soundbox/board/br25/board_ac6366c_chargebox_inside/key_table/iokey_table.c \
+	apps/soundbox/board/br25/board_ac6366c_chargebox_inside/key_table/irkey_table.c \
+	apps/soundbox/board/br25/board_ac6366c_chargebox_inside/key_table/rdec_key_table.c \
+	apps/soundbox/board/br25/board_ac6366c_chargebox_inside/key_table/touch_key_table.c \
+	apps/soundbox/board/br25/board_ac636x_chargebox_inside/board_ac636x_chargebox_inside.c \
+	apps/soundbox/board/br25/board_ac636x_chargebox_inside/key_table/adkey_table.c \
+	apps/soundbox/board/br25/board_ac636x_chargebox_inside/key_table/iokey_table.c \
+	apps/soundbox/board/br25/board_ac636x_chargebox_inside/key_table/irkey_table.c \
+	apps/soundbox/board/br25/board_ac636x_chargebox_inside/key_table/rdec_key_table.c \
+	apps/soundbox/board/br25/board_ac636x_chargebox_inside/key_table/touch_key_table.c \
+	apps/soundbox/board/br25/board_ac636x_chargebox_outside/board_ac636x_chargebox_outside.c \
+	apps/soundbox/board/br25/board_ac636x_chargebox_outside/key_table/adkey_table.c \
+	apps/soundbox/board/br25/board_ac636x_chargebox_outside/key_table/iokey_table.c \
+	apps/soundbox/board/br25/board_ac636x_chargebox_outside/key_table/irkey_table.c \
+	apps/soundbox/board/br25/board_ac636x_chargebox_outside/key_table/rdec_key_table.c \
+	apps/soundbox/board/br25/board_ac636x_chargebox_outside/key_table/touch_key_table.c \
 	apps/soundbox/board/br25/board_ac6969d_demo/board_ac6969d_demo.c \
 	apps/soundbox/board/br25/board_ac6969d_demo/key_table/adkey_table.c \
 	apps/soundbox/board/br25/board_ac6969d_demo/key_table/iokey_table.c \
 	apps/soundbox/board/br25/board_ac6969d_demo/key_table/irkey_table.c \
 	apps/soundbox/board/br25/board_ac6969d_demo/key_table/rdec_key_table.c \
 	apps/soundbox/board/br25/board_ac6969d_demo/key_table/touch_key_table.c \
+	apps/soundbox/board/br25/board_ac696x_btbox/board_ac696x_btbox.c \
+	apps/soundbox/board/br25/board_ac696x_btbox/key_table/adkey_table.c \
+	apps/soundbox/board/br25/board_ac696x_btbox/key_table/iokey_table.c \
+	apps/soundbox/board/br25/board_ac696x_btbox/key_table/irkey_table.c \
+	apps/soundbox/board/br25/board_ac696x_btbox/key_table/rdec_key_table.c \
+	apps/soundbox/board/br25/board_ac696x_btbox/key_table/touch_key_table.c \
+	apps/soundbox/board/br25/board_ac696x_btemitter/board_ac696x_btemitter.c \
+	apps/soundbox/board/br25/board_ac696x_btemitter/key_table/adkey_table.c \
+	apps/soundbox/board/br25/board_ac696x_btemitter/key_table/iokey_table.c \
+	apps/soundbox/board/br25/board_ac696x_btemitter/key_table/irkey_table.c \
+	apps/soundbox/board/br25/board_ac696x_btemitter/key_table/rdec_key_table.c \
+	apps/soundbox/board/br25/board_ac696x_btemitter/key_table/touch_key_table.c \
 	apps/soundbox/board/br25/board_ac696x_demo/board_ac696x_demo.c \
 	apps/soundbox/board/br25/board_ac696x_demo/key_table/adkey_table.c \
 	apps/soundbox/board/br25/board_ac696x_demo/key_table/iokey_table.c \
 	apps/soundbox/board/br25/board_ac696x_demo/key_table/irkey_table.c \
 	apps/soundbox/board/br25/board_ac696x_demo/key_table/rdec_key_table.c \
 	apps/soundbox/board/br25/board_ac696x_demo/key_table/touch_key_table.c \
+	apps/soundbox/board/br25/board_ac696x_lcd/board_ac696x_lcd.c \
+	apps/soundbox/board/br25/board_ac696x_lcd/key_table/adkey_table.c \
+	apps/soundbox/board/br25/board_ac696x_lcd/key_table/iokey_table.c \
+	apps/soundbox/board/br25/board_ac696x_lcd/key_table/irkey_table.c \
+	apps/soundbox/board/br25/board_ac696x_lcd/key_table/rdec_key_table.c \
+	apps/soundbox/board/br25/board_ac696x_lcd/key_table/touch_key_table.c \
 	apps/soundbox/board/br25/board_ac696x_lighter/board_ac696x_lighter.c \
 	apps/soundbox/board/br25/board_ac696x_lighter/key_table/adkey_table.c \
 	apps/soundbox/board/br25/board_ac696x_lighter/key_table/iokey_table.c \
@@ -343,6 +392,7 @@ c_SRC_FILES := \
 	apps/soundbox/font/fontinit.c \
 	apps/soundbox/log_config/app_config.c \
 	apps/soundbox/log_config/lib_btctrler_config.c \
+	apps/soundbox/log_config/lib_btstack_config.c \
 	apps/soundbox/log_config/lib_driver_config.c \
 	apps/soundbox/log_config/lib_media_config.c \
 	apps/soundbox/log_config/lib_system_config.c \
@@ -379,8 +429,11 @@ c_SRC_FILES := \
 	apps/soundbox/smartbox/smartbox_setting/adv_mic_setting.c \
 	apps/soundbox/smartbox/smartbox_setting/adv_time_stamp_setting.c \
 	apps/soundbox/smartbox/smartbox_setting/adv_work_setting.c \
+	apps/soundbox/smartbox/smartbox_setting/smartbox_color_led_setting.c \
 	apps/soundbox/smartbox/smartbox_setting/smartbox_eq_setting.c \
 	apps/soundbox/smartbox/smartbox_setting/smartbox_high_low_vol_setting.c \
+	apps/soundbox/smartbox/smartbox_setting/smartbox_karaoke_eq_setting.c \
+	apps/soundbox/smartbox/smartbox_setting/smartbox_karaoke_setting.c \
 	apps/soundbox/smartbox/smartbox_setting/smartbox_misc_setting/smartbox_misc_drc_setting.c \
 	apps/soundbox/smartbox/smartbox_setting/smartbox_misc_setting/smartbox_misc_reverbration_setting.c \
 	apps/soundbox/smartbox/smartbox_setting/smartbox_misc_setting/smartbox_misc_setting.c \
@@ -424,6 +477,7 @@ c_SRC_FILES := \
 	apps/soundbox/task_manager/rtc/alarm_user.c \
 	apps/soundbox/task_manager/rtc/rtc.c \
 	apps/soundbox/task_manager/rtc/rtc_simulate.c \
+	apps/soundbox/task_manager/sleep/sleep.c \
 	apps/soundbox/task_manager/spdif/hdmi_cec_drv.c \
 	apps/soundbox/task_manager/spdif/spdif.c \
 	apps/soundbox/task_manager/task_key.c \
@@ -435,8 +489,8 @@ c_SRC_FILES := \
 	apps/soundbox/ui/color_led/driver/color_led_driver.c \
 	apps/soundbox/ui/lcd/STYLE_02/bt_action.c \
 	apps/soundbox/ui/lcd/STYLE_02/clock_action.c \
+	apps/soundbox/ui/lcd/STYLE_02/file_brower.c \
 	apps/soundbox/ui/lcd/STYLE_02/fm_action.c \
-	apps/soundbox/ui/lcd/STYLE_02/main_action.c \
 	apps/soundbox/ui/lcd/STYLE_02/music_action.c \
 	apps/soundbox/ui/lcd/STYLE_02/system_action.c \
 	apps/soundbox/ui/lcd/lyrics_api.c \
@@ -456,10 +510,12 @@ c_SRC_FILES := \
 	apps/soundbox/user_api/app_pwmled_api.c \
 	apps/soundbox/user_api/app_record_api.c \
 	apps/soundbox/user_api/app_special_play_api.c \
+	apps/soundbox/user_api/app_status_api.c \
 	apps/soundbox/user_api/dev_multiplex_api.c \
 	apps/soundbox/version.c \
 	cpu/br25/adc_api.c \
 	cpu/br25/audio_common/app_audio.c \
+	cpu/br25/audio_common/audio_iis.c \
 	cpu/br25/audio_common/audio_link.c \
 	cpu/br25/audio_dec/audio_dec.c \
 	cpu/br25/audio_dec/audio_dec_bt.c \
@@ -471,10 +527,12 @@ c_SRC_FILES := \
 	cpu/br25/audio_dec/audio_dec_record.c \
 	cpu/br25/audio_dec/audio_dec_spdif.c \
 	cpu/br25/audio_dec/audio_dec_tone.c \
+	cpu/br25/audio_dec/audio_spectrum.c \
 	cpu/br25/audio_dec/audio_sync.c \
 	cpu/br25/audio_dec/audio_usb_mic.c \
 	cpu/br25/audio_dec/tone_player.c \
 	cpu/br25/audio_effect/eq_config.c \
+	cpu/br25/audio_enc/audio_adc_demo.c \
 	cpu/br25/audio_enc/audio_dongle_codec.c \
 	cpu/br25/audio_enc/audio_enc.c \
 	cpu/br25/audio_enc/audio_enc_file.c \
@@ -492,6 +550,7 @@ c_SRC_FILES := \
 	cpu/br25/audio_mic/mic_effect.c \
 	cpu/br25/audio_mic/mic_stream.c \
 	cpu/br25/charge.c \
+	cpu/br25/chargebox_hw.c \
 	cpu/br25/chargestore.c \
 	cpu/br25/clock_manager.c \
 	cpu/br25/iic_eeprom_test.c \
@@ -499,6 +558,7 @@ c_SRC_FILES := \
 	cpu/br25/iic_slave_test.c \
 	cpu/br25/iic_soft.c \
 	cpu/br25/irflt.c \
+	cpu/br25/led_spi.c \
 	cpu/br25/localtws/localtws.c \
 	cpu/br25/localtws/localtws_dec.c \
 	cpu/br25/mcpwm.c \
@@ -513,9 +573,14 @@ c_SRC_FILES := \
 	cpu/br25/uart_dev.c \
 	cpu/br25/uart_test.c \
 	cpu/br25/ui_driver/LED_1888/LED1888.c \
+	cpu/br25/ui_driver/interface/ui_platform.c \
 	cpu/br25/ui_driver/lcd_seg/lcd_seg3x9_driver.c \
+	cpu/br25/ui_driver/lcd_spi/lcd_drive.c \
+	cpu/br25/ui_driver/lcd_spi/spi_oled.c \
 	cpu/br25/ui_driver/led7/led7_driver.c \
+	cpu/br25/ui_driver/led7_timer.c \
 	cpu/br25/ui_driver/ui_common.c \
+	cpu/br25/usb_key.c \
 
 
 # 需要编译的 .S 文件
@@ -556,10 +621,9 @@ LFLAGS := \
 	--sort-common \
 	--dont-complain-call-overflow \
 	--plugin-opt=-used-symbol-file=cpu/br25/sdk_used_list.used \
+	--gc-sections \
 	--start-group \
 	include_lib/liba/br25/cpu.a \
-	include_lib/liba/br25/btstack.a \
-	include_lib/liba/br25/btctrler.a \
 	include_lib/liba/br25/system.a \
 	include_lib/liba/br25/libepmotion.a \
 	include_lib/liba/br25/wtg_dec_lib.a \
@@ -606,12 +670,22 @@ LFLAGS := \
 	include_lib/liba/br25/loudness.a \
 	include_lib/liba/br25/filtparam_cal_lib.a \
 	include_lib/liba/br25/media_app.a \
+	include_lib/liba/br25/aec.a \
 	include_lib/liba/br25/bt_hash_enc.a \
 	include_lib/liba/br25/rcsp_stack.a \
 	include_lib/liba/br25/lib_midi_dec.a \
+	include_lib/liba/br25/lib_usbaudio_plc.a \
+	include_lib/liba/br25/coeff_calculate.a \
+	include_lib/liba/br25/rms.a \
+	include_lib/liba/br25/SpectrumShow.a \
+	include_lib/liba/br25/btstack.a \
+	include_lib/liba/br25/btctrler.a \
 	include_lib/liba/br25/media.a \
 	include_lib/liba/br25/libFFT_pi32v2_OnChip.a \
 	include_lib/liba/br25/update.a \
+	include_lib/liba/br25/res.a \
+	include_lib/liba/br25/ui_dot.a \
+	include_lib/liba/br25/font.a \
 	include_lib/liba/br25/crypto_toolbox_Ospeed.a \
 	--end-group \
 	-Tcpu/br25/sdk.ld \

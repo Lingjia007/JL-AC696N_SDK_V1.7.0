@@ -86,6 +86,8 @@ enum RCSP_MSG_T {
     MSG_JL_UPDATE_MUSIC_PLAYER_TIME_TEMER,
     MSG_JL_UPDAET_ADV_STATE_INFO,
     MSG_JL_REBOOT_DEV,
+    MSG_JL_FIND_DEVICE_RESUME,
+    MSG_JL_FIND_DEVICE_STOP,
 };
 
 void JL_rcsp_event_to_user(u32 type, u8 event, u8 *msg, u8 size);

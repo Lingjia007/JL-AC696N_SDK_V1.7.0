@@ -80,7 +80,7 @@ void ci_data_rx_handler(u8 type)
 
     __this->rx_type = type;
     if (type == CI_UART && __this->udev) {
-        __this->data_length += __this->udev->read(&__this->pRxBuffer[__this->data_length], -1, 0);
+        __this->data_length += __this->udev->read(&__this->pRxBuffer[__this->data_length], (UART_RX_SIZE - __this->data_length), 0);
     }
 
     /* log_info("Rx : %d", __this->data_length); */
@@ -89,6 +89,24 @@ void ci_data_rx_handler(u8 type)
         log_error("Wired");
     }
 
+    u8 *tmp_buf = NULL;
+    tmp_buf = __this->pRxBuffer;
+    if (__this->data_length >= 2) {
+        unsigned i = 0;
+        for (i = 0; i < __this->data_length - 1; ++i) {
+            if (tmp_buf[i] == 0xD6 &&
+                tmp_buf[i + 1] == 0xBE) {
+                break;
+            }
+        }
+        if (i != 0) {
+            __this->data_length -= i;
+            /* printf("__this->data_length %d i %d\n", __this->data_length, i); */
+            if (__this->data_length > 0) {
+                memmove(&__this->pRxBuffer[0], &tmp_buf[i], __this->data_length);
+            }
+        }
+    }
 
     if (__this->data_length <= UART_FORMAT_HEAD) {
         return;
@@ -117,6 +135,8 @@ void ci_data_rx_handler(u8 type)
             goto reset_buf;
         }
         __this->packet_handler(p->payload, p->length);
+    } else {
+        return;
     }
 
 reset_buf:

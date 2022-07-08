@@ -49,6 +49,14 @@ struct layout_info;
 #define SLIDER_CHILD_PERSENT_TEXT   	(SLIDER_CHILD_BEGIN+3)
 #define SLIDER_CHILD_END 	 			(SLIDER_CHILD_BEGIN+4)
 
+#define CTRL_TYPE_VSLIDER            55
+
+#define VSLIDER_CHILD_BEGIN          (CTRL_TYPE_VSLIDER+1)
+#define VSLIDER_CHILD_UNSELECT_PIC   (VSLIDER_CHILD_BEGIN)
+#define VSLIDER_CHILD_SELECTED_PIC   (VSLIDER_CHILD_BEGIN+1)
+#define VSLIDER_CHILD_SLIDER_PIC     (VSLIDER_CHILD_BEGIN+2)
+#define VSLIDER_CHILD_PERSENT_TEXT   (VSLIDER_CHILD_BEGIN+3)
+#define VSLIDER_CHILD_END            (VSLIDER_CHILD_BEGIN+4)
 
 #define CTRL_TYPE_BROWSER           60
 #define CTRL_TYPE_BROWSER_ITEM      61
@@ -87,12 +95,12 @@ struct ui_text_list {
 
 struct ui_image_list_t {
     u16 num;
-    u16 image[16];
+    u16 image[32];
 };
 
 struct ui_text_list_t {
     u16 num;
-    char str[4];
+    char str[16];
 };
 
 struct ui_button_info {
@@ -116,6 +124,7 @@ struct ui_player_info {
 
 struct ui_time_info {
     struct ui_ctrl_info_head head;
+    char source[8];
     u8 auto_cnt;
     u8 rev[3];
     char format[16];
@@ -128,6 +137,7 @@ struct ui_time_info {
 
 struct ui_number_info {
     struct ui_ctrl_info_head head;
+    char source[8];
     char format[16];
     int color;
     int hi_color;
@@ -159,6 +169,7 @@ struct ui_battery_info {
 
 struct ui_text_info {
     struct ui_ctrl_info_head head;
+    char source[8];
     char code[8];
     int color;
     int highlight_color;
@@ -190,20 +201,31 @@ struct ui_slider_info {
     struct element_event_action *action;
 };
 
+struct ui_vslider_info {
+    struct ui_ctrl_info_head head;
+    u8 step;
+    struct ui_ctrl_info_head *ctrl;
+    struct element_event_action *action;
+};
+
+
 struct ui_watch_info {
     struct ui_ctrl_info_head head;
+    char source[8];
     struct element_event_action *action;
     struct ui_ctrl_info_head *ctrl;
 };
 
 struct ui_progress_info {
     struct ui_ctrl_info_head head;
+    char source[8];
     struct element_event_action *action;
     struct ui_ctrl_info_head *ctrl;
 };
 
 struct ui_multiprogress_info {
     struct ui_ctrl_info_head head;
+    char source[8];
     struct element_event_action *action;
     struct ui_ctrl_info_head *ctrl;
 };

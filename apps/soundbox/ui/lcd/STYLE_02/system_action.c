@@ -1,6 +1,7 @@
 #include "ui/ui.h"
 #include "app_config.h"
 #include "ui/ui_style.h"
+#include "ui/ui_api.h"
 #include "app_task.h"
 #include "system/timer.h"
 #include "font/language_list.h"
@@ -92,7 +93,7 @@ static int sys_mode_onchange(void *ctr, enum element_change_event e, void *arg)
     switch (e) {
     case ON_CHANGE_INIT:
         puts("\n***sys_mode_onchange***\n");
-        key_ui_takeover(1);
+        /* key_ui_takeover(1); */
         /* ui_register_msg_handler(ID_WINDOW_BT, ui_msg_handler); */
         /*
           * 注册APP消息响应
@@ -142,7 +143,6 @@ static int system_enter_callback(void *ctr, struct element_key_event *e)
     switch (e->value) {
     case KEY_OK:
         sel_item = ui_grid_cur_item(grid);
-
         switch (sel_item) {
         case 0:
             ui_show(SYSTEM_M_LAYOUT);
@@ -158,12 +158,10 @@ static int system_enter_callback(void *ctr, struct element_key_event *e)
             ui_show(SYS_BACKLIGHT);
             break;
         case 4:
-            ui_hide_main(ID_WINDOW_SYS);
-            ui_show_main(ID_WINDOW_MAIN);
+            UI_HIDE_CURR_WINDOW();
+            ui_show_main(-1);//显示上一个页面
             break;
         }
-
-
         break;
     default:
         return false;
@@ -318,6 +316,50 @@ static const u8 table_system_language[] = {
 };
 
 
+static const int language_pic[] = {
+    SYSTEM_47,
+    SYSTEM_49,
+    SYSTEM_51,
+};
+
+
+
+
+static int language_pic_common_onchange(void *_ctrl, enum element_change_event event, void *arg)
+{
+    struct ui_pic *pic = (struct ui_pic *)_ctrl;
+    int i = 0;
+    switch (event) {
+    case ON_CHANGE_INIT:
+        for (i = 0; i < sizeof(language_pic) / sizeof(language_pic[0]); i++) {
+            if (ui_language_get() == table_system_language[i]) {
+                if (pic->elm.id == language_pic[i]) {
+                    ui_pic_set_image_index(pic, 1);
+                    break;
+                }
+
+            }
+        }
+        break;
+    case ON_CHANGE_SHOW_POST:
+        break;
+    default:
+        return FALSE;
+    }
+    return FALSE;
+}
+
+REGISTER_UI_EVENT_HANDLER(SYSTEM_47)
+.onchange = language_pic_common_onchange,
+};
+REGISTER_UI_EVENT_HANDLER(SYSTEM_49)
+.onchange = language_pic_common_onchange,
+};
+REGISTER_UI_EVENT_HANDLER(SYSTEM_51)
+.onchange = language_pic_common_onchange,
+};
+
+
 static int  language_enter_callback(void *ctr, struct element_key_event *e)
 {
     struct ui_grid *grid = (struct ui_grid *)ctr;
@@ -328,6 +370,7 @@ static int  language_enter_callback(void *ctr, struct element_key_event *e)
         sel_item = ui_grid_cur_item(grid);
         if (sel_item >= 0 && sel_item < sizeof(table_system_language) / sizeof(table_system_language[0])) {
             ui_language_set(table_system_language[sel_item]);
+            ui_hide(SYS_LANGUAGE);
         } else {
             ui_hide(SYS_LANGUAGE);
         }
@@ -401,6 +444,52 @@ REGISTER_UI_EVENT_HANDLER(SYS_BACKLIGHT)
 /*
  * system屏幕保护设置
  */
+
+
+static const int backlight_time_pic[] = {
+    SYSTEM_7,
+    SYSTEM_11,
+    SYSTEM_16,
+    SYSTEM_18,
+    SYSTEM_20,
+};
+
+
+static int backlight_time_pic_common_onchange(void *_ctrl, enum element_change_event event, void *arg)
+{
+    struct ui_pic *pic = (struct ui_pic *)_ctrl;
+    switch (event) {
+    case ON_CHANGE_INIT:
+        if (pic->elm.id == backlight_time_pic[get_backlight_time_item() % 5]) {
+            ui_pic_set_image_index(pic, 1);
+        }
+        break;
+    case ON_CHANGE_SHOW_POST:
+        break;
+    default:
+        return FALSE;
+    }
+    return FALSE;
+}
+
+REGISTER_UI_EVENT_HANDLER(SYSTEM_7)
+.onchange = backlight_time_pic_common_onchange,
+};
+REGISTER_UI_EVENT_HANDLER(SYSTEM_11)
+.onchange = backlight_time_pic_common_onchange,
+};
+REGISTER_UI_EVENT_HANDLER(SYSTEM_16)
+.onchange = backlight_time_pic_common_onchange,
+};
+REGISTER_UI_EVENT_HANDLER(SYSTEM_18)
+.onchange = backlight_time_pic_common_onchange,
+};
+REGISTER_UI_EVENT_HANDLER(SYSTEM_20)
+.onchange = backlight_time_pic_common_onchange,
+};
+
+
+
 static int  backlight_menu_time_callback(void *ctr, struct element_key_event *e)
 {
     struct ui_grid *grid = (struct ui_grid *)ctr;
@@ -408,6 +497,8 @@ static int  backlight_menu_time_callback(void *ctr, struct element_key_event *e)
     int sel_item;
     switch (e->value) {
     case KEY_OK:
+        sel_item = ui_grid_cur_item(grid);
+        set_backlight_time(sel_item);
         ui_hide(SYS_BACKLIGHT_TIME);
         return false;
     }
@@ -432,6 +523,43 @@ REGISTER_UI_EVENT_HANDLER(SYS_BACKLIGHT_TIME)
 /*
  * system屏幕亮度设置
  */
+
+
+static const int backlight_value_pic[] = {
+    SYSTEM_13,
+    SYSTEM_25,
+    SYSTEM_27,
+};
+
+
+static int backlight_value_pic_common_onchange(void *_ctrl, enum element_change_event event, void *arg)
+{
+    struct ui_pic *pic = (struct ui_pic *)_ctrl;
+    switch (event) {
+    case ON_CHANGE_INIT:
+        if (pic->elm.id == backlight_value_pic[get_backlight_brightness_item() % 3]) {
+            ui_pic_set_image_index(pic, 1);
+        }
+        break;
+    case ON_CHANGE_SHOW_POST:
+        break;
+    default:
+        return FALSE;
+    }
+    return FALSE;
+}
+
+REGISTER_UI_EVENT_HANDLER(SYSTEM_13)
+.onchange = backlight_value_pic_common_onchange,
+};
+REGISTER_UI_EVENT_HANDLER(SYSTEM_25)
+.onchange = backlight_value_pic_common_onchange,
+};
+REGISTER_UI_EVENT_HANDLER(SYSTEM_27)
+.onchange = backlight_value_pic_common_onchange,
+};
+
+
 static int  backlight_menu_value_callback(void *ctr, struct element_key_event *e)
 {
     struct ui_grid *grid = (struct ui_grid *)ctr;
@@ -439,6 +567,8 @@ static int  backlight_menu_value_callback(void *ctr, struct element_key_event *e
     int sel_item;
     switch (e->value) {
     case KEY_OK:
+        sel_item = ui_grid_cur_item(grid);
+        set_backlight_brightness(sel_item);
         ui_hide(SYS_BACKLIGHT_VALUE);
         return false;
     }
@@ -464,6 +594,54 @@ REGISTER_UI_EVENT_HANDLER(SYS_BACKLIGHT_VALUE)
                          系统关机设置
  ************************************************************/
 
+
+static const int power_off_pic[] = {
+    SYSTEM_29,
+    SYSTEM_37,
+    SYSTEM_39,
+    SYSTEM_41,
+    SYSTEM_43,
+};
+
+
+static int poweroff_pic_common_onchange(void *_ctrl, enum element_change_event event, void *arg)
+{
+    struct ui_pic *pic = (struct ui_pic *)_ctrl;
+    switch (event) {
+    case ON_CHANGE_INIT:
+        if (pic->elm.id == power_off_pic[get_cur_auto_power_time() % 5]) {
+            ui_pic_set_image_index(pic, 1);
+        }
+        break;
+    case ON_CHANGE_SHOW_POST:
+        break;
+    default:
+        return FALSE;
+    }
+    return FALSE;
+}
+
+REGISTER_UI_EVENT_HANDLER(SYSTEM_29)
+.onchange = poweroff_pic_common_onchange,
+};
+REGISTER_UI_EVENT_HANDLER(SYSTEM_37)
+.onchange = poweroff_pic_common_onchange,
+};
+REGISTER_UI_EVENT_HANDLER(SYSTEM_39)
+.onchange = poweroff_pic_common_onchange,
+};
+REGISTER_UI_EVENT_HANDLER(SYSTEM_41)
+.onchange = poweroff_pic_common_onchange,
+};
+REGISTER_UI_EVENT_HANDLER(SYSTEM_43)
+.onchange = poweroff_pic_common_onchange,
+};
+
+
+
+
+
+
 /*
  * system自动关机设置
  */
@@ -477,9 +655,6 @@ static int power_menu_enter_callback(void *ctr, struct element_key_event *e)
         sel_item = ui_grid_cur_item(grid);
         switch (sel_item) {
         case 0:
-            auto_power_off_timer_close();
-            ui_hide(SYS_POWEROFF);
-            break;
         case 1:
         case 2:
         case 3:

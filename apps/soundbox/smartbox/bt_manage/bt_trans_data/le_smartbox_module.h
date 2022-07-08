@@ -90,18 +90,21 @@ static const uint8_t profile_data[] = {
 #define JL_OPCODE_ADV_NOTIFY_SETTING 					0xC3
 #define JL_OPCODE_ADV_DEVICE_REQUEST					0xC4
 
-#define ATTR_TYPE_BAT_VALUE  		(0)
-#define ATTR_TYPE_EDR_NAME   		(1)
-#define ATTR_TYPE_KEY_SETTING  		(2)
-#define ATTR_TYPE_LED_SETTING  		(3)
-#define ATTR_TYPE_MIC_SETTING  		(4)
-#define ATTR_TYPE_WORK_MODE  		(5)
-#define ATTR_TYPE_PRODUCT_MESSAGE  	(6)
-#define ATTR_TYPE_TIME_STAMP		(7)
-#define ATTR_TYPE_EQ_SETTING		(8)
-#define ATTR_TYPE_HIGH_LOW_VOL		(9)
-#define ATTR_TYPE_VOL_SETTING		(10)
-#define ATTR_TYPE_MISC_SETTING		(11)
+#define ATTR_TYPE_BAT_VALUE  			(0)
+#define ATTR_TYPE_EDR_NAME   			(1)
+#define ATTR_TYPE_KEY_SETTING  			(2)
+#define ATTR_TYPE_LED_SETTING  			(3)
+#define ATTR_TYPE_MIC_SETTING  			(4)
+#define ATTR_TYPE_WORK_MODE  			(5)
+#define ATTR_TYPE_PRODUCT_MESSAGE  		(6)
+#define ATTR_TYPE_TIME_STAMP			(7)
+#define ATTR_TYPE_EQ_SETTING			(8)
+#define ATTR_TYPE_HIGH_LOW_VOL			(9)
+#define ATTR_TYPE_VOL_SETTING			(10)
+#define ATTR_TYPE_MISC_SETTING			(11)
+#define ATTR_TYPE_COLOR_LED_SETTING 	(12)
+#define ATTR_TYPE_KARAOKE_EQ_SETTING	(13)
+#define ATTR_TYPE_KARAOKE_SETTING		(14)
 
 #ifndef JL_SMART_BOX_CUSTOM_APP_EN
 //rcsp功能模块使能
@@ -115,6 +118,9 @@ static const uint8_t profile_data[] = {
 #define RCSP_ADV_HIGH_LOW_SET			1
 #define RCSP_ADV_PRODUCT_MSG_ENABLE     1
 #define RCSP_ADV_FIND_DEVICE_ENABLE     1
+#define RCSP_ADV_COLOR_LED_SET_ENABLE   1
+#define RCSP_ADV_KARAOKE_SET_ENABLE		0
+#define RCSP_ADV_KARAOKE_EQ_SET_ENABLE	0
 #endif
 
 enum {

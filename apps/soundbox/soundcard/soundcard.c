@@ -1,492 +1,640 @@
 #include "soundcard/soundcard.h"
 #include "soundcard/lamp.h"
-#include "soundcard/peripheral.h"
-#include "common/user_msg.h"
-/* #include "audio_reverb.h" */
-#include "system/timer.h"
-#include "os/os_api.h"
-#include "asm/audio_linein.h"
-#include "key_event_deal.h"
 #include "soundcard/notice.h"
-#include "app_task.h"
+#include "soundcard/peripheral.h"
+#include "audio_mic/mic_effect.h"
+#include "key_event_deal.h"
 #include "btstack/avctp_user.h"
 #include "audio_dec.h"
-#include "btstack/avctp_user.h"
-#include "pitchshifter/pitchshifter_api.h"
-/* #include "effects_config.h" */
+#include "application/audio_output_dac.h"
+#include "linein/linein.h"
+#include "app_power_manage.h"
+#include "app_task.h"
+
 
 #if SOUNDCARD_ENABLE
-#define MIC_TYPE_MIC            BIT(0)
-#define MIC_TYPE_EAR_MIC        BIT(1)
 
-#define REVERB_EQ_NULL  		0
-#define REVERB_EQ_MC  			1  //喊麦
-#define REVERB_EQ_BASS  		2
-#define REVERB_EQ_TREBLE  		3
+#define SOUNDCARD_UPDATE_MIC_PARM_EN				0
 
-struct soundcard {
-    u8 mic_mode;
-    u8 electric_mode;
-    u8 pitch_mode;
-    u8 magic_mode;
-    u8 boom_mode;
-    u8 mic_priority_mode;
-    u8 dodge_mode;
-    u8 mic_online;
+struct __soundcard {
+    u8 mode;
+    u8 electric;
+    u8 pitch;
+    u8 mic_status;
+    u8 status;
 
-    ////slider, vol
-    u8 mic_vol;
-    u16 echo_vol;
+    u16 mic_vol;
+    u16 reverb_wet_vol;
+    u16 high_sound_vol;
+    u16 low_sound_vol;
     u16 rec_vol;
     u16 music_vol;
-    u16 monitor_vol;
+    u16 earphone_vol;
 
-    u16 bass_level;
-    u16 treble_level;
-
-    int reverb_set_timer;
-    int mic_set_timer;
+    u32 electric_mode_cancel_tick;
+    u16 a2dp_stop_timerout;
 };
 
-struct soundcard soundcard_hdl = {
-    .mic_mode = 0xff,
-    .electric_mode = 0,
-    .pitch_mode = 0,
-    .magic_mode = 0,
-    .boom_mode = 0,
-    .mic_priority_mode = 0,
-    .dodge_mode = 0,
-    .mic_online = 0,
-    .reverb_set_timer = 0,
+
+enum {
+    MIC_TYPE_NORMAL = 0x0,
+    MIC_TYPE_EAR,
 };
-#define __this  (&soundcard_hdl)
 
 
-#define SOUNDCARD_AUDIO_REVERB			0
-#define SOUNDCARD_AUDIO_MUSIC  			1
 
+static const u32 electric_tab[] = {
+    A_MAJOR,
+    Ashop_MAJOR,
+    B_MAJOR,
+    C_MAJOR,
+    Cshop_MAJOR,
+    D_MAJOR,
+    Dshop_MAJOR,
+    E_MAJOR,
+    F_MAJOR,
+    Fshop_MAJOR,
+    G_MAJOR,
+    Gshop_MAJOR,
+};
 
-s8 soundcard_audio_get_volume(u8 ch)
+enum {
+    APP_PITCH_NONE = 0,
+    APP_PITCH_BOY,
+    APP_PITCH_GIRL,
+    APP_PITCH_KIDS,
+    APP_PITCH_MAGIC,
+    /* 电音 */
+    APP_SOUNDCARD_MODE_ELECTRIC_A_MAJOR,
+    APP_SOUNDCARD_MODE_ELECTRIC_Ashop_MAJOR,
+    APP_SOUNDCARD_MODE_ELECTRIC_B_MAJOR,
+    APP_SOUNDCARD_MODE_ELECTRIC_C_MAJOR,
+    APP_SOUNDCARD_MODE_ELECTRIC_Cshop_MAJOR,
+    APP_SOUNDCARD_MODE_ELECTRIC_D_MAJOR,
+    APP_SOUNDCARD_MODE_ELECTRIC_Dshop_MAJOR,
+    APP_SOUNDCARD_MODE_ELECTRIC_E_MAJOR,
+    APP_SOUNDCARD_MODE_ELECTRIC_F_MAJOR,
+    APP_SOUNDCARD_MODE_ELECTRIC_Fshop_MAJOR,
+    APP_SOUNDCARD_MODE_ELECTRIC_G_MAJOR,
+    APP_SOUNDCARD_MODE_ELECTRIC_Gshop_MAJOR,
+
+    APP_SOUNDCARD_MODE_BOOM, // 爆音
+    APP_SOUNDCARD_MODE_SHOUTING_WHEAT, // 喊麦
+    APP_SOUNDCARD_MODE_DODGE, // 闪避
+};
+
+static const u16 pitch_tab[] = {
+    EFFECT_REVERB_MODE_GIRL_TO_BOY,
+    EFFECT_REVERB_MODE_BOY_TO_GIRL,
+    EFFECT_REVERB_MODE_KIDS,
+};
+
+struct __soundcard soundcard = {
+    .mode = SOUNDCARD_MODE_NORMAL,
+    .mic_vol = (u16) - 1,
+    .reverb_wet_vol = (u16) - 1,
+    .high_sound_vol = (u16) - 1,
+    .low_sound_vol = (u16) - 1,
+    .rec_vol = (u16) - 1,
+    .music_vol = (u16) - 1,
+    .earphone_vol = (u16) - 1,
+    .a2dp_stop_timerout = 0,
+    .status = 0,
+};
+
+#if (SOUNDCARD_UPDATE_MIC_PARM_EN)
+const struct __mic_stream_parm mic_parm_pitch = {
+    .mic_gain			= 0,
+    .sample_rate 		= MIC_EFFECT_SAMPLERATE,//采样率
+    .point_unit  		= 320,//一次处理数据的数据单元， 单位点 4对齐(要配合mic起中断点数修改)
+    .dac_delay			= 16,//dac硬件混响延时， 单位ms 要大于 point_unit*2
+};
+
+const struct __mic_stream_parm mic_parm_normal = {
+    .mic_gain			= 0,
+    .sample_rate 		= MIC_EFFECT_SAMPLERATE,//采样率
+    .point_unit  		= 160,//一次处理数据的数据单元， 单位点 4对齐(要配合mic起中断点数修改)
+    .dac_delay			= 6,//dac硬件混响延时， 单位ms 要大于 point_unit*2
+};
+
+extern void audio_adc_set_irq_point_unit(u16 point_unit);
+void soundcard_update_mic_parm(struct __mic_stream_parm *parm)
 {
-    switch (ch) {
-    case SOUNDCARD_AUDIO_REVERB:
-        return __this->echo_vol;
-    case SOUNDCARD_AUDIO_MUSIC:
-        return __this->music_vol;
-    default:
-        break;
+    u8 flag = 0;
+
+    audio_dig_vol_set(audio_dig_vol_group_hdl_get(sys_digvol_group, "music_linein"), AUDIO_DIG_VOL_ALL_CH, 0);
+    audio_dig_vol_set(audio_dig_vol_group_hdl_get(sys_digvol_group, "mic_mic"), AUDIO_DIG_VOL_ALL_CH, 0);
+    printf("1111\n");
+    os_time_dly(20);
+    printf("2222\n");
+
+    if (mic_effect_get_status()) {
+        flag |= BIT(0);
+        mic_effect_stop();
+    }
+    if (linein_get_status()) {
+        flag |= BIT(1);
+        linein_stop();
+    }
+    audio_adc_set_irq_point_unit(parm->point_unit);
+    mic_effect_set_mic_parm(parm);
+    if (flag & BIT(0)) {
+        mic_effect_start();
+    }
+    if (flag & BIT(1)) {
+        linein_start();
+    }
+}
+#endif/*SOUNDCARD_UPDATE_MIC_PARM_EN*/
+
+
+#define __this (&soundcard)
+
+
+extern void pc_rrrl_output_enable(u8 onoff);
+extern u8 pc_rrrl_output_enable_status(void);
+
+static void soundcard_mic_status_update(void)
+{
+    if (__this->mic_status == 0) {
+        //没有mic在线
+        //关闭ear mic
+        soundcard_ear_mic_mute(1);
+        //关闭混响
+        mic_effect_pause(1);
+        return ;
+    }
+
+    if (__this->mic_status & BIT(MIC_TYPE_NORMAL)) {
+        //普通mic在线
+        //mute ear mic
+        soundcard_ear_mic_mute(1);
+    } else if (__this->mic_status & BIT(MIC_TYPE_EAR)) {
+        //ear mic在线
+        //unmute ear mic
+        soundcard_ear_mic_mute(0);
+    }
+    //释放暂停状态
+    mic_effect_pause(0);
+}
+
+
+
+static void soundcard_change_mic_effect_mode(u16 mode)
+{
+#if (SOUNDCARD_UPDATE_MIC_PARM_EN)
+    u16 cur_mode = mic_effect_get_cur_mode();
+    u8 pitch = 0;
+    if (cur_mode == EFFECT_REVERB_MODE_BOY_TO_GIRL
+        || cur_mode == EFFECT_REVERB_MODE_GIRL_TO_BOY
+        || cur_mode == EFFECT_REVERB_MODE_KIDS
+        || cur_mode == EFFECT_REVERB_MODE_MAGIC
+       ) {
+        pitch = 1;
+    }
+    if (mode == EFFECT_REVERB_MODE_BOY_TO_GIRL
+        || mode == EFFECT_REVERB_MODE_GIRL_TO_BOY
+        || mode == EFFECT_REVERB_MODE_KIDS
+        || mode == EFFECT_REVERB_MODE_MAGIC
+       ) {
+        printf("is pitch mode = %d\n", pitch);
+        if (pitch == 0) {
+            soundcard_update_mic_parm((struct __mic_stream_parm *)&mic_parm_pitch);
+        }
+        mic_effect_change_mode(mode);
+    } else {
+        printf("is not pitch mode = %d\n", pitch);
+        mic_effect_change_mode(mode);
+        if (pitch == 1) {
+            soundcard_update_mic_parm((struct __mic_stream_parm *)&mic_parm_normal);
+        }
+    }
+#else
+    mic_effect_change_mode(mode);
+#endif
+}
+
+static u8 soundcard_electric_conversion(u32 value)
+{
+    for (u8 i = 0; i < sizeof(electric_tab) / sizeof(electric_tab[0]); i++) {
+        if (value == electric_tab[i]) {
+            return i;
+        }
     }
     return 0;
 }
 
-
-static const u16 boom_mode_tab[] = {
-    EFFECTS_MODE_REVERB,
-    EFFECTS_MODE_BOOM,
-};
-static const u16 magic_mode_tab[] = {
-    EFFECTS_MODE_REVERB,
-    EFFECTS_MODE_MAGIC,
-};
-static const u16 shouting_wheat_mode_tab[] = {
-    EFFECTS_MODE_REVERB,
-    EFFECTS_MODE_SHOUTING_WHEAT,
-};
-static const u16 voice_change_mode_tab[] = {
-    EFFECTS_MODE_REVERB,
-    EFFECTS_MODE_BOY_TO_GIRL,
-    EFFECTS_MODE_GIRL_TO_BOY,
-    EFFECTS_MODE_KIDS,
-};
-
-static void soundcard_set_boom_mode(u16 mode)
+static u8 get_soundcard_electric_conversion(u8 value)
 {
-    if (mode >= ARRAY_SIZE(boom_mode_tab)) {
+    return value + APP_SOUNDCARD_MODE_ELECTRIC_A_MAJOR;
+}
+
+static void soundcard_app_set_pitch_mode(u8 mode)
+{
+    switch (mode) {
+    case APP_PITCH_NONE:
+        __this->mode = SOUNDCARD_MODE_NORMAL;
+        soundcard_led_mode(SOUNDCARD_MODE_NORMAL, 1);
+        soundcard_change_mic_effect_mode(EFFECT_REVERB_MODE_NORMAL);
+        break;
+    case APP_PITCH_GIRL:
+    case APP_PITCH_BOY:
+    case APP_PITCH_KIDS:
+        __this->mode = SOUNDCARD_MODE_PITCH;
+        __this->pitch = mode - 1;
+        soundcard_led_mode(SOUNDCARD_MODE_PITCH, 1);
+        soundcard_change_mic_effect_mode(pitch_tab[__this->pitch]);
+        break;
+    case APP_SOUNDCARD_MODE_ELECTRIC_A_MAJOR:
+        __this->mode = SOUNDCARD_MODE_ELECTRIC;
+        __this->electric = soundcard_electric_conversion(A_MAJOR);
+        break;
+    case APP_SOUNDCARD_MODE_ELECTRIC_Ashop_MAJOR:
+        __this->mode = SOUNDCARD_MODE_ELECTRIC;
+        __this->electric = soundcard_electric_conversion(Ashop_MAJOR);
+        break;
+    case APP_SOUNDCARD_MODE_ELECTRIC_B_MAJOR:
+        __this->mode = SOUNDCARD_MODE_ELECTRIC;
+        __this->electric = soundcard_electric_conversion(B_MAJOR);
+        break;
+    case APP_SOUNDCARD_MODE_ELECTRIC_C_MAJOR:
+        __this->mode = SOUNDCARD_MODE_ELECTRIC;
+        __this->electric = soundcard_electric_conversion(C_MAJOR);
+        break;
+    case APP_SOUNDCARD_MODE_ELECTRIC_Cshop_MAJOR:
+        __this->mode = SOUNDCARD_MODE_ELECTRIC;
+        __this->electric = soundcard_electric_conversion(Cshop_MAJOR);
+        break;
+    case APP_SOUNDCARD_MODE_ELECTRIC_D_MAJOR:
+        __this->mode = SOUNDCARD_MODE_ELECTRIC;
+        __this->electric = soundcard_electric_conversion(D_MAJOR);
+        break;
+    case APP_SOUNDCARD_MODE_ELECTRIC_Dshop_MAJOR:
+        __this->mode = SOUNDCARD_MODE_ELECTRIC;
+        __this->electric = soundcard_electric_conversion(Dshop_MAJOR);
+        break;
+    case APP_SOUNDCARD_MODE_ELECTRIC_E_MAJOR:
+        __this->mode = SOUNDCARD_MODE_ELECTRIC;
+        __this->electric = soundcard_electric_conversion(E_MAJOR);
+        break;
+    case APP_SOUNDCARD_MODE_ELECTRIC_F_MAJOR:
+        __this->mode = SOUNDCARD_MODE_ELECTRIC;
+        __this->electric = soundcard_electric_conversion(F_MAJOR);
+        break;
+    case APP_SOUNDCARD_MODE_ELECTRIC_Fshop_MAJOR:
+        __this->mode = SOUNDCARD_MODE_ELECTRIC;
+        __this->electric = soundcard_electric_conversion(Fshop_MAJOR);
+        break;
+    case APP_SOUNDCARD_MODE_ELECTRIC_G_MAJOR:
+        __this->mode = SOUNDCARD_MODE_ELECTRIC;
+        __this->electric = soundcard_electric_conversion(G_MAJOR);
+        break;
+    case APP_SOUNDCARD_MODE_ELECTRIC_Gshop_MAJOR:
+        __this->mode = SOUNDCARD_MODE_ELECTRIC;
+        __this->electric = soundcard_electric_conversion(Gshop_MAJOR);
+        break;
+    }
+
+    if (SOUNDCARD_MODE_ELECTRIC == __this->mode) {
+        soundcard_led_mode(SOUNDCARD_MODE_ELECTRIC, 1);
+        //play notice
+        soundcard_make_notice_electric(__this->electric);
+        //切换模式为电音模式,设置完需要手动配置电音的pitch参数，工具不可配
+        soundcard_change_mic_effect_mode(EFFECT_REVERB_MODE_ELECTRIC);
+        PITCH_PARM_SET2 electric_parm = {0};
+        //设置电音的大调级数
+        electric_parm.formant_shift = electric_tab[__this->electric];
+        //电音该参数固定为100
+        electric_parm.pitch = 100;
+        //因为电音参数是固定的不是通过工具
+        mic_effect_pitch_parm_fill(&electric_parm, 1, 0);
+    }
+}
+
+static u8 soundcard_pitch_conversion(u8 value)
+{
+    u8 ret = 0;
+    switch (value) {
+    case EFFECT_REVERB_MODE_BOY_TO_GIRL:
+        ret = APP_PITCH_GIRL;
+        break;
+    case EFFECT_REVERB_MODE_GIRL_TO_BOY:
+        ret = APP_PITCH_BOY;
+        break;
+    case EFFECT_REVERB_MODE_KIDS:
+        ret = APP_PITCH_KIDS;
+        break;
+    }
+    return ret;
+}
+
+u8 get_curr_soundcard_pitch(void)
+{
+    u8 ret = 0;
+    if (__this->mode == SOUNDCARD_MODE_PITCH) {
+        ret = soundcard_pitch_conversion(pitch_tab[__this->pitch]);
+    }
+    return ret;
+}
+
+u8 get_curr_soundcard_pitch_by_value(void)
+{
+    u8 ret = 0;
+    if (!__this) {
+        return 0;
+    }
+    switch (__this->mode) {
+    case SOUNDCARD_MODE_NORMAL:
+        ret = APP_PITCH_NONE;
+        break;
+    case SOUNDCARD_MODE_PITCH:
+        ret = soundcard_pitch_conversion(pitch_tab[__this->pitch]);
+        break;
+    case SOUNDCARD_MODE_ELECTRIC:
+        ret = get_soundcard_electric_conversion(__this->electric);
+        break;
+    }
+    return ret;
+}
+
+u8 curr_soundcard_mode_is_normal(void)
+{
+    return (SOUNDCARD_MODE_NORMAL == __this->mode);
+}
+
+u8 get_curr_key_soundcard_pitch(void)
+{
+    return __this->pitch;
+}
+
+u16 soundcard_get_mic_vol(void)
+{
+    return __this->mic_vol;
+}
+
+u16 soundcard_get_reverb_wet_vol(void)
+{
+    return __this->reverb_wet_vol;
+}
+
+u16 soundcard_get_low_sound_vol(void)
+{
+    return __this->low_sound_vol;
+}
+
+u16 soundcard_get_high_sound_vol(void)
+{
+    return __this->high_sound_vol;
+}
+
+u16 soundcard_get_rec_vol(void)
+{
+    return __this->rec_vol;
+}
+
+u16 soundcard_get_music_vol(void)
+{
+    return __this->music_vol;
+}
+
+u16 soundcard_get_earphone_vol(void)
+{
+    return __this->earphone_vol;
+}
+
+void soundcard_event_deal(struct sys_event *event)
+{
+    struct key_event *key = &event->u.key;
+    int key_event = event->u.key.event;
+    int key_value = event->u.key.value;
+    u8 mic_status = 0;
+
+    if (key_event == KEY_NULL) {
         return ;
     }
 
-    set_effects_mode(boom_mode_tab[mode]);
-}
-static void soundcard_set_magic_mode(u16 mode)
-{
-    if (mode >= ARRAY_SIZE(magic_mode_tab)) {
+    if (__this->status == 0) {
         return ;
     }
 
-    set_effects_mode(magic_mode_tab[mode]);
-}
-static void soundcard_set_shouting_wheat_mode(u16 mode)
-{
-    if (mode >= ARRAY_SIZE(shouting_wheat_mode_tab)) {
-        return ;
-    }
-
-    set_effects_mode(shouting_wheat_mode_tab[mode]);
-}
-static void soundcard_set_voice_change_mode(u16 mode)
-{
-    if (mode >= ARRAY_SIZE(voice_change_mode_tab)) {
-        return ;
-    }
-
-    set_effects_mode(voice_change_mode_tab[mode]);
-}
-
-
-
-static void soundcard_switch_eq_mode(u8 type, u16 gain)
-{
-    switch (type) {
-    case REVERB_EQ_MC:
-        reverb_eq_cal_coef(0, 0, gain);
-        break;
-    case REVERB_EQ_BASS:
-        reverb_eq_cal_coef(1, gain, 1);
-        break;
-    case REVERB_EQ_TREBLE:
-        reverb_eq_cal_coef(2, gain, 1);
-        break;
-    default:
-        y_printf("switch eq err\n");
-        break;
-    }
-}
-
-int set_reverb_vol(void)
-{
-#if (USER_DIGITAL_VOLUME_ADJUST_ENABLE != 0)
-    reverb_user_digital_volume_set(__this->mic_vol);
-#endif
-    __this->mic_set_timer = 0;
-    return 0;
-}
-
-
-void soundcard_user_msg_deal(int msg, int argc, int *argv)
-{
-    switch (msg) {
-    case USER_MSG_SYS_SOUNDCARD_SLIDE_MIC:
-        __this->mic_vol = get_max_sys_vol() * argv[0] / 10;;
-        y_printf("mic vol %d \n", __this->mic_vol);
-        if (__this->mic_online) {
-            reverb_user_digital_volume_set(__this->mic_vol);
-        }
-        break;
-    case USER_MSG_SYS_SOUNDCARD_SLIDE_ECHO:
-        y_printf("echo vol %d \n", argv[0]);
-        __this->echo_vol = argv[0] * 15;
-        set_reverb_wetgain(__this->echo_vol);
-        break;
-    case USER_MSG_SYS_SOUNDCARD_SLIDE_BASS:
-        __this->bass_level = argv[0];//4800 - argv[0]*4800/10;
-        y_printf("BASS vol %d \n", argv[0]);
-        soundcard_switch_eq_mode(REVERB_EQ_BASS, __this->bass_level);
-        break;
-
-    case USER_MSG_SYS_SOUNDCARD_SLIDE_TREBLE:
-        __this->treble_level = argv[0];//4800 - argv[0]*4800/10;
-        y_printf("treble vol %d \n", argv[0]);
-        soundcard_switch_eq_mode(REVERB_EQ_TREBLE, __this->treble_level);
-        break;
-    case USER_MSG_SYS_SOUNDCARD_SLIDE_REC_VOL:
-        __this->rec_vol = get_max_sys_vol() * argv[0] / 30;
-        y_printf("rec vol %d \n", argv[0]);
-        {
-            extern void audio_set_hw_digital_vol_rl(s16 rl);
-            extern void audio_set_hw_digital_vol_rr(s16 rr);
-            audio_set_hw_digital_vol_rl(__this->rec_vol);
-            audio_set_hw_digital_vol_rr(__this->rec_vol);
-        }
-        break;
-    case USER_MSG_SYS_SOUNDCARD_SLIDE_MUSIC_VOL:
-        y_printf("music vol %d \n", argv[0]);
-        /* __this->music_vol = get_max_sys_vol() * argv[0] / 30; */
-        __this->music_vol = 80 * argv[0] / 30;//get_max_sys_vol() * argv[0] / 30;
-#if (USER_DIGITAL_VOLUME_ADJUST_ENABLE != 0)
-        a2dp_user_digital_volume_set(__this->music_vol);
-        linein_user_digital_volume_set(__this->music_vol);
-
-#if TCFG_APP_PC_EN
-        pc_user_digital_volume_set(__this->music_vol);
-#endif
-#endif
-        break;
-    case USER_MSG_SYS_SOUNDCARD_SLIDE_EAR_VOL:
-        __this->monitor_vol = get_max_sys_vol() * argv[0] / 30;
-        y_printf("ear vol %d \n", __this->monitor_vol);
-        {
-            extern void audio_set_hw_digital_vol_fl(s16 fl);
-            extern void audio_set_hw_digital_vol_fr(s16 fr);
-            audio_set_hw_digital_vol_fl(__this->monitor_vol);
-            audio_set_hw_digital_vol_fr(__this->monitor_vol);
-        }
-        break;
-    case USER_MSG_SYS_SOUNDCARD_MIC1_STATUS:
-        if (argv[0]) {
-            __this->mic_online |= MIC_TYPE_EAR_MIC;
-            if (__this->mic_online & MIC_TYPE_MIC) {
-                soundcard_ear_mic_mute(1);
-            } else {
-                soundcard_ear_mic_mute(0);
-            }
-            if (reverb_if_working()) {
-#if (USER_DIGITAL_VOLUME_ADJUST_ENABLE != 0)
-                //reverb_user_digital_volume_set(__this->echo_vol);
-#endif
-                __this->mic_set_timer = sys_timeout_add(NULL, set_reverb_vol, 3000);
-            } else {
-                y_printf("reverb is idle or mic online\n");
-            }
-        } else {
-            soundcard_ear_mic_mute(1);
-            __this->mic_online &= ~MIC_TYPE_EAR_MIC;
-            if (reverb_if_working() && (__this->mic_online == 0)) {
-                if (__this->mic_set_timer) {
-                    sys_timeout_del(__this->mic_set_timer);
-                    __this->mic_set_timer = 0;
-                }
-#if (USER_DIGITAL_VOLUME_ADJUST_ENABLE != 0)
-                reverb_user_digital_volume_set(0);
-#endif
-            } else {
-                y_printf("reverb is idle or mic online\n");
-            }
-        }
-        break;
-
-    case USER_MSG_SYS_SOUNDCARD_MIC2_STATUS:
-        if (argv[0]) {
-            __this->mic_online |= MIC_TYPE_MIC;
-            soundcard_ear_mic_mute(1);
-            if (reverb_if_working()) {
-#if (USER_DIGITAL_VOLUME_ADJUST_ENABLE != 0)
-                //reverb_user_digital_volume_set(__this->echo_vol);
-#endif
-                __this->mic_set_timer = sys_timeout_add(NULL, set_reverb_vol, 1000);
-                //sys_timeout_add(NULL, set_reverb_parm_deal, 1000);
-            } else {
-                y_printf("reverb is idle or mic online\n");
-            }
-        } else {
-            __this->mic_online &= ~MIC_TYPE_MIC;
-            if (__this->mic_online & MIC_TYPE_EAR_MIC) {
-                soundcard_ear_mic_mute(0);
-            }
-            if (reverb_if_working() && (__this->mic_online == 0)) {
-                if (__this->mic_set_timer) {
-                    sys_timeout_del(__this->mic_set_timer);
-                    __this->mic_set_timer = 0;
-                }
-#if (USER_DIGITAL_VOLUME_ADJUST_ENABLE != 0)
-                reverb_user_digital_volume_set(0);
-#endif
-
-            } else {
-                y_printf("reverb is idle or mic online\n");
-            }
-        }
-        break;
-    case USER_MSG_SYS_SOUNDCARD_AUX0_STATUS:
-        if (argv[0]) {
-            linein_user_digital_volume_set(__this->music_vol);
-        } else {
-            linein_user_digital_volume_set(0);
-        }
-        break;
-    default:
-        break;
-    }
-}
-
-void soundcard_key_event_deal(u8 key_event)
-{
-    y_printf("key_event:%d\n", key_event);
     switch (key_event) {
-    case  KEY_ELECTRIC_MODE:
-        /* soundcard_led_set(UI_LED_ELECTRIC_SOUND,1); */
-        if (__this->mic_mode == ECHO_ELECTRIC_MODE) {
-            __this->electric_mode++;
-            if (__this->electric_mode > get_effects_electric_mode_max()) {
-                __this->electric_mode = 0;
+    //按键模式操作
+    case KEY_SOUNDCARD_MODE_ELECTRIC:
+        log_i("KEY_SOUNDCARD_MODE_ELECTRIC\n");
+        if (__this->mode != SOUNDCARD_MODE_ELECTRIC) {
+            __this->mode = SOUNDCARD_MODE_ELECTRIC;
+            __this->electric = 0;
+        } else {
+            __this->electric++;
+            if (__this->electric >= ARRAY_SIZE(electric_tab)) {
+                __this->electric = 0;
+                //__this->mode = SOUNDCARD_MODE_NORMAL;
+                //soundcard_led_mode(SOUNDCARD_MODE_NORMAL, 1);
+                //soundcard_change_mic_effect_mode(EFFECT_REVERB_MODE_NORMAL);
+                //break;
             }
         }
-        __this->mic_mode = ECHO_ELECTRIC_MODE;
-        soundcard_make_notice_electric(__this->electric_mode);
-        soundcard_led_mode(__this->mic_mode, 1);
-
-        set_effects_electric_mode(__this->electric_mode);
-
+        soundcard_led_mode(SOUNDCARD_MODE_ELECTRIC, 1);
+        //play notice
+        soundcard_make_notice_electric(__this->electric);
+        //切换模式为电音模式,设置完需要手动配置电音的pitch参数，工具不可配
+        soundcard_change_mic_effect_mode(EFFECT_REVERB_MODE_ELECTRIC);
+        PITCH_PARM_SET2 electric_parm = {0};
+        //设置电音的大调级数
+        electric_parm.formant_shift = electric_tab[__this->electric];
+        //电音该参数固定为100
+        electric_parm.pitch = 100;
+        //因为电音参数是固定的不是通过工具
+        mic_effect_pitch_parm_fill(&electric_parm, 1, 0);
         break;
-    case  KEY_PITCH_MODE:
-        if (__this->mic_mode == ECHO_PITCH_MODE) {
-            __this->pitch_mode++;
-        } else {
-            __this->pitch_mode = 1;
-        }
-        __this->mic_mode = ECHO_PITCH_MODE;
-        switch (__this->pitch_mode) {
-        case 0:
-            //tone_play_index(IDEX_TONE_ELECTRIC_A, 0);
-            break;
-        case 1:
-            //tone_play_index(IDEX_TONE_ELECTRIC_AS, 0);
-            break;
-        case 2:
-            //tone_play_index(IDEX_TONE_ELECTRIC_A, 0);
-            break;
-        case 3:
-            //tone_play_index(IDEX_TONE_ELECTRIC_AS, 0);
-            break;
-        default:
-            __this->pitch_mode = 0;
-            __this->mic_mode = ECHO_KTV_MODE;
-            //tone_play_index(IDEX_TONE_ELECTRIC_A, 0);
-            break;
-        }
-
-        soundcard_led_mode(__this->mic_mode, 1);
-        soundcard_set_voice_change_mode(__this->pitch_mode);
-        break;
-    case  KEY_MAGIC_MODE:
-        if (__this->mic_mode == ECHO_MAGIC_MODE) {
-            __this->magic_mode++;
-        } else {
-            __this->magic_mode = 1;
-        }
-        __this->mic_mode = ECHO_MAGIC_MODE;
-        switch (__this->magic_mode) {
-        case 0:
-            //tone_play_index(IDEX_TONE_ELECTRIC_A, 0);
-            break;
-        case 1:
-            //tone_play_index(IDEX_TONE_ELECTRIC_AS, 0);
-            break;
-        default:
-            __this->magic_mode = 0;
-            __this->mic_mode = ECHO_KTV_MODE;
-            //tone_play_index(IDEX_TONE_ELECTRIC_A, 0);
-            break;
-        }
-        soundcard_led_mode(__this->mic_mode, 1);
-        set_effects_mode(EFFECTS_MODE_MAGIC);
-        soundcard_set_magic_mode(__this->magic_mode);
-        break;
-    case KEY_BOOM_MODE:
-        if (__this->mic_mode == ECHO_BOOM_MODE) {
-            __this->boom_mode++;
-        } else {
-            __this->boom_mode = 1;
-        }
-        __this->mic_mode = ECHO_BOOM_MODE;
-        switch (__this->boom_mode) {
-        case 0:
-            //tone_play_index(IDEX_TONE_ELECTRIC_A, 0);
-            break;
-        case 1:
-            //tone_play_index(IDEX_TONE_ELECTRIC_AS, 0);
-            break;
-        default:
-            __this->boom_mode = 0;
-            __this->mic_mode = ECHO_KTV_MODE;
-            //tone_play_index(IDEX_TONE_ELECTRIC_A, 0);
-            break;
-        }
-        soundcard_led_mode(__this->mic_mode, 1);
-        soundcard_set_boom_mode(__this->boom_mode);
-        break;
-    case  KEY_MIC_PRIORITY_MODE:
-        if (__this->mic_mode == ECHO_MIC_PRIORITY_MODE) {
-            __this->mic_priority_mode++;
-        } else {
-            __this->mic_priority_mode = 1;
-        }
-        __this->mic_mode = ECHO_MIC_PRIORITY_MODE;
-        switch (__this->mic_priority_mode) {
-        case 0:
-            //tone_play_index(IDEX_TONE_ELECTRIC_A, 0);
-            break;
-        case 1:
-            //tone_play_index(IDEX_TONE_ELECTRIC_AS, 0);
-            break;
-        default:
-            __this->mic_priority_mode = 0;
-            __this->mic_mode = ECHO_KTV_MODE;
-            //tone_play_index(IDEX_TONE_ELECTRIC_A, 0);
-            break;
-        }
-        soundcard_led_mode(__this->mic_mode, 1);
-        soundcard_set_shouting_wheat_mode(__this->mic_priority_mode);
-        soundcard_switch_eq_mode(REVERB_EQ_MC, __this->mic_priority_mode);
-        break;
-    case  KEY_DODGE_MODE:
-        y_printf("KEY_DODGE_MODE\n");
-        if (__this->dodge_mode) {
-            __this->dodge_mode = 0;
-        } else {
-            __this->dodge_mode = 1;
-        }
-        soundcard_led_mode(ECHO_DODGE_MODE, __this->dodge_mode);
-        {
-#if 1
-            extern void reverb_dodge_open_api(u8 dodge_en);
-            reverb_dodge_open_api(__this->dodge_mode);
-#endif
-        }
-        break;
-    case  KEY_TONE_huanhu:
-    case  KEY_TONE_ganga:
-    case  KEY_TONE_qiangsheng:
-    case  KEY_TONE_bishi:
-    case  KEY_TONE_chuchang:
-    case  KEY_TONE_feiwen:
-#if 0
-    {
-        update_reverb_parm_debug(key_event - KEY_TONE_huanhu, 1, 0);
-    }
-    break;
-#endif
-    case  KEY_TONE_xiaosheng:
-    case  KEY_TONE_zhangsheng:
-    case  KEY_TONE_guanzhu:
-    case  KEY_TONE_momoda:
-    case  KEY_TONE_zeilala:
-    case  KEY_TONE_feichengwurao:
-#if 0
-    {
-        update_reverb_parm_debug(key_event - KEY_TONE_xiaosheng, 0, 0);
-    }
-#endif
-    soundcard_make_some_noise(key_event - KEY_TONE_huanhu);
-    break;
-    case  KEY_USB_MIC_CH_SWITCH:
-        printf("KEY_USB_MIC_CH_SWITCH\n");
-#if TCFG_APP_PC_EN
-        {
-            u8 cur_filt_state = usb_audio_mix_out_ext0_filt_switch_state();
-            if (cur_filt_state) {
-            } else {
+    case KEY_SOUNDCARD_MODE_ELECTRIC_CANCEL:
+        if (__this->mode == SOUNDCARD_MODE_ELECTRIC) {
+            if (__this->electric_mode_cancel_tick == 0) {
+                __this->electric_mode_cancel_tick = timer_get_ms();
+                break;
             }
-            usb_audio_mix_out_ext0_filt_switch();
+            u32 cur_tick = timer_get_ms();
+            if ((cur_tick - __this->electric_mode_cancel_tick) > 4000) {
+                __this->electric_mode_cancel_tick = timer_get_ms();
+                break;
+            } else if ((cur_tick - __this->electric_mode_cancel_tick) > 3000) {
+                log_i("KEY_SOUNDCARD_MODE_ELECTRIC_CANCEL\n");
+                __this->electric_mode_cancel_tick = 0;
+                __this->mode = SOUNDCARD_MODE_NORMAL;
+                soundcard_led_mode(SOUNDCARD_MODE_NORMAL, 1);
+                soundcard_change_mic_effect_mode(EFFECT_REVERB_MODE_NORMAL);
+            }
+        }
+        break;
+    case KEY_SOUNDCARD_MODE_PITCH:
+        log_i("KEY_SOUNDCARD_MODE_PITCH\n");
+        if (__this->mode != SOUNDCARD_MODE_PITCH) {
+            __this->mode = SOUNDCARD_MODE_PITCH;
+            __this->pitch = 0;
+        } else {
+            __this->pitch++;
+            if (__this->pitch >= ARRAY_SIZE(pitch_tab)) {
+                __this->mode = SOUNDCARD_MODE_NORMAL;
+                soundcard_led_mode(SOUNDCARD_MODE_NORMAL, 1);
+                soundcard_change_mic_effect_mode(EFFECT_REVERB_MODE_NORMAL);
+                break;
+            }
+        }
+        soundcard_led_mode(SOUNDCARD_MODE_PITCH, 1);
+        soundcard_change_mic_effect_mode(pitch_tab[__this->pitch]);
+        break;
+    case KEY_SOUNDCARD_MODE_PITCH_BY_VALUE:
+        log_i("KEY_SOUNDCARD_MODE_PITCH_BY_VALUE, %d\n", key_value);
+        soundcard_app_set_pitch_mode(key_value);
+        break;
+    case KEY_SOUNDCARD_MODE_MAGIC:
+        log_i("KEY_SOUNDCARD_MODE_MAGIC\n");
+        if (__this->mode != SOUNDCARD_MODE_MAGIC) {
+            __this->mode = SOUNDCARD_MODE_MAGIC;
+            soundcard_led_mode(SOUNDCARD_MODE_MAGIC, 1);
+            soundcard_change_mic_effect_mode(EFFECT_REVERB_MODE_MAGIC);
+        } else {
+            __this->mode = SOUNDCARD_MODE_NORMAL;
+            soundcard_led_mode(SOUNDCARD_MODE_NORMAL, 1);
+            soundcard_change_mic_effect_mode(EFFECT_REVERB_MODE_NORMAL);
+        }
+        break;
+    case KEY_SOUNDCARD_MODE_BOOM:
+        log_i("KEY_SOUNDCARD_MODE_BOOM\n");
+        if (__this->mode != SOUNDCARD_MODE_BOOM) {
+            __this->mode = SOUNDCARD_MODE_BOOM;
+            soundcard_led_mode(SOUNDCARD_MODE_BOOM, 1);
+            soundcard_change_mic_effect_mode(EFFECT_REVERB_MODE_BOOM);
+        } else {
+            __this->mode = SOUNDCARD_MODE_NORMAL;
+            soundcard_led_mode(SOUNDCARD_MODE_NORMAL, 1);
+            soundcard_change_mic_effect_mode(EFFECT_REVERB_MODE_NORMAL);
+        }
+        break;
+    case KEY_SOUNDCARD_MODE_SHOUTING_WHEAT:
+        log_i("KEY_SOUNDCARD_MODE_SHOUTING_WHEAT\n");
+        if (__this->mode != SOUNDCARD_MODE_SHOUTING_WHEAT) {
+            __this->mode = SOUNDCARD_MODE_SHOUTING_WHEAT;
+            soundcard_led_mode(SOUNDCARD_MODE_SHOUTING_WHEAT, 1);
+            soundcard_change_mic_effect_mode(EFFECT_REVERB_MODE_SHOUTING_WHEAT);
+            mic_effect_cal_coef(MIC_EQ_MODE_SHOUT_WHEAT, 1);
+        } else {
+            __this->mode = SOUNDCARD_MODE_NORMAL;
+            mic_effect_cal_coef(MIC_EQ_MODE_SHOUT_WHEAT, 0);
+            soundcard_led_mode(SOUNDCARD_MODE_NORMAL, 1);
+            soundcard_change_mic_effect_mode(EFFECT_REVERB_MODE_NORMAL);
+        }
+        break;
+    case KEY_SOUNDCARD_MODE_DODGE:
+#if(TCFG_MIC_DODGE_EN)
+        mic_dodge_ctr();
+        if (mic_dodge_get_status()) {
+            soundcard_led_mode(SOUNDCARD_MODE_DODGE, 1);
+        } else {
+            soundcard_led_mode(SOUNDCARD_MODE_DODGE, 0);
         }
 #endif
         break;
-    case  KEY_KTV_TEST:
-        y_printf("KEY_KTV_TEST\n");
-        static u8 test_flag = 0;
-        extern void mic_2_dac_rl(u8 r_en, u8 l_en);
-        if (reverb_if_working() == 0) {
 
-            mic_2_dac_rl(0, 0);
-            start_reverb_mic2dac(NULL);
-            mic_2_dac_rl(0, 0);
-            set_mic_gain(0);
-            //extern void set_reverb_wetgain(u16 value);
-            set_reverb_wetgain(0);
+    case KEY_SOUNDCARD_USB_MIC_MUTE_SWICH:
+        log_i("KEY_SOUNDCARD_USB_MIC_MUTE_SWICH\n");
+        mem_stats();
+        /* break; */
+#if (TCFG_PC_ENABLE)
+        if (pc_rrrl_output_enable_status()) {
+            printf("pc_rrrl_output_enable\n");
+            pc_rrrl_output_enable(0);
         } else {
-            y_printf("mic on\n");
-            set_mic_gain(7);
-            stop_reverb_mic2dac();
-            mic_2_dac_rl(1, 1);
+            printf("pc_rrrl_output_disable\n");
+            pc_rrrl_output_enable(1);
+        }
+#endif
+        /* if (mic_effect_get_status()) { */
+        /* mic_effect_stop(); */
+        /* } else { */
+        /* mic_effect_start(); */
+        /* } */
+        break;
+
+    //按键提示音响应处理
+    case KEY_SOUNDCARD_MAKE_NOISE0:
+    case KEY_SOUNDCARD_MAKE_NOISE1:
+    case KEY_SOUNDCARD_MAKE_NOISE2:
+    case KEY_SOUNDCARD_MAKE_NOISE3:
+    case KEY_SOUNDCARD_MAKE_NOISE4:
+    case KEY_SOUNDCARD_MAKE_NOISE5:
+    case KEY_SOUNDCARD_MAKE_NOISE6:
+    case KEY_SOUNDCARD_MAKE_NOISE7:
+    case KEY_SOUNDCARD_MAKE_NOISE8:
+    case KEY_SOUNDCARD_MAKE_NOISE9:
+    case KEY_SOUNDCARD_MAKE_NOISE10:
+    case KEY_SOUNDCARD_MAKE_NOISE11:
+        log_i("make noise index = %d\n", key_event - KEY_SOUNDCARD_MAKE_NOISE0);
+        soundcard_make_some_noise(key_event - KEY_SOUNDCARD_MAKE_NOISE0);
+        break;
+    case KEY_SOUNDCARD_SLIDE_MIC:
+        log_i("slide MIC:%d\n", key_value);
+        __this->mic_vol = key_value;
+        mic_effect_set_dvol(key_value);
+        break;
+    case KEY_SOUNDCARD_SLIDE_WET_GAIN:
+        log_i("slide WET:%d\n", key_value);
+        __this->reverb_wet_vol = key_value;
+        key_value = key_value * 10; //key_value*300/30;
+        mic_effect_set_reverb_wet(key_value);
+        break;
+    case KEY_SOUNDCARD_SLIDE_HIGH_SOUND:
+        log_i("slide HIGH SOUND:%d\n", key_value);
+        __this->high_sound_vol = key_value;
+        mic_effect_cal_coef(MIC_EQ_MODE_HIGH_SOUND, key_value);
+        break;
+    case KEY_SOUNDCARD_SLIDE_LOW_SOUND:
+        log_i("slide LOW SOUND:%d\n", key_value);
+        __this->low_sound_vol = key_value;
+        mic_effect_cal_coef(MIC_EQ_MODE_LOW_SOUND, key_value);
+        break;
+    case KEY_SOUNDCARD_SLIDE_RECORD_VOL:
+        log_i("slide RECORD:%d\n", key_value);
+        __this->rec_vol = key_value;
+        //设置dac rr rl硬件数字音量
+        audio_dac_vol_set(TYPE_DAC_DGAIN, BIT(2) | BIT(3), (u32)__this->rec_vol * (u32)16384 / (u32)30, 1);
+        break;
+    case KEY_SOUNDCARD_SLIDE_EARPHONE_VOL:
+        log_i("slide EARPHONE:%d\n", key_value);
+        __this->earphone_vol =  key_value;
+        //设置dac fr fl硬件数字音量
+        audio_dac_vol_set(TYPE_DAC_DGAIN, BIT(0) | BIT(1), (u32)__this->earphone_vol * (u32)16384 / (u32)30, 1);
+        break;
+    case KEY_SOUNDCARD_SLIDE_MUSIC_VOL:
+        log_i("slide MUSIC:%d\n", key_value);
+        __this->music_vol = key_value;
+        audio_dig_vol_set(audio_dig_vol_group_hdl_get(sys_digvol_group, "music_a2dp"), 	AUDIO_DIG_VOL_ALL_CH, __this->music_vol);
+        audio_dig_vol_set(audio_dig_vol_group_hdl_get(sys_digvol_group, "music_linein"), AUDIO_DIG_VOL_ALL_CH, __this->music_vol);
+        audio_dig_vol_set(audio_dig_vol_group_hdl_get(sys_digvol_group, "music_pc"), 	AUDIO_DIG_VOL_ALL_CH, __this->music_vol);
+        break;
+
+    case KEY_SOUNDCARD_NORMAL_MIC_STATUS_UPDATE:
+        if (key_value) {
+            __this->mic_status |= BIT(MIC_TYPE_NORMAL);
+        } else {
+            __this->mic_status &= ~BIT(MIC_TYPE_NORMAL);
+        }
+        soundcard_mic_status_update();
+        break;
+    case KEY_SOUNDCARD_EAR_MIC_STATUS_UPDATE:
+        if (key_value) {
+            __this->mic_status |= BIT(MIC_TYPE_EAR);
+        } else {
+            __this->mic_status &= ~BIT(MIC_TYPE_EAR);
+        }
+        soundcard_mic_status_update();
+        break;
+
+    case KEY_SOUNDCARD_AUX_STATUS_UPDATE:
+        if (key_value) {
+
+        } else {
+
         }
         break;
     default:
@@ -494,22 +642,108 @@ void soundcard_key_event_deal(u8 key_event)
     }
 }
 
-void soundcard_bt_connect_status_event(u8 event)
+static void soundcard_change_mode_timerout(void *p)
 {
-    switch (event) {
+    if (app_get_curr_task() == APP_PC_TASK) {
+        return ;
+    }
+    if (pc_app_check() == true) {
+        app_task_switch_to(APP_PC_TASK);
+    }
+}
+
+static void soundcard_switch_pc_mode_start(u32 msec)
+{
+#if (TCFG_PC_ENABLE)
+    if (__this->a2dp_stop_timerout) {
+        sys_timeout_del(__this->a2dp_stop_timerout);
+    }
+    __this->a2dp_stop_timerout = sys_timeout_add(NULL, soundcard_change_mode_timerout, msec);
+#endif
+}
+
+static void soundcard_switch_pc_mode_stop(void)
+{
+#if (TCFG_PC_ENABLE)
+    if (__this->a2dp_stop_timerout) {
+        sys_timeout_del(__this->a2dp_stop_timerout);
+        __this->a2dp_stop_timerout = 0;
+    }
+#endif
+}
+
+
+
+void soundcard_bt_connect_status_event(struct bt_event *e)
+{
+    switch (e->event) {
     case BT_STATUS_SECOND_CONNECTED:
     case BT_STATUS_FIRST_CONNECTED:
+        soundcard_switch_pc_mode_start(5000);
         soundcard_led_self_set(UI_LED_SELF_BLUE_FLASH, 0);
         break;
     case BT_STATUS_FIRST_DISCONNECT:
     case BT_STATUS_SECOND_DISCONNECT:
         soundcard_led_self_set(UI_LED_SELF_BLUE_FLASH, 1);
         break;
+    case BT_STATUS_PHONE_INCOME:
+        break;
+    case BT_STATUS_PHONE_OUT:
+        break;
+    case BT_STATUS_PHONE_ACTIVE:
+        break;
+    case BT_STATUS_PHONE_HANGUP:
+        break;
+    case BT_STATUS_PHONE_NUMBER:
+        break;
+    case BT_STATUS_SCO_STATUS_CHANGE:
+        break;
+    case BT_STATUS_VOICE_RECOGNITION:
+        break;
+    case BT_STATUS_A2DP_MEDIA_START:
+        soundcard_switch_pc_mode_stop();
+        break;
+    case BT_STATUS_INIT_OK:
+        soundcard_switch_pc_mode_start(5000);
+        break;
+    case BT_STATUS_A2DP_MEDIA_STOP:
+        soundcard_switch_pc_mode_start(2000);
+        break;
     default:
         break;
     }
 }
 
-#endif//SOUNDCARD_ENABLE
+void soundcard_power_event(struct device_event *dev)
+{
+#if(TCFG_SYS_LVD_EN == 1)
+    switch (dev->event) {
+    case POWER_EVENT_POWER_NORMAL:
+        printf("POWER_EVENT_POWER_NORMAL\n");
+        soundcard_low_power_led(0);
+        break;
+    case POWER_EVENT_POWER_WARNING:
+        printf("POWER_EVENT_POWER_WARNING\n");
+        soundcard_low_power_led(1);
+        break;
+    }
+#endif
+}
+
+void soundcard_start(void)
+{
+    mic_effect_start();
+    audio_mic_0dB_en(1);
+    audio_dac_vol_set(TYPE_DAC_AGAIN, BIT(0) | BIT(1) | BIT(2) | BIT(3), 0, 1);//模拟音量范围0~30
+    __this->status = 1;
+}
+
+void soundcard_close(void)
+{
+    __this->status = 0;
+    mic_effect_stop();
+}
+
+#endif/*SOUNDCARD_ENABLE*/
 
 

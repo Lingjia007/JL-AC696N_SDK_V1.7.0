@@ -25,7 +25,7 @@ parameter:
 	back_step:返回到相对于开始位置的步骤值
 	loop_num:循环的次数
  * */
-#define COLOR_TYPE_LOOP_INIT(back_step,loop_num) {COLOR_TYPE_LOOP,0,0,0x11223344,loop_num,back_step}
+#define COLOR_TYPE_LOOP_INIT(back_step,loop_num) {COLOR_TYPE_LOOP,0xffffffff,0,0x11223344,loop_num,back_step}
 /*
 description:
 	本步骤可以实现RGB灯的呼吸灯效果控制。可以选择RGB其中的某几个颜色做呼吸灯控制，另外的灯保持start_color状态。也可以选择
@@ -59,7 +59,7 @@ description:
 
 parameter:
  * */
-#define COLOR_END() COLOR_TYPE_COLOR_INIT(0,0,COLOR_BLACK)
+#define COLOR_END() COLOR_TYPE_COLOR_INIT(0xffffffff,0,COLOR_BLACK)
 
 #define COLOR_TABLE_REGISTER(name) const u32 name##_size = sizeof(name) / sizeof(name[0]);
 #define COLOR_TABLE_EXTERN(name) \
@@ -83,5 +83,6 @@ COLOR_TABLE_EXTERN(color_table_colorful_twinkle_fast);
 COLOR_TABLE_EXTERN(color_table_twinkle_base);
 COLOR_TABLE_EXTERN(color_table_light_base);
 COLOR_TABLE_EXTERN(color_table_stage);
+COLOR_TABLE_EXTERN(color_table_colorful_twinkle_pause);
 
 #endif

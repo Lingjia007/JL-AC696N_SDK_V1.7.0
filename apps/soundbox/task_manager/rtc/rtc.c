@@ -520,7 +520,10 @@ static void rtc_app_init()
 /*----------------------------------------------------------------------------*/
 static void rtc_task_close()
 {
-
+#if SMART_BOX_EN
+    extern void smartbox_rtc_mode_exit(void);
+    smartbox_rtc_mode_exit();
+#endif
     UI_HIDE_CURR_WINDOW();
     if (__this) {
         if (__this->dev_handle) {

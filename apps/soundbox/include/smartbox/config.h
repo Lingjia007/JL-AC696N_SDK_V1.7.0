@@ -6,12 +6,43 @@
 #include "le_common.h"
 #include "spp_user.h"
 #include "ble_user.h"
-#include "app_task.h"
 #include "btstack_3th_protocol_user.h"
 
 #define TARGET_FEATURE_RESP_BUF_SIZE			(256)
 
 #define DEV_ICON_ALL_DISPLAY	0
+
+#define APP_PRODUCT_IS_EARPHONE			0
+#define APP_PRODUCT_IS_SOUNDBOX			1
+
+#if TCFG_APP_BT_EN
+#undef  APP_PRODUCT_TYPE
+#define APP_PRODUCT_TYPE				APP_PRODUCT_IS_EARPHONE
+#endif
+
+#if (TCFG_APP_MUSIC_EN || \
+		TCFG_APP_LINEIN_EN || \
+		TCFG_APP_FM_EN || \
+		TCFG_APP_PC_EN || \
+		TCFG_APP_RTC_EN || \
+		TCFG_APP_RECORD_EN || \
+		TCFG_APP_SPDIF_EN || \
+        TCFG_CHARGE_BOX_ENABLE)
+#undef  APP_PRODUCT_TYPE
+#define APP_PRODUCT_TYPE				APP_PRODUCT_IS_SOUNDBOX
+#else
+#undef  APP_PRODUCT_TYPE
+#define APP_PRODUCT_TYPE				APP_PRODUCT_IS_EARPHONE
+#endif
+
+// 头文件统一管理，用于区分耳机和音箱
+#if APP_PRODUCT_TYPE
+#include "app_task.h"
+#include "smartbox_bt_manage.h"
+#include "soundbox.h"
+#include "ui/ui_api.h"
+#include "music/music.h"
+#endif
 
 enum func_type {
     BT_FUNCTION      = 0,
@@ -29,6 +60,7 @@ enum mask_func {
     RTC_FUNCTION_MASK     =  2,
     LINEIN_FUNCTION_MASK  =  3,
     FM_FUNCTION_MASK      =  4,
+    COLOR_LED_MASK		  =  5,
     FMTX_FUNCTION_MASK    =  6,
     FUNCTION_MASK_MAX,
 
@@ -57,7 +89,10 @@ struct smartbox {
     u8 dev_vol_sync; // 是否支持音量同步
     u8 find_dev_en;
     u8 game_mode_en;
+    u8 md5_support;
+    u8 karaoke_en;
     u8 err_code;
+    u8 sound_effects_disable;
 
     u8 *smartbox_buf;
 

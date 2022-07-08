@@ -8,6 +8,7 @@
 struct pcm_decoder {
     u16 ch_num : 4;			// 声道数
     u16 output_ch_num : 4;	// 输出声道数
+    u16 output_ch_type : 4;	// 输出声道类型
     u16 dec_no_out_sound : 1;	// 解码不直接输出声音（用于TWS转发）
     u16 sample_rate;	// 采样率
     struct audio_decoder decoder;	// 解码句柄

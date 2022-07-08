@@ -1,9 +1,19 @@
 #include "key_driver.h"
 #include "app_config.h"
 
-#include "asm/ctmu.h"
+
 
 #if TCFG_CTMU_TOUCH_KEY_ENABLE
+#include "asm/ctmu.h"
+
+#define LOG_TAG_CONST       CTMU
+#define LOG_TAG             "[ctmu]"
+#define LOG_ERROR_ENABLE
+#define LOG_DEBUG_ENABLE
+#define LOG_INFO_ENABLE
+/* #define LOG_DUMP_ENABLE */
+#define LOG_CLI_ENABLE
+#include "debug.h"
 
 /* =========== 触摸键使用说明 ============= */
 //1. 使用ctmu模块作计数;
@@ -23,13 +33,6 @@ struct key_driver_para ctmu_touch_key_scan_para = {
     .get_value 		  = ctmu_touch_key_get_value,
 };
 
-#define CTMU_TOUCH_KEY_DEBUG 		0
-
-#if CTMU_TOUCH_KEY_DEBUG
-#define touch_key_debug(fmt, ...) printf("[TOUCH] "fmt, ##__VA_ARGS__)
-#else
-#define touch_key_debug(fmt, ...)
-#endif
 
 
 static u8 ctmu_touch_key_get_value(void)
@@ -37,7 +40,7 @@ static u8 ctmu_touch_key_get_value(void)
     u8 key = get_ctmu_value();
 
     if (key != NO_KEY) {
-        touch_key_debug("key = %d", key);
+        log_debug("key = %d %x", key, __this->port_list[key].key_value);
         return __this->port_list[key].key_value;
     }
 
@@ -48,7 +51,7 @@ static u8 ctmu_touch_key_get_value(void)
 int ctmu_touch_key_init(const struct ctmu_touch_key_platform_data *ctmu_touch_key_data)
 {
     __this = ctmu_touch_key_data;
-    printf("ctmu touch_key_init >>>> ");
+    log_info("ctmu touch_key_init >>>> ");
 
     return ctmu_init((void *)ctmu_touch_key_data);
 }

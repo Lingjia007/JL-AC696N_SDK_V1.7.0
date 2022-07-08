@@ -17,6 +17,15 @@
 #define MODE_SEQ_TO_INDEX(SEQ)			(SEQ-0x2000)
 #define MODE_INDEX_TO_SEQ(index)		(index+0x2000)
 
+#define EFFECT_EQ_SECTION_MAX 5
+
+#ifdef EQ_SECTION_MAX
+#if EFFECT_EQ_SECTION_MAX > EQ_SECTION_MAX
+#undef EFFECT_EQ_SECTION_MAX
+#define EFFECT_EQ_SECTION_MAX  EQ_SECTION_MAX
+#endif
+#endif
+
 typedef struct {
     /* unsigned short crc; */
     unsigned short id;
@@ -43,7 +52,9 @@ typedef struct {
     float global_gain;
     int seg_num;
     int enable_section;
-    struct eq_seg_info seg[EQ_SECTION_MAX];
+#if (TCFG_EQ_ENABLE)
+    struct eq_seg_info seg[EFFECT_EQ_SECTION_MAX];
+#endif
 }  EFFECTS_EQ_PARM_SET;
 
 
@@ -183,6 +194,7 @@ typedef enum {
 
 /*effects online cmd*/
 typedef enum {
+    EFFECTS_ONLINE_CMD_INQUIRE = 0x4,
     EFFECTS_ONLINE_CMD_GETVER = 0x5,
 
     EFFECTS_ONLINE_CMD_PASSWORD = 0x9,

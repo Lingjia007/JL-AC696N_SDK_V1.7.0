@@ -6,6 +6,11 @@
 #include "device/device.h"
 #include "dev_manager.h"
 #include "app_config.h"
+/* #include "user_api/app_status_api.h" */
+
+#if TCFG_USB_APPLE_DOCK_EN
+#include "apple_dock/iAP.h"
+#endif
 
 #define LOG_TAG_CONST       USB
 #define LOG_TAG             "[USB]"
@@ -16,24 +21,9 @@
 #define LOG_CLI_ENABLE
 #include "debug.h"
 
-#if TCFG_PC_ENABLE
-
  // *INDENT-OFF*
 #define USB_MSD_BULK_DEV_USE_ASYNC			1
 
-#if USB_MSD_BULK_DEV_USE_ASYNC
-#include "system/includes.h"
-struct umsd_sync_info {
-    volatile u8 rw : 1;
-    volatile u8 flag : 1;
-    volatile const char *task;
-    u16 lba;
-    u16 num;
-    void *buf;
-    int err;
-};
-static struct umsd_sync_info umsd_sync_info;
-#endif
 //               Mass Storage Class
     /*********************************************************/
 static const u8 sMassDescriptor[] = {  //<Interface & Endpoint Descriptor
@@ -68,9 +58,15 @@ static const u8 sMassDescriptor[] = {  //<Interface & Endpoint Descriptor
 #define     CPU_NAME    'B','R','2','5'
 #elif defined(CONFIG_CPU_BD29)
 #define     CPU_NAME    'B','D','2','9'
+#elif defined(CONFIG_CPU_BR30)
+#define     CPU_NAME    'B','R','3','0'
+#elif defined(CONFIG_CPU_BD19)
+#define     CPU_NAME    'B','D','1','9'
+#elif defined(CONFIG_CPU_BR36)
+#define     CPU_NAME    'B','R','3','6'
 #else
 #define     CPU_NAME    'U','K','N','W'
-#error "not define cpu name"
+/* #error "not define cpu name" */
 #endif
  // *INDENT-ON*
 static const u8 SCSIInquiryData[] = {
@@ -110,7 +106,7 @@ static const u8 SCSIInquiryData[] = {
 };
 
 
-#define MSD_BLOCK_SIZE       4
+#define MSD_BLOCK_SIZE       1
 #define MSD_BUFFER_SIZE     (MSD_BLOCK_SIZE * 512)
 
 struct usb_msd_handle {
@@ -197,11 +193,14 @@ static void msd_endpoint_init(struct usb_device_t *usb_device, u32 itf)
     const usb_dev usb_id = usb_device2id(usb_device);
     u8 *ep_buffer = usb_get_ep_buffer(usb_id, MSD_BULK_EP_IN | USB_DIR_IN);
     ASSERT(ep_buffer, "usb alloc ep buffer failed");
+
     usb_g_ep_config(usb_id, MSD_BULK_EP_IN | USB_DIR_IN, USB_ENDPOINT_XFER_BULK, 0, ep_buffer, MAXP_SIZE_BULKIN);
     ep_buffer = usb_get_ep_buffer(usb_id, MSD_BULK_EP_OUT);
     ASSERT(ep_buffer, "usb alloc ep buffer failed");
+
     usb_g_ep_config(usb_id, MSD_BULK_EP_OUT, USB_ENDPOINT_XFER_BULK, 1, ep_buffer, MAXP_SIZE_BULKOUT);
     usb_g_set_intr_hander(usb_id, MSD_BULK_EP_OUT, msd_wakeup);
+
     usb_enable_ep(usb_id, MSD_BULK_EP_OUT);
 }
 static void msd_reset_wakeup(struct usb_device_t *usb_device, u32 itf_num)
@@ -235,24 +234,38 @@ static void *check_disk_status(u8 cur_lun)
     void *dev_fd = msd_handle->info.dev_handle[cur_lun]  ;
     const char *dev_name = msd_handle->info.dev_name[cur_lun];
 
+#if 1
     if (dev_manager_list_check_by_logo((char *)dev_name)) {
         if (dev_fd == NULL) {
             msd_handle->info.dev_handle[cur_lun] = dev_open(dev_name, NULL);
         } else {
             //FIXME:need add device state check??
+            u32 dev_online = 0;
+            ret = dev_ioctl(dev_fd, IOCTL_GET_STATUS, (u32)&dev_online);
+            if (ret || !dev_online) {
+                goto __dev_offline;
+            }
         }
+
         if (get_cardreader_popup(cur_lun)) {
             return NULL;
         }
     } else {
         if (dev_fd) {
-            dev_close(dev_fd);
-            recover_set_cardreader_popup(cur_lun);
-            msd_handle->info.dev_handle[cur_lun] = NULL;
+            goto __dev_offline;
         }
     }
+#else
+    msd_handle->info.dev_handle[cur_lun] = dev_open("fat_nor", NULL);
+#endif
 
     return msd_handle->info.dev_handle[cur_lun];
+
+__dev_offline:
+    dev_close(dev_fd);
+    recover_set_cardreader_popup(cur_lun);
+    msd_handle->info.dev_handle[cur_lun] = NULL;
+    return NULL;
 }
 static u32 msd_itf_hander(struct usb_device_t *usb_device, struct usb_ctrlrequest *setup)
 {
@@ -302,6 +315,14 @@ u32 msd_desc_config(const usb_dev usb_id, u8 *ptr, u32 *cur_itf_num)
     log_debug("%s() %d", __func__, *cur_itf_num);
     memcpy(ptr, sMassDescriptor, sizeof(sMassDescriptor));
     ptr[2] = *cur_itf_num;
+#if TCFG_USB_APPLE_DOCK_EN
+    if (apple_mfi_chip_online_lib()) {
+        ptr[5] = 0xff;	//bInterfaceClass:Vendor-Specific
+        ptr[6] = 0xf0; 	//bInterfaceSubClass:MFi Accessory
+        ptr[7] = 0x00;	//bInterfaceProtocol */
+        ptr[8] = MSD_STR_INDEX;	//bInterfaceString*/
+    }
+#endif
     if (usb_set_interface_hander(usb_id, *cur_itf_num, msd_itf_hander) != *cur_itf_num) {
 
     }
@@ -311,12 +332,12 @@ u32 msd_desc_config(const usb_dev usb_id, u8 *ptr, u32 *cur_itf_num)
     *cur_itf_num = *cur_itf_num + 1;
     return sizeof(sMassDescriptor);
 }
-static u32 msd_usb2mcu(const struct usb_device_t *usb_device, u8 *buffer, u32 len)
+u32 msd_usb2mcu(const struct usb_device_t *usb_device, u8 *buffer, u32 len)
 {
     usb_dev usb_id = usb_device2id(usb_device);
     return usb_g_bulk_read(usb_id, MSD_BULK_EP_OUT, buffer, len, 1);
 }
-static u32 msd_mcu2usb(const struct usb_device_t *usb_device, const u8 *buffer, u32 len)
+u32 msd_mcu2usb(const struct usb_device_t *usb_device, const u8 *buffer, u32 len)
 {
     usb_dev usb_id = usb_device2id(usb_device);
     return usb_g_bulk_write(usb_id, MSD_BULK_EP_IN, buffer, len);
@@ -348,7 +369,9 @@ static void inquiry(const struct usb_device_t *usb_device)
 {
     u32 err;
     u32 len = min(msd_handle->csw.uCSWDataResidue, sizeof(SCSIInquiryData));
-    err = msd_mcu2usb(usb_device, SCSIInquiryData, len);
+    u32 scsiinquirydata[sizeof(SCSIInquiryData) / 4]; //usb dma 不能访问code区域
+    memcpy(scsiinquirydata, SCSIInquiryData, sizeof(SCSIInquiryData));
+    err = msd_mcu2usb(usb_device, scsiinquirydata, len);
     if (err == 0) {
         log_error("write usb err %d", __LINE__);
     }
@@ -400,6 +423,7 @@ static void stall_outep(const struct usb_device_t *usb_device)
         }
     }
 }
+
 static void unknow(const struct usb_device_t *usb_device, u8 rw)
 {
     if (rw) {
@@ -631,6 +655,8 @@ static u32 read_32(u8 *p)
 {
     return ((u32)(p[0]) << 24) | ((u32)(p[1]) << 16) | ((u32)(p[2]) << 8) | (p[3]);
 }
+
+
 static void write_10(const struct usb_device_t *usb_device)
 {
     u32 err = 0 ;
@@ -642,8 +668,20 @@ static void write_10(const struct usb_device_t *usb_device)
     u8 cur_lun = msd_handle->cbw.bCBWLUN;
     void *dev_fd = msd_handle->info.dev_handle[cur_lun];
 
+    /* app_status_handler(APP_STATUS_PC_COPY); */
+
+
 #if USB_MSD_BULK_DEV_USE_ASYNC
+    /* u32 old_speed;                                           */
+    /* dev_fd = check_disk_status(cur_lun);                     */
+    /* if (dev_fd) {                                            */
+    /*     dev_ioctl(dev_fd, IOCTL_GET_SPEED, (u32)&old_speed); */
+    /*     dev_ioctl(dev_fd, IOCTL_SET_SPEED, 48000000);        */
+    /* }                                                        */
     msd_write_10_async(usb_device, cur_lun, lba, lba_num);
+    /* if (dev_fd) {                                      */
+    /*     dev_ioctl(dev_fd, IOCTL_SET_SPEED, old_speed); */
+    /* }                                                  */
 #else
 
     while (lba_num) {
@@ -811,7 +849,7 @@ static void stop_start()
 }
 
 
-u32 private_scsi_cmd(struct usb_scsi_cbw *cbw);
+u32 private_scsi_cmd(const struct usb_device_t *usb_device, struct usb_scsi_cbw *cbw);
 
 void USB_MassStorage(const struct usb_device_t *usb_device)
 {
@@ -819,12 +857,13 @@ void USB_MassStorage(const struct usb_device_t *usb_device)
     usb_clr_intr_rxe(usb_id, MSD_BULK_EP_OUT);
     if (get_cbw(usb_device)) {
         usb_set_intr_rxe(usb_id, MSD_BULK_EP_OUT);
-        /* putchar('.'); */
         return;
     }
     /* log_debug("opcode %x", msd_handle->cbw.operationCode); */
-    if (private_scsi_cmd(&(msd_handle->cbw))) {
+    if (private_scsi_cmd(usb_device, &(msd_handle->cbw))) {
         msd_handle->info.bError = 0;
+        msd_handle->csw.uCSWDataResidue = 0;
+        msd_handle->csw.bCSWStatus = 0x0;
     } else {
         wdt_clear();
         switch (msd_handle->cbw.operationCode) {
@@ -1000,6 +1039,46 @@ u32 msd_release()
         msd_handle = NULL;
     }
     return 0;
+}
+
+#if TCFG_USB_APPLE_DOCK_EN
+int usb_g_ep_read_check(const usb_dev id, u32 ep, u32 rx_len)
+{
+    if (apple_mfi_chip_online_lib()) {
+        if (ep != MSD_BULK_EP_OUT) {
+            return 0;
+        }
+        u32 dma_size = usb_get_dma_size(id, ep);
+        /* printf("dma:%d, rl:%d, ep:%d \n", dma_size, rx_len, ep); */
+        if (rx_len < dma_size) {
+            return -1;
+        }
+    }
+    return 0;
+}
+void apple_usb_msd_wakeup(struct usb_device_t *usb_device)
+{
+    msd_wakeup(usb_device, MSD_BULK_EP_IN);
+}
+u8 MCU_SRAMToUSB_app(void *hdl, u8 *pBuf, u16 uCount)
+{
+    return msd_mcu2usb(hdl, pBuf, uCount);
+}
+u8 MCU_USBToSRAM_app(void *hdl, u8 *pBuf, u16 uCount)
+{
+    /* return msd_usb2mcu(hdl, pBuf, uCount); */
+    usb_dev usb_id = usb_device2id(hdl);
+    int ret;
+    int cnt = 10000;
+    while (cnt--) {
+        ret = usb_g_bulk_read(usb_id, MSD_BULK_EP_OUT, pBuf, uCount, 0);
+        if (ret) {
+            break;
+        }
+    }
+    // printf("%s,%d, ret:%d, cnt:%d \n", __func__, __LINE__, ret, cnt);
+    // put_buf(pBuf, ret);
+    return ret;
 }
 #endif
 

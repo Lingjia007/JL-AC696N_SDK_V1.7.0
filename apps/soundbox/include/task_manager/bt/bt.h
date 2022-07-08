@@ -34,15 +34,17 @@ struct app_bt_opr {
     u8 wait_exit : 1;	// 1-等退出蓝牙模式
     u8 a2dp_decoder_type: 3;	// 从后台返回时记录解码格式用
     u8 cmd_flag ;	// 1-由于蓝牙命令切回蓝牙模式
+    u8 init_start ;	//蓝牙协议栈初始化开始 ,但未初始化不一定已经完成，要判断initok完成的标志
     u8 ignore_discon_tone;	// 1-退出蓝牙模式， 不响应discon提示音
     u8 sbc_packet_valid_cnt;	// 有效sbc包计数
     u8 sbc_packet_valid_cnt_max;// 最大有效sbc包计数
     u8 sbc_packet_lose_cnt;	// sbc丢失的包数
     u8 sbc_packet_step;	// 0-正常；1-退出中；2-后台
-    u8 tws_local_back_role;
-    u8 a2dp_start_flag;
-    u8 bt_back_flag;
-    u8 replay_tone_flag ;
+    u32 tws_local_back_role : 4;
+    u32 tws_local_to_bt_mode : 1;
+    u32 a2dp_start_flag : 1;
+    u32 bt_back_flag : 4;
+    u32 replay_tone_flag : 1;
     u8 esco_dump_packet;
     u8 last_connecting_addr[6];
 
@@ -54,6 +56,7 @@ struct app_bt_opr {
     u8 bt_close_bredr;
     u8 hid_mode;
     u8 force_poweroff;
+    u8 call_back_flag;  //BIT(0):hfp_status BIT(1):esco_status
 
     int timer;
     int tmr_cnt;
@@ -119,6 +122,7 @@ int bt_get_battery_value();
 
 u8 bt_status_event_filter(struct bt_event *bt);
 void  bt_status_init_ok(struct bt_event *bt);
+void bt_status_init_ok_background(struct bt_event *bt);
 void bt_status_connect(struct bt_event *bt);
 void bt_status_disconnect(struct bt_event *bt);
 void bt_status_phone_income(struct bt_event *bt);
@@ -138,6 +142,7 @@ void bt_status_conn_hfp_ch(struct bt_event *bt);
 void bt_status_phone_menufactuer(struct bt_event *bt);
 void bt_status_voice_recognition(struct bt_event *bt);
 void bt_status_avrcp_income_opid(struct bt_event *bt);
+void bt_status_disconnect_background(struct bt_event *bt);
 
 
 u8 bt_hci_event_filter(struct bt_event *bt);
@@ -153,7 +158,7 @@ void bt_hci_event_connection_exist(struct bt_event *bt);
 
 void bt_fast_test_api(void);
 void bt_dut_api(u8 value);
-void bt_fix_fre_api();
+void bt_fix_fre_api(u8 fre);
 void ble_fix_fre_api();
 void bt_send_pair(u8 en);
 void bt_read_remote_name(u8 status, u8 *addr, u8 *name);
@@ -177,11 +182,17 @@ void bt_key_low_lantecy();
 u8 bt_key_reverb_open();
 
 u8 bt_app_switch_exit_check();
+void bt_task_init();
 void bt_task_start();
 void bt_task_close();
 void bt_direct_init();
 void bt_direct_close_check(void *priv);
 void bt_direct_close(void);
 void bt_close_bredr();
+void bt_init_bredr();
+
+u8 bt_search_status();
+u8 bt_ui_key_event_filter(int msg);
+extern void bt_start_a2dp_slience_detect(int ingore_packet_num) ;
 
 #endif

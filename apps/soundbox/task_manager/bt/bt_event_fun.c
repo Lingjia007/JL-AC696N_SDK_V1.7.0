@@ -65,6 +65,8 @@
 
 #define __this 	(&app_bt_hdl)
 
+static int bt_switch_back_timer = 0;
+
 /*************************************************************
     此文件函数主要是蓝牙模式各种状态处理
 
@@ -114,16 +116,21 @@ static int bt_switch_back(void *p)
         return 0;
     }
 
+    if (bt_switch_back_timer) {
+        sys_timeout_del(bt_switch_back_timer);
+        bt_switch_back_timer = 0;
+    }
+
     if (bt_must_work()) {
-        sys_timeout_add(NULL, bt_switch_back, 10);
+        bt_switch_back_timer = sys_timeout_add(NULL, bt_switch_back, 500);
         return 0;
     }
 
     if (bt_phone_dec_is_running()) {
-        sys_timeout_add(NULL, bt_switch_back, 10);
+        bt_switch_back_timer = sys_timeout_add(NULL, bt_switch_back, 500);
         return 0;
     }
-    __this->call_flag = 0;
+    /* __this->call_flag = 0; */
     __this->bt_back_flag = 2;
     app_task_switch_back();
     return 0;
@@ -615,6 +622,8 @@ void bt_drop_a2dp_frame_stop()
         sys_timeout_del(bt_timer);
         bt_timer = 0;
     }
+    extern void bt_stop_a2dp_slience_detect();
+    bt_stop_a2dp_slience_detect();
     local_irq_enable();
 }
 
@@ -702,6 +711,10 @@ void sys_auto_sniff_controle(u8 enable, u8 *addr)
     }
 
     if (enable) {
+        if (get_total_connect_dev() == 0) {
+            return;
+        }
+
         if (addr) {
             log_debug("sniff cmd timer init\n");
             user_cmd_timer_init();
@@ -712,7 +725,9 @@ void sys_auto_sniff_controle(u8 enable, u8 *addr)
             bt_user_priv_var.sniff_timer = sys_timer_add(NULL, bt_check_enter_sniff, 1000);
         }
     } else {
-
+        if (get_total_connect_dev() > 0) {
+            return;
+        }
         if (addr) {
             log_debug("sniff cmd timer remove\n");
             remove_user_cmd_timer();
@@ -832,6 +847,7 @@ void sys_auto_shut_down_enable(void)
             /* log_debug("cur_app:%s, return", app->name); */
         }
     } else {//在切换到蓝牙任务APP_STA_START中，current_app为空
+        sys_auto_shut_down_disable();
         app_var.auto_shut_down_timer = sys_timeout_add(NULL, sys_enter_soft_poweroff, (app_var.auto_off_time * 1000));
     }
 #endif
@@ -1033,16 +1049,21 @@ void bt_set_low_latency_mode(int enable)
 /*----------------------------------------------------------------------------*/
 u8 bt_status_event_filter(struct bt_event *bt)
 {
-    if (app_var.goto_poweroff_flag) {
+    if (__this->init_ok &&  app_var.goto_poweroff_flag) {
         if (bt->event != BT_STATUS_A2DP_MEDIA_STOP) {
             return false;
         }
     }
 
+#if (RECORDER_MIX_EN)
+    recorder_mix_bt_status_event(bt);
+#endif//RECORDER_MIX_EN
+
 #if SOUNDCARD_ENABLE
-    soundcard_bt_connect_status_event(bt->event);
+    soundcard_bt_connect_status_event(bt);
 #endif//SOUNDCARD_ENABLE
 
+    UI_MSG_POST("bt_status:event=%4", bt->event);
     return true;
 }
 
@@ -1062,39 +1083,17 @@ void  bt_status_init_ok(struct bt_event *bt)
     }
 #endif
 
-
-#if (TCFG_SPI_LCD_ENABLE)
-#if TCFG_USER_EMITTER_ENABLE//带有屏幕的方案根据UI选项连接
-    u8 device_num = 0;
-    if (bt_user_priv_var.emitter_or_receiver == BT_EMITTER_EN) {
-        bredr_bulk_change(0);
-        device_num = get_current_poweron_memory_search_index(NULL);
-        if (device_num) {
-            /* log_deg("ui start reconnect %d\n", device_num); */
-            /* extern void ui_set_bt_page_count(u8 count); */
-            /* ui_set_bt_page_count(device_num); */
-            user_send_cmd_prepare(USER_CTRL_START_CONNECTION, 0, NULL);
-        } else {
-            /* bt_search_device(); */
-        }
-        return ;
-    }
-
-#endif
-#endif
-
 #if TCFG_USER_EMITTER_ENABLE
-    if (bt_user_priv_var.emitter_or_receiver == BT_EMITTER_EN) {
-        bredr_bulk_change(0);
-        if (get_current_poweron_memory_search_index(NULL)) {
-            /* log_deg("start reconnect\n"); */
-            user_send_cmd_prepare(USER_CTRL_START_CONNECTION, 0, NULL);
-        } else {
-            bt_search_device();
-        }
-        return ;
-    }
+    ////发射器设置回调等
+    void bt_emitter_init() ;
+    bt_emitter_init();
+    extern u8 emitter_search_result(char *name, u8 name_len, u8 * addr, u32 dev_class, char rssi);
+    inquiry_result_handle_register(emitter_search_result);
+    extern void emitter_or_receiver_switch(u8 flag);
+    emitter_or_receiver_switch(BT_EMITTER_EN);
+    return;
 #endif
+
 
 
     bt_init_ok_search_index();
@@ -1115,6 +1114,29 @@ void  bt_status_init_ok(struct bt_event *bt)
 #endif
 }
 
+void bt_status_init_ok_background(struct bt_event *bt)
+{
+    __this->init_ok = 1;
+
+#if TCFG_USER_BLE_ENABLE
+    if (BT_MODE_IS(BT_BQB)) {
+        ble_bqb_test_thread_init();
+    } else {
+        bt_ble_init();
+    }
+#endif
+
+#if TCFG_USER_EMITTER_ENABLE
+    ////发射器设置回调等
+    void bt_emitter_init() ;
+    bt_emitter_init();
+    extern u8 emitter_search_result(char *name, u8 name_len, u8 * addr, u32 dev_class, char rssi);
+    inquiry_result_handle_register(emitter_search_result);
+
+    bt_user_priv_var.emitter_or_receiver = BT_EMITTER_EN;
+    return;
+#endif
+}
 /*----------------------------------------------------------------------------*/
 /**@brief  蓝牙status 设备连接上状态
    @param
@@ -1125,6 +1147,7 @@ void  bt_status_init_ok(struct bt_event *bt)
 void bt_status_connect(struct bt_event *bt)
 {
 
+    sys_auto_sniff_controle(1, NULL);
     sys_auto_shut_down_disable();
 #if SMART_BOX_EN
     memcpy(__this->last_connecting_addr, bt->args, 6);
@@ -1134,7 +1157,7 @@ void bt_status_connect(struct bt_event *bt)
 
 
 
-    UI_MSG_POST("bt_status:n=%4", 1);
+    /* UI_MSG_POST("bt_status:n=%4", 1); */
 
 #if (TCFG_BLE_DEMO_SELECT == DEF_BLE_DEMO_ADV)
     {
@@ -1195,6 +1218,78 @@ void bt_status_connect(struct bt_event *bt)
     }
 }
 
+void bt_status_connect_background(struct bt_event *bt)
+{
+    sys_auto_sniff_controle(1, NULL);
+    sys_auto_shut_down_disable();
+
+#if SMART_BOX_EN
+    memcpy(__this->last_connecting_addr, bt->args, 6);
+    extern void smartbox_update_bt_emitter_connect_state(u8 state, u8 * addr);
+    smartbox_update_bt_emitter_connect_state(1, __this->last_connecting_addr);
+#endif
+
+    static u8 mac_addr[6];
+    memcpy(mac_addr, bt->args, 6);
+    UI_MSG_POST("bt_connect_info:mac=%4", mac_addr);
+
+#if (TCFG_BLE_DEMO_SELECT == DEF_BLE_DEMO_ADV)
+    {
+        u8 connet_type;
+        if (get_auto_connect_state(bt->args)) {
+            connet_type = ICON_TYPE_RECONNECT;
+        } else {
+            connet_type = ICON_TYPE_CONNECTED;
+        }
+
+#if TCFG_USER_TWS_ENABLE
+        if (tws_api_get_role() == TWS_ROLE_MASTER) {
+            bt_ble_icon_open(connet_type);
+        } else {
+            //maybe slave already open
+            bt_ble_icon_close(0);
+        }
+
+#else
+        bt_ble_icon_open(connet_type);
+#endif
+    }
+#endif
+
+
+#if (TCFG_BD_NUM == 2)
+    if ((get_total_connect_dev() == 1) && bt->value) {   //当前有一台连接上了,并且连接的是sink设备
+        user_send_cmd_prepare(USER_CTRL_WRITE_CONN_ENABLE, 0, NULL);
+    }
+    /* if (get_current_poweron_memory_search_index(NULL) == 0) { */
+    /*     bt_wait_phone_connect_control(1); */
+    /* } */
+#endif
+
+#if TCFG_USER_TWS_ENABLE
+    if (!get_bt_tws_connect_status()) {   //如果对耳还未连接就连上手机，要切换闪灯状态
+        bt_set_led_status(STATUS_BT_CONN);
+    }
+
+    if (bt_tws_phone_connected()) {
+        return ;
+    }
+#else
+    bt_set_led_status(STATUS_BT_CONN);    //单台在此处设置连接状态,对耳的连接状态需要同步，在bt_tws.c中去设置
+#if (TCFG_AUTO_STOP_PAGE_SCAN_TIME && TCFG_BD_NUM == 2)
+    if ((get_total_connect_dev() == 1) && bt->value) {   //当前有一台连接上了,并且连接的是sink设备
+        if (app_var.auto_stop_page_scan_timer == 0) {
+            app_var.auto_stop_page_scan_timer = sys_timeout_add(NULL, bt_close_page_scan, (TCFG_AUTO_STOP_PAGE_SCAN_TIME * 1000)); //2
+        }
+    } else {
+        if (app_var.auto_stop_page_scan_timer) {
+            sys_timeout_del(app_var.auto_stop_page_scan_timer);
+            app_var.auto_stop_page_scan_timer = 0;
+        }
+    }
+#endif   //endif AUTO_STOP_PAGE_SCAN_TIME
+#endif
+}
 /*----------------------------------------------------------------------------*/
 /**@brief  蓝牙status 设备断开连接
    @param
@@ -1204,13 +1299,13 @@ void bt_status_connect(struct bt_event *bt)
 /*----------------------------------------------------------------------------*/
 void bt_status_disconnect(struct bt_event *bt)
 {
-
+    sys_auto_sniff_controle(0, NULL);
     __this->call_flag = 0;
     /* log_info("BT_STATUS_DISCONNECT\n"); */
 #if (SMART_BOX_EN)
     smartbox_update_bt_emitter_connect_state(0, __this->last_connecting_addr);
 #endif
-    UI_MSG_POST("bt_status:n=%4", 0);
+    /* UI_MSG_POST("bt_status:n=%4", 0); */
 #if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT)
     bt_emitter_stu_set(0);
 #endif
@@ -1262,6 +1357,24 @@ void bt_status_disconnect(struct bt_event *bt)
 #endif
 }
 
+void bt_status_disconnect_background(struct bt_event *bt)
+{
+    sys_auto_sniff_controle(0, NULL);
+    __this->call_flag = 0;
+    /* log_info("BT_STATUS_DISCONNECT\n"); */
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT)
+    if (bt->value) {
+        emitter_close(1);
+    }
+#endif
+
+#if TCFG_USER_TWS_ENABLE
+    if (tws_api_get_role() == TWS_ROLE_MASTER) {
+        bt_tws_api_push_cmd(SYNC_CMD_LED_PHONE_DISCONN_STATUS, 400);
+    }
+    __this->tws_local_back_role = 0;
+#endif
+}
 /*----------------------------------------------------------------------------*/
 /**@brief  蓝牙status 手机来电
    @param
@@ -1275,6 +1388,10 @@ void bt_status_phone_income(struct bt_event *bt)
     ui_update_status(STATUS_PHONE_INCOME);
     u8 tmp_bd_addr[6];
     memcpy(tmp_bd_addr, bt->args, 6);
+    if (bt_switch_back_timer) {
+        sys_timeout_del(bt_switch_back_timer);
+        bt_switch_back_timer = 0;
+    }
     /*
      *(1)1t2有一台通话的时候，另一台如果来电不要提示
      *(2)1t2两台同时来电，现来的题示，后来的不播
@@ -1322,6 +1439,10 @@ void bt_status_phone_income(struct bt_event *bt)
 /*----------------------------------------------------------------------------*/
 void bt_status_phone_out(struct bt_event *bt)
 {
+    if (bt_switch_back_timer) {
+        sys_timeout_del(bt_switch_back_timer);
+        bt_switch_back_timer = 0;
+    }
     lmp_private_esco_suspend_resume(4);
     __this->esco_dump_packet = ESCO_DUMP_PACKET_CALL;
     ui_update_status(STATUS_PHONE_OUT);
@@ -1378,9 +1499,6 @@ void bt_status_phone_active(struct bt_event *bt)
 /*----------------------------------------------------------------------------*/
 void bt_status_phone_hangup(struct bt_event *bt)
 {
-#if (RECORDER_MIX_EN)
-    recorder_mix_stop();
-#endif/*RECORDER_MIX_EN*/
     __this->esco_dump_packet = ESCO_DUMP_PACKET_CALL;
     /* log_info("phone_handup\n"); */
     if (bt_user_priv_var.phone_ring_flag) {
@@ -1391,11 +1509,16 @@ void bt_status_phone_hangup(struct bt_event *bt)
             bt_user_priv_var.phone_timer_id = 0;
         }
     }
+    lmp_private_esco_suspend_resume(4);
     bt_user_priv_var.phone_num_flag = 0;
     bt_user_priv_var.phone_con_sync_num_ring = 0;
     bt_user_priv_var.phone_con_sync_ring = 0;
-    if (__this->call_flag) {
-        sys_timeout_add(NULL, bt_switch_back, 10);
+    __this->call_back_flag &= ~BIT(0);
+    if ((__this->call_back_flag == 0) && __this->call_flag) {
+        if (bt_switch_back_timer == 0) {
+            r_printf("timerout_add:bt_switch_back_timer");
+            bt_switch_back_timer = sys_timeout_add(NULL, bt_switch_back, 500);
+        }
     }
     if (get_call_status() == BT_CALL_HANGUP) {
         //call handup
@@ -1467,6 +1590,8 @@ void bt_status_a2dp_media_start(struct bt_event *bt)
     __this->a2dp_start_flag = 1;
 #if (TCFG_DEC2TWS_ENABLE)
     bt_drop_a2dp_frame_stop();
+    a2dp_media_clear_packet_before_seqn(0);
+
     if (bt_media_is_running()) {
         log_debug("is_a2dp_dec_open break\n");
         return ;
@@ -1519,9 +1644,6 @@ void bt_status_sco_change(struct bt_event *bt)
     mem_stats();
     /* log_info(" BT_STATUS_SCO_STATUS_CHANGE len:%d ,type:%d", (bt->value >> 16), (bt->value & 0x0000ffff)); */
     if (bt->value != 0xff) {
-#if (RECORDER_MIX_EN)
-        recorder_mix_call_status_change(1);
-#endif/*RECORDER_MIX_EN*/
 #ifdef PHONE_CALL_DEFAULT_MAX_VOL
         bt_user_priv_var.set_call_vol_flag |= BIT(2);
         if ((BIT(1) | BIT(2)) == bt_user_priv_var.set_call_vol_flag) {
@@ -1532,6 +1654,7 @@ void bt_status_sco_change(struct bt_event *bt)
         /* log_debug("--test printfjjj --%x\n", bt_user_priv_var.set_call_vol_flag); */
 #endif
         log_info("<<<<<<<<<<<esco_dec_stat\n");
+        __this->call_back_flag |= BIT(1);
 
         app_reset_vddiom_lev(VDDIOM_VOL_32V);
 
@@ -1570,8 +1693,12 @@ void bt_status_sco_change(struct bt_event *bt)
 #if TCFG_USER_TWS_ENABLE
         tws_page_scan_deal_by_esco(1);
 #endif
+#if (RECORDER_MIX_EN)
+        recorder_mix_call_status_change(1);
+#endif/*RECORDER_MIX_EN*/
     } else {
         log_info("<<<<<<<<<<<esco_dec_stop\n");
+        __this->call_back_flag &= ~BIT(1);
 
         app_reset_vddiom_lev(VDDIOM_VOL_34V);
 
@@ -1590,11 +1717,18 @@ void bt_status_sco_change(struct bt_event *bt)
             power_set_mode(TCFG_LOWPOWER_POWER_SEL);
         }
 #endif
+
 #if (TCFG_DEC2TWS_ENABLE)
         if (is_tws_active_device()) {
             return ;
         }
 #endif
+        if ((__this->call_back_flag == 0) && __this->call_flag) {
+            if (bt_switch_back_timer == 0) {
+                g_printf("timerout_add:bt_switch_back_timer");
+                bt_switch_back_timer = sys_timeout_add(NULL, bt_switch_back, 500);
+            }
+        }
     }
 }
 
@@ -1651,6 +1785,7 @@ void bt_status_sniff_state_update(struct bt_event *bt)
 /*----------------------------------------------------------------------------*/
 void bt_status_last_call_type_change(struct bt_event *bt)
 {
+    __this->call_back_flag |= BIT(0);
     bt_user_priv_var.last_call_type = bt->value;
 }
 
@@ -1666,6 +1801,10 @@ void bt_status_conn_a2dp_ch(struct bt_event *bt)
 {
 #if TCFG_USER_EMITTER_ENABLE
     if (bt_user_priv_var.emitter_or_receiver == BT_EMITTER_EN) {
+        /* extern int music_player_get_play_status(void); */
+        /* if (bt->value && (music_player_get_play_status() == FILE_DEC_STATUS_PLAY)) { */
+        /*     emitter_open(1); */
+        /* } */
         app_task_put_key_msg(KEY_BT_EMITTER_SW, 0);
     }
 #endif
@@ -1726,13 +1865,15 @@ void bt_status_voice_recognition(struct bt_event *bt)
     /* put_buf(bt, sizeof(struct bt_event)); */
     app_var.siri_stu = bt->value;
     if (__this->call_flag && ((app_var.siri_stu == 0) || (app_var.siri_stu == 3))) {
-        sys_timeout_add(NULL, bt_switch_back, 10);
+        if (bt_switch_back_timer == 0) {
+            bt_switch_back_timer = sys_timeout_add(NULL, bt_switch_back, 500);
+        }
     }
-#if (RECORDER_MIX_EN)
-    if (app_var.siri_stu) {
-        recorder_mix_stop();
-    }
-#endif/*RECORDER_MIX_EN*/
+//#if (RECORDER_MIX_EN)
+//    if (app_var.siri_stu) {
+//        recorder_mix_stop();
+//    }
+//#endif/*RECORDER_MIX_EN*/
 }
 
 /*----------------------------------------------------------------------------*/
@@ -1811,6 +1952,15 @@ u8 bt_hci_event_filter(struct bt_event *bt)
     if (__this->bt_close_bredr) {
         return 0;
     }
+
+#if CONFIG_TWS_DISCONN_NO_RECONN
+    extern u8 tws_detach_by_remove_key;
+    if (tws_detach_by_remove_key) {
+        return  0;
+    }
+#endif
+
+
     return 1;
 }
 
@@ -1825,8 +1975,8 @@ void bt_hci_event_inquiry(struct bt_event *bt)
 {
 #if TCFG_USER_EMITTER_ENABLE
     if (bt_user_priv_var.emitter_or_receiver == BT_EMITTER_EN) {
-        extern void emitter_search_stop();
-        emitter_search_stop();
+        extern void emitter_search_stop(u8 result);
+        emitter_search_stop(bt->value);
     }
 #endif
 }
@@ -1929,9 +2079,9 @@ void bt_hci_event_disconnect(struct bt_event *bt)
     } else {
 #if (TCFG_SPI_LCD_ENABLE)
         //彩屏方案又ui 控制
-        if (bt_search_status()) {
-            return;
-        }
+        /* if (bt_search_status()) { */
+        /* return; */
+        /* } */
 
         u8 search_index = 0;
         search_index = get_current_poweron_memory_search_index(NULL);
@@ -1996,11 +2146,11 @@ void bt_hci_event_page_timeout(struct bt_event *bt)
         return;
     }
 #endif
-    if (bt_user_priv_var.emitter_or_receiver != BT_EMITTER_EN) {
-        bt_wait_phone_connect_control(1);
-    } else {
-        user_send_cmd_prepare(USER_CTRL_WRITE_CONN_ENABLE, 0, NULL);
-    }
+    /* if (bt_user_priv_var.emitter_or_receiver != BT_EMITTER_EN) { */
+    bt_wait_phone_connect_control(1);
+    /* } else { */
+    /*     user_send_cmd_prepare(USER_CTRL_WRITE_CONN_ENABLE, 0, NULL); */
+    /* } */
 #endif
 }
 
@@ -2068,6 +2218,14 @@ void bt_hci_event_connection_exist(struct bt_event *bt)
     }
 }
 
+u8 is_call_now()
+{
+    if (get_call_status() != BT_CALL_HANGUP) {
+        return 1;
+    }
+
+    return 0;
+}
 #else
 
 void sys_enter_soft_poweroff(void *priv)

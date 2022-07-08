@@ -12,6 +12,7 @@
 #include "power_on.h"
 #include "bt.h"
 #include "soundcard/peripheral.h"
+#include "audio.h"
 
 
 #define LOG_TAG_CONST       APP
@@ -83,6 +84,10 @@ void app_task_loop()
             log_info("APP_IDLE_TASK \n");
             app_idle_task();
             break;
+        case APP_SLEEP_TASK:
+            log_info("APP_SLEEP_TASK \n");
+            app_sleep_task();
+            break;
         }
         app_task_clear_key_msg();//清理按键消息
     }
@@ -101,11 +106,20 @@ void app_main()
 #if (TCFG_SYS_LVD_EN == 1)
         vbat_check_init();
 #endif
-        app_curr_task = APP_IDLE_TASK;
-    } else {
 
+#ifndef  PC_POWER_ON_CHARGE
+        app_curr_task = APP_IDLE_TASK;
+#else
+        app_curr_task = APP_POWERON_TASK;
+#endif
+    } else {
 #if SOUNDCARD_ENABLE
         soundcard_peripheral_init();
+#endif
+
+#if TCFG_HOST_AUDIO_ENABLE
+        void usb_host_audio_init(int (*put_buf)(void *ptr, u32 len), int *(*get_buf)(void *ptr, u32 len));
+        usb_host_audio_init(usb_audio_play_put_buf, usb_audio_record_get_buf);
 #endif
 
         /* endless_loop_debug_int(); */
@@ -113,6 +127,10 @@ void app_main()
 
         app_curr_task = APP_POWERON_TASK;
     }
+
+#if TCFG_CHARGE_BOX_ENABLE
+    app_curr_task = APP_IDLE_TASK;
+#endif
 
     app_task_loop();
 }

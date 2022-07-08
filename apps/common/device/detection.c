@@ -10,7 +10,8 @@
 
 
 u16 VDET_SAM_VALUE = 0;
-#define VDET_FIX_VALUE  372
+/* #define VDET_FIX_VALUE  372 */
+#define VDET_FIX_VALUE  330
 
 u16 vdet_timer = 0;
 
@@ -78,13 +79,13 @@ void  vdet_init(void)
     gpio_set_die(IO_PORTB_01, 0);
     gpio_set_direction(IO_PORTB_01, 1);
     gpio_set_pull_down(IO_PORTB_01, 0);
-    gpio_set_pull_up(IO_PORTB_01, 1);
+    gpio_set_pull_up(IO_PORTB_01, 0);
 }
 
 void vdet_check_init(void)
 {
     if (vdet_timer == 0) {
-        vdet_timer = sys_timer_add(NULL, vdet_detect, 50);
+        vdet_timer = sys_timer_add(NULL, vdet_detect, 10);
     }
     vdet_init();
 }

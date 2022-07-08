@@ -7,8 +7,6 @@
 #include "system/includes.h"
 #include "media/audio_decoder.h"
 
-int uac_vol_switch(int vol);
-
 int uac_dec_restart(int magic);
 int uac_dec_push_restart(void);
 

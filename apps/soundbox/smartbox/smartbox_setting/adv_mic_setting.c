@@ -3,13 +3,14 @@
 #include "le_smartbox_module.h"
 
 #include "adv_mic_setting.h"
-#include "smartbox_adv_common.h"
 #include "smartbox_setting_sync.h"
 #include "smartbox_setting_opt.h"
 
 //#if (SMART_BOX_EN && RCSP_SMARTBOX_ADV_EN)
 #if (SMART_BOX_EN)
 #if RCSP_ADV_MIC_SET_ENABLE
+
+static u8 g_mic_mode = 1;
 
 extern void test_esco_role_switch(u8 flag);
 extern void tws_conn_switch_role();
@@ -58,12 +59,13 @@ static void mic_setting_info_deal(u8 *mic_info_data)
 
 static void set_mic_setting(u8 *mic_setting_info)
 {
-    _s_info.mic_mode = 	*mic_setting_info;
+    g_mic_mode = *mic_setting_info;
 }
 
-static void get_mic_setting(u8 *mic_setting_info)
+static int get_mic_setting(u8 *mic_setting_info)
 {
-    *mic_setting_info = _s_info.mic_mode;
+    *mic_setting_info = g_mic_mode;
+    return 0;
 }
 
 static void update_mic_setting_vm_value(u8 *mic_setting_info)
@@ -75,7 +77,7 @@ static void adv_mic_setting_sync(u8 *mic_setting_info)
 {
 #if TCFG_USER_TWS_ENABLE
     if (get_bt_tws_connect_status()) {
-        update_smartbox_setting(BIT(ATTR_TYPE_MIC_SETTING));
+        update_smartbox_setting(ATTR_TYPE_MIC_SETTING);
     }
 #endif
 }
@@ -86,12 +88,12 @@ static void deal_mic_setting(u8 *mic_setting_info, u8 write_vm, u8 tws_sync)
         set_mic_setting(mic_setting_info);
     }
     if (write_vm) {
-        update_mic_setting_vm_value(&_s_info.mic_mode);
+        update_mic_setting_vm_value(&g_mic_mode);
     }
     if (tws_sync) {
-        adv_mic_setting_sync(&_s_info.mic_mode);
+        adv_mic_setting_sync(&g_mic_mode);
     }
-    mic_setting_info_deal(&_s_info.mic_mode);
+    mic_setting_info_deal(&g_mic_mode);
 }
 
 
@@ -143,6 +145,30 @@ void rcsp_user_mic_fixed_deal(u8 mode)
     }
 }
 
+static int mic_set_setting_extra_handle(void *setting_data, void *param)
+{
+    u8 dlen = *((u8 *)param);
+    u8 *led_setting_data = (u8 *) setting_data;
+
+    SMARTBOX_SETTING_OPT *work_setting_opt_hdl = get_smartbox_setting_opt_hdl(ATTR_TYPE_WORK_MODE);
+    if (work_setting_opt_hdl) {
+        u8 work_mode = 0;
+        get_smartbox_opt_setting(work_setting_opt_hdl, &work_mode);
+        if (2 == work_mode) {
+            return 1;
+        }
+    }
+    memcpy(&g_mic_mode, led_setting_data, dlen);
+    return 0;
+}
+
+static int mic_get_setting_extra_handle(void *setting_data, void *param)
+{
+    int **setting_data_ptr = (int **)setting_data;
+    *setting_data_ptr = &g_mic_mode;
+    return sizeof(g_mic_mode);
+}
+
 static SMARTBOX_SETTING_OPT adv_mic_opt = {
     .data_len = 1,
     .setting_type =	ATTR_TYPE_MIC_SETTING,
@@ -155,6 +181,8 @@ static SMARTBOX_SETTING_OPT adv_mic_opt = {
     .custom_setting_update = NULL,
     .custom_sibling_setting_deal = NULL,
     .custom_setting_release = NULL,
+    .set_setting_extra_handle = mic_set_setting_extra_handle,
+    .get_setting_extra_handle = mic_get_setting_extra_handle,
 };
 REGISTER_APP_SETTING_OPT(adv_mic_opt);
 

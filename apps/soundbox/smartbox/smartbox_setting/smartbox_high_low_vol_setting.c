@@ -1,14 +1,14 @@
 #include "app_config.h"
 #include "syscfg_id.h"
-#include "smartbox_high_low_vol.h"
 
 #include "smartbox_setting_sync.h"
 #include "smartbox_setting_opt.h"
 #include "le_smartbox_module.h"
 
-#include "audio_dec.h"
+#include "JL_rcsp_protocol.h"
 
-#if (SMART_BOX_EN && RCSP_ADV_HIGH_LOW_SET)
+#if (SMART_BOX_EN && RCSP_ADV_HIGH_LOW_SET && TCFG_AUDIO_OUT_EQ_ENABLE)
+#include "audio_dec.h"
 
 struct _HIGH_LOW_VOL {
     int low_vol;
@@ -23,9 +23,10 @@ static struct _HIGH_LOW_VOL high_low_vol = {
 extern int get_bt_tws_connect_status();
 extern int audio_out_eq_spec_set_gain(u8 idx, int gain);
 
-static void get_high_low_vol_info(u8 *vol_gain_param)
+static int get_high_low_vol_info(u8 *vol_gain_param)
 {
     memcpy(vol_gain_param, &high_low_vol, sizeof(struct _HIGH_LOW_VOL));
+    return 0;
 }
 
 static void set_high_low_vol_info(u8 *vol_gain_param)
@@ -42,7 +43,7 @@ static void high_low_vol_setting_sync(u8 *vol_gain_param)
 {
 #if TCFG_USER_TWS_ENABLE
     if (get_bt_tws_connect_status()) {
-        update_smartbox_setting(BIT(ATTR_TYPE_HIGH_LOW_VOL));
+        update_smartbox_setting(ATTR_TYPE_HIGH_LOW_VOL);
     }
 #endif
 }
@@ -79,6 +80,32 @@ static void deal_high_low_vol(u8 *vol_gain_data, u8 write_vm, u8 tws_sync)
     high_low_vol_state_update();
 }
 
+static int high_low_set_setting_extra_handle(void *setting_data, void *param)
+{
+    high_low_vol.low_vol = READ_BIG_U32(setting_data) + 12;
+    high_low_vol.high_vol = READ_BIG_U32(setting_data + 4) + 12;
+    high_low_vol.low_vol = high_low_vol.low_vol > 24 ? 24 : high_low_vol.low_vol;
+    high_low_vol.low_vol = high_low_vol.low_vol < 0 ? 0 : high_low_vol.low_vol;
+    high_low_vol.high_vol = high_low_vol.high_vol > 24 ? 24 : high_low_vol.high_vol;
+    high_low_vol.high_vol = high_low_vol.high_vol < 0 ? 0 : high_low_vol.high_vol;
+    return 0;
+}
+
+static int high_low_get_setting_extra_handle(void *setting_data, void *param)
+{
+    struct _HIGH_LOW_VOL gain_param = {0};
+    gain_param.low_vol = high_low_vol.low_vol < 0  ? 0  : high_low_vol.low_vol;
+    gain_param.low_vol = high_low_vol.low_vol > 24 ? 24 : high_low_vol.low_vol;
+    gain_param.high_vol = high_low_vol.high_vol < 0  ? 0  : high_low_vol.high_vol;
+    gain_param.high_vol = high_low_vol.high_vol > 24 ? 24 : high_low_vol.high_vol;
+    gain_param.low_vol  -= 12;
+    gain_param.high_vol -= 12;
+    gain_param.low_vol  = READ_BIG_U32((u8 *)&gain_param.low_vol);
+    gain_param.high_vol = READ_BIG_U32((u8 *)&gain_param.high_vol);
+    memcpy(setting_data, &gain_param, sizeof(gain_param));
+    return sizeof(gain_param);
+}
+
 static SMARTBOX_SETTING_OPT high_low_vol_opt = {
     .data_len = 8,
     .setting_type = ATTR_TYPE_HIGH_LOW_VOL,
@@ -91,6 +118,8 @@ static SMARTBOX_SETTING_OPT high_low_vol_opt = {
     .custom_vm_info_update = NULL,
     .custom_setting_update = NULL,
     .custom_sibling_setting_deal = NULL,
+    .set_setting_extra_handle = high_low_set_setting_extra_handle,
+    .get_setting_extra_handle = high_low_get_setting_extra_handle,
 };
 REGISTER_APP_SETTING_OPT(high_low_vol_opt);
 

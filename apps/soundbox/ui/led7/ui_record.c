@@ -73,7 +73,7 @@ static void led7_fm_show_freq(void *hd, u32 arg)
 }
 #endif//TCFG_APP_FM_EMITTER_EN
 
-static void *ui_open_record(void)
+static void *ui_open_record(void *hd)
 {
     ui_set_auto_reflash(500);
     return NULL;

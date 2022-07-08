@@ -21,6 +21,9 @@
 #include "audio_enc.h"
 #include "clock_cfg.h"
 #include "dev_manager.h"
+#if TCFG_PCM_ENC2TWS_ENABLE
+#include "bt_tws.h"
+#endif
 
 #if (TCFG_LINEIN_ENABLE || TCFG_FM_ENABLE)//外部收音走linein
 
@@ -31,9 +34,6 @@ struct linein_dec_hdl {
     struct pcm_decoder pcm_dec;		// pcm解码句柄
     struct audio_res_wait wait;		// 资源等待句柄
     struct audio_mixer_ch mix_ch;	// 叠加句柄
-#if (RECORDER_MIX_EN)
-    struct audio_mixer_ch rec_mix_ch;	// 叠加句柄
-#endif/*RECORDER_MIX_EN*/
     struct audio_eq_drc *eq_drc;//eq drc句柄
     u32 id;				// 唯一标识符，随机值
     u32 start : 1;		// 正在解码
@@ -120,9 +120,6 @@ void audio_linein_set_src_by_dac_sync(int in_rate, int out_rate)
     struct linein_dec_hdl *dec = linein_dec;
     if (dec && dec->start && (dec->pcm_dec.dec_no_out_sound == 0)) {
         audio_buf_sync_follow_rate(&dec->mix_ch.sync, in_rate, out_rate);
-#if(RECORDER_MIX_EN)
-        audio_buf_sync_follow_rate(&dec->rec_mix_ch.sync, in_rate, out_rate);
-#endif/*RECORDER_MIX_EN*/
     }
 }
 
@@ -180,6 +177,34 @@ static void linein_dec_resume(void)
     }
 }
 
+static int audio_linein_input_sample_rate(void *priv)
+{
+    struct linein_dec_hdl *dec = (struct linein_dec_hdl *)priv;
+    int sample_rate = linein_stream_sample_rate(dec->linein);
+    int buf_size = linein_sample_size(dec->linein);
+#if TCFG_PCM_ENC2TWS_ENABLE
+    if (dec->pcm_dec.dec_no_out_sound) {
+        /*TWS的上限在linein输入buffer，下限在tws push buffer*/
+        if (buf_size >= linein_sample_total(dec->linein) / 2) {
+            sample_rate += (sample_rate * 1 / 10000);
+        } else if (tws_api_local_media_trans_check_ready_total() < 1024) {
+            sample_rate -= (sample_rate * 1 / 10000);
+        }
+        return sample_rate;
+    }
+#endif
+    /* if (dec->pcm_dec.sample_rate == 44100 && audio_mixer_get_sample_rate(&mixer) == 44100) { */
+    if ((dec->pcm_dec.sample_rate == 44100) && (audio_mixer_get_original_sample_rate_by_type(&mixer, MIXER_SR_SPEC) == 44100)) {
+        sample_rate = 44100 + (sample_rate - 44118);
+    }
+    if (buf_size >= (linein_sample_total(dec->linein) * 3 / 4)) {
+        sample_rate += (sample_rate * 1 / 10000);
+    }
+    if (buf_size <= (linein_sample_total(dec->linein) / 2)) {
+        sample_rate -= (sample_rate * 1 / 10000);
+    }
+    return sample_rate;
+}
 
 /*----------------------------------------------------------------------------*/
 /**@brief    linein解码开始
@@ -229,28 +254,14 @@ int linein_dec_start()
     }
 #endif
 
+    if (!dec->pcm_dec.dec_no_out_sound) {
+        audio_mode_main_dec_open(AUDIO_MODE_MAIN_STATE_DEC_LINEIN);
+    }
+
     // 设置叠加功能
     audio_mixer_ch_open_head(&dec->mix_ch, p_mixer);
     audio_mixer_ch_set_no_wait(&dec->mix_ch, 1, 10); // 超时自动丢数
-#if (RECORDER_MIX_EN)
-    audio_mixer_ch_open_head(&dec->rec_mix_ch, &recorder_mixer);
-    audio_mixer_ch_set_no_wait(&dec->rec_mix_ch, 1, 10); // 超时自动丢数
-#endif/*RECORDER_MIX_EN*/
-    if (dec->pcm_dec.dec_no_out_sound) {
-        audio_mixer_ch_set_src(&dec->mix_ch, 1, 0);
-#if (RECORDER_MIX_EN)
-        audio_mixer_ch_set_src(&dec->rec_mix_ch, 1, 0);
-#endif/*RECORDER_MIX_EN*/
-    } else {
-        struct audio_mixer_ch_sync_info info = {0};
-        info.priv = dec->linein;
-        info.get_total = linein_sample_total;
-        info.get_size = linein_sample_size;
-        audio_mixer_ch_set_sync(&dec->mix_ch, &info, 1, 1);
-#if (RECORDER_MIX_EN)
-        audio_mixer_ch_set_sync(&dec->rec_mix_ch, &info, 1, 1);
-#endif/*RECORDER_MIX_EN*/
-    }
+    audio_mixer_ch_follow_resample_enable(&dec->mix_ch, dec, audio_linein_input_sample_rate);
     dec->eq_drc = linein_eq_drc_open(dec->pcm_dec.sample_rate, dec->pcm_dec.output_ch_num);
     // 数据流串联
     struct audio_stream_entry *entries[8] = {NULL};
@@ -264,10 +275,6 @@ int linein_dec_start()
     entries[entry_cnt++] = &dec->mix_ch.entry;
     dec->stream = audio_stream_open(dec, linein_dec_out_stream_resume);
     audio_stream_add_list(dec->stream, entries, entry_cnt);
-
-#if (RECORDER_MIX_EN)
-    audio_stream_add_entry(entries[entry_cnt - 2], &dec->rec_mix_ch.entry);
-#endif/*RECORDER_MIX_EN*/
 
     audio_output_set_start_volume(APP_AUDIO_STATE_MUSIC);
 
@@ -286,9 +293,6 @@ __err3:
         dec->linein = NULL;
     }
     audio_mixer_ch_close(&dec->mix_ch);
-#if (RECORDER_MIX_EN)
-    audio_mixer_ch_close(&dec->rec_mix_ch);
-#endif/*RECORDER_MIX_EN*/
 #if TCFG_PCM_ENC2TWS_ENABLE
     if (linein_dec->pcm_dec.dec_no_out_sound) {
         linein_dec->pcm_dec.dec_no_out_sound = 0;
@@ -326,9 +330,6 @@ static void __linein_dec_close(void)
 
         linein_eq_drc_close(linein_dec->eq_drc);
         audio_mixer_ch_close(&linein_dec->mix_ch);
-#if (RECORDER_MIX_EN)
-        audio_mixer_ch_close(&linein_dec->rec_mix_ch);
-#endif/*RECORDER_MIX_EN*/
 #if TCFG_PCM_ENC2TWS_ENABLE
         if (linein_dec->pcm_dec.dec_no_out_sound) {
             linein_dec->pcm_dec.dec_no_out_sound = 0;
@@ -395,13 +396,19 @@ int linein_dec_open(u8 source, u32 sample_rate)
         dec->pcm_dec.ch_num = 1;
         break;
     default:
-        log_e("Linein can only select a single channel\n");
-        ASSERT(0, "err\n");
+        if (audio_adc_support_linein_combined()) {
+            /*F版支持一路adc采样linein左右声道混合输入*/
+            dec->pcm_dec.ch_num = 1;
+        } else {
+            log_e("Linein can only select a single channel\n");
+            ASSERT(0, "err\n");
+        }
         break;
     }
     dec->source = source;
 
     dec->pcm_dec.output_ch_num = audio_output_channel_num();
+    dec->pcm_dec.output_ch_type = audio_output_channel_type();
     dec->pcm_dec.sample_rate = sample_rate;
 
     dec->wait.priority = 2;
@@ -588,6 +595,7 @@ void *linein_eq_drc_open(u16 sample_rate, u8 ch_num)
 #endif
 #endif
 
+
     if (effect_parm.eq_en) {
         effect_parm.async_en = 1;
         effect_parm.out_32bit = 1;
@@ -596,6 +604,10 @@ void *linein_eq_drc_open(u16 sample_rate, u8 ch_num)
     }
 
     effect_parm.eq_name = song_eq_mode;
+#if TCFG_EQ_DIVIDE_ENABLE
+    effect_parm.divide_en = 1;
+#endif
+
 
     effect_parm.ch_num = ch_num;
     effect_parm.sr = sample_rate;

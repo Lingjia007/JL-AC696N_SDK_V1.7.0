@@ -8,6 +8,10 @@
 
 #define AUDIO_DEC_TONE_WAIT_USE_PRIO			0 // 采用优先级顺序播放方式
 
+extern struct audio_dac_hdl dac_hdl;
+extern struct audio_dac_channel default_dac;
+extern const int audio_dec_app_mix_en;
+
 //////////////////////////////////////////////////////////////////////////////
 extern int audio_dec_file_app_init_ok(struct audio_dec_file_app_hdl *file_dec);
 extern int audio_dec_sine_app_init_ok(struct audio_dec_sine_app_hdl *sine_dec);
@@ -17,6 +21,71 @@ extern int audio_dec_sine_app_play_end(struct audio_dec_sine_app_hdl *sine_dec);
 static int tone_dec_list_play(struct tone_dec_handle *dec, u8 next);
 
 //////////////////////////////////////////////////////////////////////////////
+
+static void tone_dec_stream_run_stop(struct audio_dec_app_hdl *dec)
+{
+#if AUDIO_DAC_MULTI_CHANNEL_ENABLE
+    struct audio_data_frame frame = {0};
+    struct audio_data_frame output = {0};
+    frame.stop = 1;
+    frame.channel = audio_output_channel_num();
+    frame.sample_rate = app_audio_output_samplerate_get();
+    /* audio_stream_run(&default_dac.entry, &frame); */
+    default_dac.entry.data_handler(&default_dac.entry, &frame, &output);
+    audio_stream_del_entry(&default_dac.entry);
+#else /*AUDIO_DAC_MULTI_CHANNEL_ENABLE*/
+    audio_dac_stop(&dac_hdl);
+#endif /*AUDIO_DAC_MULTI_CHANNEL_ENABLE*/
+}
+
+#if TONE_DEC_PROTECT_LIST_PLAY
+struct tone_dec_list_protect {
+    struct audio_res_wait wait;
+};
+static int tone_dec_list_protect_res_handler(struct audio_res_wait *wait, int event)
+{
+    y_printf("tone protect event:%d \n", event);
+    return 0;
+}
+static void tone_dec_list_protect_release(struct tone_dec_list_handle *dec_list)
+{
+    if ((!dec_list) || (!dec_list->list_protect)) {
+        return ;
+    }
+    y_printf("tone_dec_list_protect_release \n");
+    struct tone_dec_list_protect *prot = dec_list->list_protect;
+    audio_decoder_task_del_wait(&decode_task, &prot->wait);
+    free(dec_list->list_protect);
+    dec_list->list_protect = NULL;
+}
+static void tone_dec_list_protect_deal(struct tone_dec_list_handle *dec_list)
+{
+    if ((!dec_list) || (!dec_list->preemption)) {
+        return ;
+    }
+    if ((!dec_list->file_list) || (!dec_list->file_list[1])) {
+        return ;
+    }
+    if (dec_list->list_protect) {
+        return ;
+    }
+    struct tone_dec_list_protect *prot = zalloc(sizeof(struct tone_dec_list_protect));
+    if (!prot) {
+        return ;
+    }
+    y_printf("tone_dec_list_protect_deal \n");
+    dec_list->list_protect = prot;
+#if AUDIO_DEC_TONE_WAIT_USE_PRIO
+    prot->wait.priority = 3;
+    prot->wait.preemption = 0;
+    prot->wait.snatch_same_prio = 1;
+#else
+    prot->wait.preemption = 1;
+#endif
+    prot->wait.handler = tone_dec_list_protect_res_handler;
+    audio_decoder_task_add_wait(&decode_task, &prot->wait);
+}
+#endif
 
 /*----------------------------------------------------------------------------*/
 /**@brief    获取文件名后缀
@@ -121,7 +190,7 @@ static void tone_dec_hdl_release(struct tone_dec_handle *dec)
         dec->dec_sin = NULL;
     }
 
-    clock_remove(DEC_TONE_CLK);
+    clock_remove_set(DEC_TONE_CLK);
 }
 
 /*----------------------------------------------------------------------------*/
@@ -141,6 +210,9 @@ static void tone_dec_list_release(struct tone_dec_list_handle *dec_list, u8 push
     if (push_event) {
         tone_dec_list_event_handler(dec_list, end_flag);
     }
+#if TONE_DEC_PROTECT_LIST_PLAY
+    tone_dec_list_protect_release(dec_list);
+#endif
     list_del(&dec_list->list_entry);
     if (dec_list->file_list) {
         free(dec_list->file_list);
@@ -213,15 +285,22 @@ static int tone_dec_file_app_evt_cb(void *priv, int event, int *param)
             }
             dec->cur_list->stream_handler(dec->cur_list->stream_priv, event, file_dec->dec);
         }
-        clock_add(DEC_TONE_CLK);
-        clock_set_cur();
+        clock_add_set(DEC_TONE_CLK);
         audio_dec_file_app_init_ok(file_dec);
         break;
     case AUDIO_DEC_APP_EVENT_DEC_CLOSE:
+        if (!audio_dec_app_mix_en) {
+            tone_dec_stream_run_stop(file_dec->dec);
+        }
         if (dec->cur_list->stream_handler) {
             dec->cur_list->stream_handler(dec->cur_list->stream_priv, event, file_dec->dec);
         }
         break;
+    case AUDIO_DEC_APP_EVENT_START_OK:
+        dec->cur_list->dec_ok_cnt++;
+        break;
+    case AUDIO_DEC_APP_EVENT_START_ERR:
+        log_i("tone_file start err\n");
     case AUDIO_DEC_APP_EVENT_PLAY_END:
         log_i("tone_file play end\n");
         tone_dec_end_ctrl(dec);
@@ -266,15 +345,22 @@ static int tone_dec_sine_app_evt_cb(void *priv, int event, int *param)
             }
             dec->cur_list->stream_handler(dec->cur_list->stream_priv, event, sine_dec->dec);
         }
-        clock_add(DEC_TONE_CLK);
-        clock_set_cur();
+        clock_add_set(DEC_TONE_CLK);
         audio_dec_sine_app_init_ok(sine_dec);
         break;
     case AUDIO_DEC_APP_EVENT_DEC_CLOSE:
+        if (!audio_dec_app_mix_en) {
+            tone_dec_stream_run_stop(sine_dec->dec);
+        }
         if (dec->cur_list->stream_handler) {
             dec->cur_list->stream_handler(dec->cur_list->stream_priv, event, sine_dec->dec);
         }
         break;
+    case AUDIO_DEC_APP_EVENT_START_OK:
+        dec->cur_list->dec_ok_cnt++;
+        break;
+    case AUDIO_DEC_APP_EVENT_START_ERR:
+        log_i("tone_file start err\n");
     case AUDIO_DEC_APP_EVENT_PLAY_END:
         log_i("tone_sine play end\n");
         /* audio_dec_sine_app_play_end(sine_dec); */
@@ -284,8 +370,9 @@ static int tone_dec_sine_app_evt_cb(void *priv, int event, int *param)
     return 0;
 }
 
-static void _tone_dec_app_comm_deal(struct audio_dec_app_hdl *dec)
+static void _tone_dec_app_comm_deal(struct audio_dec_app_hdl *dec, struct tone_dec_handle *tone)
 {
+    dec->sync_confirm_time = tone->cur_list->sync_confirm_time;
     if (dec->dec_type == AUDIO_CODING_SBC) {
         audio_dec_app_set_frame_info(dec, 0x4e, dec->dec_type);
     }
@@ -313,6 +400,10 @@ static int tone_dec_list_play(struct tone_dec_handle *dec, u8 next)
     if (!dec_list) {
         return false;
     }
+#if TONE_DEC_PROTECT_LIST_PLAY
+    tone_dec_list_protect_deal(dec_list);
+#endif
+
     tone_dec_hdl_release(dec);
 
     if (next) {
@@ -320,6 +411,10 @@ static int tone_dec_list_play(struct tone_dec_handle *dec, u8 next)
     }
     if (IS_REPEAT_END(dec_list->file_list[dec_list->idx])) {
         //log_i("repeat_loop:%d",dec_list->loop);
+        if (!dec_list->dec_ok_cnt) {
+            log_i("repeat dec err \n");
+            return false;
+        }
         if (dec_list->loop) {
             dec_list->loop--;
             dec_list->idx = dec_list->repeat_begin;
@@ -339,6 +434,7 @@ static int tone_dec_list_play(struct tone_dec_handle *dec, u8 next)
         }
         dec_list->idx++;
         dec_list->repeat_begin = dec_list->idx;
+        dec_list->dec_ok_cnt = 0;
     }
 
     if (dec_list->file_list[dec_list->idx] == NULL) {
@@ -361,7 +457,7 @@ static int tone_dec_list_play(struct tone_dec_handle *dec, u8 next)
         if (dec->dec_sin == NULL) {
             return false;
         }
-        _tone_dec_app_comm_deal(dec->dec_sin->dec);
+        _tone_dec_app_comm_deal(dec->dec_sin->dec, dec);
         dec->dec_sin->dec->evt_cb = tone_dec_sine_app_evt_cb;
         dec->dec_sin->priv = dec;
         audio_dec_sine_app_open(dec->dec_sin);
@@ -385,7 +481,7 @@ static int tone_dec_list_play(struct tone_dec_handle *dec, u8 next)
         if (dec->dec_sin == NULL) {
             return false;
         }
-        _tone_dec_app_comm_deal(dec->dec_sin->dec);
+        _tone_dec_app_comm_deal(dec->dec_sin->dec, dec);
         dec->dec_sin->dec->evt_cb = tone_dec_sine_app_evt_cb;
         dec->dec_sin->priv = dec;
         audio_dec_sine_app_open(dec->dec_sin);
@@ -397,7 +493,7 @@ static int tone_dec_list_play(struct tone_dec_handle *dec, u8 next)
     if (dec->dec_file == NULL) {
         return false;
     }
-    _tone_dec_app_comm_deal(dec->dec_file->dec);
+    _tone_dec_app_comm_deal(dec->dec_file->dec, dec);
     dec->dec_file->dec->evt_cb = tone_dec_file_app_evt_cb;
     dec->dec_file->priv = dec;
     audio_dec_file_app_open(dec->dec_file);

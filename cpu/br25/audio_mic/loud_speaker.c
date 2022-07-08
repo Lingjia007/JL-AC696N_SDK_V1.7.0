@@ -344,7 +344,7 @@ void start_loud_speaker(struct audio_fmt *fmt)
 #endif
 
 #if ECHO_ENABLE
-    reverb->p_echo_hdl = open_echo(NULL, f.sample_rate);
+    reverb->p_echo_hdl = open_echo(NULL, NULL);
     ASSERT(reverb->p_echo_hdl);
 #endif
 #if HOWLING_ENABLE
@@ -366,6 +366,7 @@ void start_loud_speaker(struct audio_fmt *fmt)
 #endif
     reverb->pcm_dec.ch_num = 1;
     reverb->pcm_dec.output_ch_num = audio_output_channel_num();
+    reverb->pcm_dec.output_ch_type = audio_output_channel_type();
     reverb->pcm_dec.sample_rate = reverb->mic_sr;
 
     reverb->wait.priority = 0;
@@ -413,7 +414,7 @@ void set_speaker_gain_up(u8 value)
     if (speaker_hdl->mic_gain > 14) {
         speaker_hdl->mic_gain = 14;
     }
-    audio_mic_set_gain(speaker_hdl->mic_gain);
+    audio_mic_set_gain(&speaker_hdl->mic_ch, speaker_hdl->mic_gain);
     printf("mic gain up [%d]\n", speaker_hdl->mic_gain);
 }
 
@@ -426,7 +427,7 @@ void set_speaker_gain_down(u8 value)
         /* speaker_hdl->mic_gain = 0; */
         speaker_hdl->mic_gain -= value;
     }
-    audio_mic_set_gain(speaker_hdl->mic_gain);
+    audio_mic_set_gain(&speaker_hdl->mic_ch, speaker_hdl->mic_gain);
     printf("mic gain [%d]\n", speaker_hdl->mic_gain);
 }
 

@@ -23,8 +23,8 @@
 // *****************************************************************************
 #include "system/app_core.h"
 #include "system/includes.h"
+#include "smartbox/config.h"
 
-#include "app_config.h"
 #include "app_action.h"
 
 #include "btstack/btstack_task.h"
@@ -33,29 +33,20 @@
 #include "vm.h"
 #include "app_power_manage.h"
 #include "btcontroller_modules.h"
-#include "rcsp_adv_bluetooth.h"
 #include "bt_common.h"
-/* #include "bt_tws.h" */
 #include "3th_profile_api.h"
 #include "btstack/avctp_user.h"
 #include "app_chargestore.h"
 
-#include "le_common.h"
-#include "le_rcsp_adv_module.h"
 #include "btcrypt.h"
 #include "custom_cfg.h"
 #include "smartbox_music_info_setting.h"
-#include "smartbox/config.h"
 #include "classic/tws_api.h"
 #include "le_smartbox_module.h"
-#include "smartbox_bt_manage.h"
 #include "smartbox_rcsp_manage.h"
 #include "bt/bt_tws.h"
-#include "btstack_3th_protocol_user.h"
 
-#ifdef JL_SMART_BOX_CUSTOM_APP_EN
 #include "asm/charge.h"
-#endif
 
 #if (TCFG_BLE_DEMO_SELECT == DEF_BLE_DEMO_RCSP_DEMO)
 
@@ -155,12 +146,16 @@ int smartbox_make_set_adv_data(void)
 
 #if (MUTIl_CHARGING_BOX_EN)
     buf[8] = 0x01;	//   0:音箱类型   |  protocol verson
+#else // MUTIl_CHARGING_BOX_EN
+#if (SOUNDCARD_ENABLE)
+    buf[8] = 0x40;	//   4:声卡类型   |  protocol verson
 #else
     buf[8] = 0x0;	//   0:音箱类型   |  protocol verson
+#endif
     if (RCSP_SPP == get_defalut_bt_channel_sel()) {
         buf[8] |= 2;
     }
-#endif
+#endif // MUTIl_CHARGING_BOX_EN end
 
     rcsp_adv_fill_mac_addr(&buf[9]);
     buf[15] = __this->connect_flag;
@@ -238,7 +233,11 @@ static int update_adv_data(u8 *buf)
     buf[4] = 0x00;
 #endif
 
-    buf[6] = 0x0;	//   2:音箱类型   |  protocol verson
+#if (SOUNDCARD_ENABLE)
+    buf[6] = 0x40;	//   4:声卡类型   |  protocol verson
+#else
+    buf[6] = 0x0;	//   0:音箱类型   |  protocol verson
+#endif
     if (RCSP_SPP == get_defalut_bt_channel_sel()) {
         buf[6] |= 2;
     }

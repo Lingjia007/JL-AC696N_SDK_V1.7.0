@@ -3,6 +3,7 @@
 #include "user_cfg.h"
 #include "color_led_app.h"
 #include "color_led_table.h"
+#include "music_player.h"
 
 #if TCFG_COLORLED_ENABLE
 #define LOG_TAG_CONST       COLOR_LED
@@ -19,7 +20,7 @@ static void audio_dac_energy_scan(void *priv);
 static u8 color_led_dac_energy_to_fre(int energy);
 int audio_dac_energy_get(void);
 
-#define TWINKLE_MUSIC_TIME		1000
+#define TWINKLE_MUSIC_TIME		500
 #endif
 
 typedef struct {
@@ -27,6 +28,7 @@ typedef struct {
     u32 cur_color;
     int cur_fremode;
     u32 music_twinkle_timer_hdl;
+    u32 colorful_twinkle_pause_color;
 } color_led_app_t;
 static color_led_app_t color_led_app;
 #define __this (&color_led_app)
@@ -41,19 +43,28 @@ static void led_select(u32 led_io)
 //	log_info("led_io:%x",led_io);
 }
 
+static void colorful_twinkle_color_cb(u32 color)
+{
+    if (color == COLOR_BLACK) {
+        return;
+    }
+
+    __this->colorful_twinkle_pause_color = color;
+//	log_info("led_io:%x",led_io);
+}
 static void color_led_colorful_twinkle_deal(u8 fre_mode)
 {
     switch (fre_mode) {
     case TWINKLE_SLOW:
-        COLOR_LED_SET(color_table_colorful_twinkle_slow, led_select);
+        COLOR_LED_SET(color_table_colorful_twinkle_slow, colorful_twinkle_color_cb);
         log_info("colorful twinkle scale slow \n");
         break;
     case TWINKLE_MID:
-        COLOR_LED_SET(color_table_colorful_twinkle_mid, led_select);
+        COLOR_LED_SET(color_table_colorful_twinkle_mid, colorful_twinkle_color_cb);
         log_info("colorful twinkle scale middle \n");
         break;
     case TWINKLE_FAST:
-        COLOR_LED_SET(color_table_colorful_twinkle_fast, led_select);
+        COLOR_LED_SET(color_table_colorful_twinkle_fast, colorful_twinkle_color_cb);
         log_info("colorful twinkle scale fast \n");
         break;
     case TWINKLE_FOLLOW_MUSIC:
@@ -63,6 +74,19 @@ static void color_led_colorful_twinkle_deal(u8 fre_mode)
         __this->music_twinkle_timer_hdl = sys_hi_timer_add(__this, audio_dac_energy_scan, TWINKLE_MUSIC_TIME);
         return;
 #endif
+        break;
+    case TWINKLE_PAUSE:
+        if (__this->colorful_twinkle_pause_color == 0) {
+            __this->colorful_twinkle_pause_color = COLOR_GREEN;
+        }
+        CPU_ENTER_CRITICAL();
+        memcpy((u8 *)color_table_space, (u8 *)color_table_light_base, color_table_light_base_size * sizeof(color_cell_t));
+        color_table_space[0].show_time = 0;
+        color_table_space[0].type_action.color.color = __this->colorful_twinkle_pause_color;
+        COLOR_LED_SET(color_table_space, led_select);
+        CPU_EXIT_CRITICAL();
+        log_info("colorful twinkle scale pause \n");
+        return;
         break;
     default:
         break;
@@ -99,6 +123,10 @@ static void color_led_color_twinkle_deal(u8 fre_mode, u32 color)
         __this->music_twinkle_timer_hdl = sys_hi_timer_add(__this, audio_dac_energy_scan, TWINKLE_MUSIC_TIME);
         return;
 #endif
+        break;
+    case TWINKLE_PAUSE:
+        fre = 0;
+        log_info("twinkle scale pause \n");
         break;
     default:
         fre = TWINKLE_SLOW_FRE;
@@ -153,6 +181,10 @@ static void color_led_follow_music_deal(u8 fre_mode)
         __this->music_twinkle_timer_hdl = sys_hi_timer_add(__this, audio_dac_energy_scan, TWINKLE_MUSIC_TIME);
         return;
 #endif
+        break;
+    case TWINKLE_PAUSE:
+        COLOR_LED_SET(color_table_green_breath, led_select);
+        log_info("colorful twinkle scale pause \n");
         break;
     default:
         break;
@@ -228,7 +260,10 @@ static u8 color_led_dac_energy_to_fremode(int energy)
     }
 
     switch (energy) {
-    case 0 ... TWINKLE_SLOW_THRESHOLD:
+    case 0:
+        return TWINKLE_PAUSE;
+        break;
+    case 1 ... TWINKLE_SLOW_THRESHOLD:
         return TWINKLE_SLOW;
         break;
     case (TWINKLE_SLOW_THRESHOLD+1) ... TWINKLE_MID_THRESHOLD:
@@ -283,7 +318,7 @@ void color_led_init(void *data)
     const colorled_platform_data *cfg_data = (const colorled_platform_data *)data;
     COLOR_LED_IO_SET(cfg_data);
 
-    color_led_set_api(COLOR_LED_MODE_LIGHT, TWINKLE_SLOW, 0x00ff0000);
+//    color_led_set_api(COLOR_LED_MODE_LIGHT, TWINKLE_SLOW, 0x00ff0000);
 }
 #else
 void color_led_init(void *data)

@@ -1,58 +1,100 @@
+#ifndef _AUDIO_LINK_H_
+#define _AUDIO_LINK_H_
 
-#ifndef _AUDIO_IIS_API_H_
-#define _AUDIO_IIS_API_H_
+//ch_num
+#define ALINK_CH0    	0
+#define ALINK_CH1    	1
+#define ALINK_CH2    	2
+#define ALINK_CH3    	3
 
-#include "audio_config.h"
-#include "asm/iis.h"
-#include "system/includes.h"
-#include "media/includes.h"
-enum {
-    ALINK_STATUS_INIT = 0,
-    ALINK_STATUS_START,
-    ALINK_STATUS_PAUSE,
-    ALINK_STATUS_STOP,
-};
-enum {
-    ALINK_
+#define ALNK_BUF_POINTS_NUM 		128
+
+typedef enum {
+    ALINK0_PORTA,            //MCLK:PA2  SCLK:PA3  lRCK:PA4  CH0:PA0  CH1:PA1  CH2:PA5  CH3:PA6
+    ALINK0_PORTB,            //MCLK:PC2  SCLK:PA5  LRCK:PA6  CH0:PA0  CH1:PA2  CH2:PA3  CH3:PA4
+} ALINK_PORT;
+
+//ch_dir
+typedef enum {
+    ALINK_DIR_TX	= 0u,
+    ALINK_DIR_RX		,
+} ALINK_DIR;
+
+typedef enum {
+    ALINK_LEN_16BIT = 0u,
+    ALINK_LEN_24BIT		, //ALINK_FRAME_MODE需要选择: ALINK_FRAME_64SCLK
+} ALINK_DATA_WIDTH;
+
+//ch_mode
+typedef enum {
+    ALINK_MD_NONE	= 0u,
+    ALINK_MD_IIS		,
+    ALINK_MD_IIS_LALIGN	,
+    ALINK_MD_IIS_RALIGN	,
+    ALINK_MD_DSP0		,
+    ALINK_MD_DSP1		,
+} ALINK_MODE;
+
+//ch_mode
+typedef enum {
+    ALINK_ROLE_MASTER, //主机
+    ALINK_ROLE_SLAVE,  //从机
+} ALINK_ROLE;
+
+typedef enum {
+    ALINK_CLK_FALL_UPDATE_RAISE_SAMPLE, //下降沿更新数据, 上升沿采样数据
+    ALINK_CLK_RAISE_UPDATE_FALL_SAMPLE, //上降沿更新数据, 下升沿采样数据
+} ALINK_CLK_MODE;
+
+typedef enum {
+    ALINK_FRAME_32SCLK, 	//32 sclk/frame
+    ALINK_FRAME_64SCLK, 	//64 sclk/frame
+} ALINK_FRAME_MODE;
+
+typedef enum {
+    ALINK_SR_48000 = 48000,
+    ALINK_SR_44100 = 44100,
+    ALINK_SR_32000 = 32000,
+    ALINK_SR_24000 = 24000,
+    ALINK_SR_22050 = 22050,
+    ALINK_SR_16000 = 16000,
+    ALINK_SR_12000 = 12000,
+    ALINK_SR_11025 = 11025,
+    ALINK_SR_8000  = 8000,
+} ALINK_SR;
+
+struct alnk_ch_cfg {
+    u8 enable;
+    ALINK_DIR dir; 				//通道传输数据方向: Tx, Rx
+    void *buf;					//dma buf地址
+    void (*isr_cb)(u8 ch, s16 *buf, u32 len);
 };
 
-struct s_pcm_dec {
-    u32 out_ch_num : 2;
-    u32 source_ch_num : 2;
-    u32 source_ch_mono : 2;
-    u16 source_sr;
-    u16 src_out_sr;
-    struct audio_decoder decoder;
-    struct audio_res_wait wait;
-    struct audio_mixer_ch mix_ch;
-    struct audio_src_handle *src_sync;
-    cbuffer_t *dec_pcm_cbuf;
-    s16 dec_pcm_buf[512];
-    int begin_size;
-    int top_size;
-    int bottom_size;
-    u16 audio_new_rate;
-    u16 audio_max_speed;
-    u16 audio_min_speed;
-    u8 sync_start;
-};
-struct s_alink_hdl {
-    // s16 *p_alink_dma[4];
-    cbuffer_t pcm_cbuf[ALINK_CH_MAX];
-    u8 *p_data_buf[ALINK_CH_MAX];
-    s16 *p16_dma_buf[ALINK_CH_MAX];
-    s32 *p32_dma_buf[ALINK_CH_MAX];
-    iis_param  param;
-    u8 state : 4;
-    u8 ch_idx: 4;
-    struct s_pcm_dec *dec;
-};
+//===================================//
+//多个通道使用需要注意:
+//1.数据位宽需要保持一致
+//2.buf长度相同
+//===================================//
+typedef struct _ALINK_PARM {
+    u8 port_select;
+    struct alnk_ch_cfg ch_cfg[4];		//通道内部配置
+    ALINK_MODE mode; 					//IIS, left, right, dsp0, dsp1
+    ALINK_ROLE role; 			//主机/从机
+    ALINK_CLK_MODE clk_mode; 			//更新和采样边沿
+    ALINK_DATA_WIDTH  bitwide;   //数据位宽16/32bit
+    ALINK_FRAME_MODE sclk_per_frame;  	//32/64 sclk/frame
+    u16 dma_len; 						//buf长度: byte
+    ALINK_SR sample_rate;					//采样率
+} ALINK_PARM;
 
-int audio_link_init(void);
-int audio_link_open(u8 alink_port, u8 dir);
-int audio_link_close(u8 alink_port, u8 dir);
-void audio_link_switch_sr(u8 alink_port, u32 rate);
-int audio_link_write_stereodata(s16 *buf, int len, u8 alink_port);
-int audio_link_write_monodata(s16 *front_ldata, s16 *front_rdata, s16 *rear_ldata, s16 *rear_rdata, int len, u8 alink_port);
+int alink_init(ALINK_PARM *parm);  //iis 初始化
+int	alink_start(void);             //iis 开启
+void alink_channel_init(u8 ch_idx, u8 dir, void (*handle)(u8 ch, s16 *buf, u32 len));   //iis 打开通道
+void alink_channel_close(u8 ch_idx); //iis 关闭通道
+int alink_sr_set(u16 sr); 			//iis 设置采样率
+void alink_uninit(void); 			//iis 退出
+
+void audio_link_init(void);
+void audio_link_uninit(void);
+
 #endif
-

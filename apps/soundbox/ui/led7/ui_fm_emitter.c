@@ -1,8 +1,21 @@
+#include "app_config.h"
+#include "key_event_deal.h"
 #include "common/fm_emitter_led7_ui.h"
 #include "ui/ui_api.h"
 #include "fm_emitter/fm_emitter_manage.h"
 
 #if (TCFG_UI_ENABLE && TCFG_APP_FM_EMITTER_EN)
+
+#define LOG_TAG_CONST       APP_ACTION
+#define LOG_TAG             "[APP_ACTION]"
+#define LOG_ERROR_ENABLE
+#define LOG_DEBUG_ENABLE
+#define LOG_INFO_ENABLE
+/* #define LOG_DUMP_ENABLE */
+#define LOG_CLI_ENABLE
+#include "debug.h"
+
+
 
 void fm_emitter_enter_ui_menu(void)
 {
@@ -29,12 +42,8 @@ void fm_emitter_enter_ui_next_fre(void)
     } else {
         tmp_fmtx_fre = 875;
     }
-    if (ui_get_app_menu(GRT_CUR_MENU) == MENU_FM_SET_FRE) {
-        UI_SHOW_MENU(MENU_FM_SET_FRE,  10000, tmp_fmtx_fre, NULL);
-        fm_emitter_manage_set_fre(tmp_fmtx_fre);
-    } else {
-        printf("fm menu ui not ready %d!\n", __LINE__);
-    }
+    UI_SHOW_MENU(MENU_FM_SET_FRE,  10000, tmp_fmtx_fre, NULL);
+    fm_emitter_manage_set_fre(tmp_fmtx_fre);
 }
 
 void fm_emitter_enter_ui_prev_fre(void)
@@ -47,12 +56,8 @@ void fm_emitter_enter_ui_prev_fre(void)
         tmp_fmtx_fre = 1080;
     }
 #if TCFG_UI_ENABLE
-    if (ui_get_app_menu(GRT_CUR_MENU) == MENU_FM_SET_FRE) {
-        UI_SHOW_MENU(MENU_FM_SET_FRE,  10000, tmp_fmtx_fre, NULL);
-        fm_emitter_manage_set_fre(tmp_fmtx_fre);
-    } else {
-        printf("fm menu ui not ready %d!\n", __LINE__);
-    }
+    UI_SHOW_MENU(MENU_FM_SET_FRE,  10000, tmp_fmtx_fre, NULL);
+    fm_emitter_manage_set_fre(tmp_fmtx_fre);
 #endif
 }
 
@@ -105,20 +110,23 @@ int ui_fm_emitter_common_key_msg(int key_event)
         fm_emitter_enter_ui_prev_fre();
         break;
 
-    case KEY_VOL_UP:
-        log_info("COMMON KEY_VOL_UP\n");
-        if (ui_get_app_menu(GRT_CUR_MENU) == MENU_FM_SET_FRE) {
-            fm_emitter_enter_ui_next_fre();
-            ret = 1;
-        }
-        break;
+    /* case KEY_VOL_UP: */
+    /* log_info("COMMON KEY_VOL_UP\n"); */
+    /* if (ui_get_app_menu(GRT_CUR_MENU) == MENU_FM_SET_FRE) { */
+    /* fm_emitter_enter_ui_next_fre(); */
+    /* ret = 1; */
+    /* } */
+    /* break; */
 
-    case KEY_VOL_DOWN:
-        log_info("COMMON KEY_VOL_DOWN\n");
-        if (ui_get_app_menu(GRT_CUR_MENU) == MENU_FM_SET_FRE) {
-            fm_emitter_enter_ui_prev_fre();
-            ret = 1;
-        }
+    /* case KEY_VOL_DOWN: */
+    /* log_info("COMMON KEY_VOL_DOWN\n"); */
+    /* if (ui_get_app_menu(GRT_CUR_MENU) == MENU_FM_SET_FRE) { */
+    /* fm_emitter_enter_ui_prev_fre(); */
+    /* ret = 1; */
+    /* } */
+    /* break; */
+    default:
+        ret = 1;
         break;
     }
     return ret;

@@ -23,6 +23,7 @@ u32 uac_speaker_stream_length();
 u32 uac_speaker_stream_size();
 void set_uac_speaker_rx_handler(void *priv, void (*rx_handler)(int, void *, int));
 void set_uac_mic_tx_handler(void *priv, int (*tx_handler)(int, void *, int));
+int uac_speaker_stream_sample_rate(void);
 
 int uac_speaker_read(void *priv, void *data, u32 len);
 #endif

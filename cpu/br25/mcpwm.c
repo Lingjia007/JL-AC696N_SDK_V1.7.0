@@ -506,9 +506,9 @@ int timer_pwm_init(JL_TIMER_TypeDef *JL_TIMERx, u32 fre, u32 duty, u32 port, int
  * @param JL_TIMERx : JL_TIMER0/1/2/3/4/5
  * @param duty : 占空比，0~10000对应0~100%
  */
-void set_timer_pwm_duty(JL_TIMER_TypeDef *JL_TIMERx, u32 fre, u32 duty)
+void set_timer_pwm_duty(JL_TIMER_TypeDef *JL_TIMERx, u32 duty)
 {
-    JL_TIMERx->PWM = (JL_TIMERx->PRD * duty) / fre;	//0~10000对应0~100%
+    JL_TIMERx->PWM = (JL_TIMERx->PRD * duty) / 10000;	//0~10000对应0~100%
 }
 
 
