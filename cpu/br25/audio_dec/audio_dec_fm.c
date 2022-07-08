@@ -155,6 +155,7 @@ static int fm_dec_data_handler(struct audio_stream_entry *entry,
    @note
 */
 /*----------------------------------------------------------------------------*/
+AT(.fm_data_code)
 static void fm_dec_out_stream_resume(void *p)
 {
     struct fm_dec_hdl *dec = p;
@@ -168,6 +169,7 @@ static void fm_dec_out_stream_resume(void *p)
    @note
 */
 /*----------------------------------------------------------------------------*/
+AT(.fm_data_code)
 static void fm_dec_resume(void)
 {
     if (fm_dec) {
@@ -175,6 +177,7 @@ static void fm_dec_resume(void)
     }
 }
 
+AT(.fm_data_code)
 static int audio_fm_input_sample_rate(void *priv)
 {
     struct fm_dec_hdl *dec = (struct fm_dec_hdl *)priv;

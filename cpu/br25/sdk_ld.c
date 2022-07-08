@@ -86,13 +86,10 @@ SECTIONS
 
         *startup.o(.text)
 
-        *(.text*)
+
         bank_stub_start = .;
         *(.bank.stub.*)
         bank_stub_size = . - bank_stub_start;
-
-        *(.LOG_TAG_CONST*)
-        *(.rodata*)
 
         . = ALIGN(4);
         *(.dts_dec_const)
@@ -150,6 +147,16 @@ SECTIONS
         KEEP(*(.fm_emitter_dev))
         fm_emitter_dev_end = .;
 
+#if (!TCFG_CODE_RUN_RAM_FM_MODE)
+ 	    *(.usr_timer_const)
+		*(.usr_timer_code)
+    	*(.timer_const)
+		*(.timer_code)
+		*(.fm_data_code)
+		*(.fm_data_const)
+		. = ALIGN(4);
+#endif
+
 		/* . = ALIGN(4); */
         /* storage_device_begin = .; */
         /* KEEP(*(.storage_device)) */
@@ -192,20 +199,7 @@ SECTIONS
 		. = ALIGN(4);
         #include "ui/ui/ui.ld"
 		. = ALIGN(4);
-		*(.mp2_encode_code)
-		*(.mp2_encode_const)
-		*(.mp2_encode_sparse_code)
-		*(.mp2_encode_sparse_code)
-		. = ALIGN(4);
-		*(.mp3_enc_code)
-		*(.mp3_enc_const)
-		*(.mp3_enc_sparse_code)
-		*(.mp3_enc_sparse_const)
-		. = ALIGN(4);
-		*(.adpcm_encode_code)
-		*(.adpcm_encode_const)
-		*(.adpcm_encode_sparse_code)
-		*(.adpcm_encode_sparse_const)
+		#include "media/cpu/br25/media_lib_text.ld"
 		. = ALIGN(4);
         *(.wav_dec_sparse_code)
         *(.wav_dec_sparse_const)
@@ -239,6 +233,12 @@ SECTIONS
         . = ALIGN(4);
     	*(.alac_dec_code)
         . = ALIGN(4);
+		
+		*(.text*)
+        *(.LOG_TAG_CONST*)
+        *(.rodata*)
+		. = ALIGN(4);
+		
         PROVIDE(flash_code_end = flash_code_begin + 1M);
 
     } > code0
@@ -283,6 +283,7 @@ SECTIONS
         . = ALIGN(4);
 		#include "system/system_lib_data.ld"
 		. = ALIGN(4);
+		#include "media/cpu/br25/media_lib_data.ld"
 
         . = ALIGN(4);
 		EQ_COEFF_BASE = . ;
@@ -304,6 +305,8 @@ SECTIONS
 		#include "btstack/btstack_lib_bss.ld"
         . = ALIGN(4);
 		#include "system/system_lib_bss.ld"
+        . = ALIGN(4);
+		#include "media/cpu/br25/media_lib_bss.ld"
         . = ALIGN(4);
 
         *(.bss)
@@ -348,11 +351,17 @@ SECTIONS
         *(.common*)
         . = ALIGN(4);
 
-		media_code_begin = .;
-        *(.media.*.text)
-		media_code_end = .;
-        media_code_size = media_code_end - media_code_begin;
-        . = ALIGN(4);
+		#include "media/cpu/br25/media_lib_data_text.ld"
+
+#if (TCFG_CODE_RUN_RAM_FM_MODE)
+ 	    *(.usr_timer_const)
+		*(.usr_timer_code)
+    	*(.timer_const)
+		*(.timer_code)
+		*(.fm_data_code)
+		*(.fm_data_const)
+		. = ALIGN(4);
+#endif
 
 		*(.flushinv_icache)
         *(.os_critical_code)
@@ -671,7 +680,6 @@ SECTIONS
 }
 
 #include "update/update.ld"
-#include "media/media.ld"
 #include "driver/cpu/br25/driver_lib.ld"
 #include "btctrler/port/br25/btctler_lib.ld"
 

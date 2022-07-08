@@ -200,7 +200,11 @@ void volume_up(void)
     }
 
 #if BT_SUPPORT_MUSIC_VOL_SYNC
+#if (TCFG_BD_NUM == 2)
+    if ((APP_AUDIO_STATE_MUSIC == app_audio_get_state()) || (a2dp_get_status() ==  BT_MUSIC_STATUS_STARTING)) {
+#else
     if (APP_AUDIO_STATE_MUSIC == app_audio_get_state()) {
+#endif
         opid_play_vol_sync_fun(&app_var.music_volume, 1);
         app_audio_set_volume(APP_AUDIO_STATE_MUSIC, app_var.music_volume, 1);
     } else {
@@ -289,7 +293,11 @@ void volume_down(void)
     }
 
 #if BT_SUPPORT_MUSIC_VOL_SYNC
+#if (TCFG_BD_NUM == 2)
+    if ((APP_AUDIO_STATE_MUSIC == app_audio_get_state()) || (a2dp_get_status() ==  BT_MUSIC_STATUS_STARTING)) {
+#else
     if (APP_AUDIO_STATE_MUSIC == app_audio_get_state()) {
+#endif
         opid_play_vol_sync_fun(&app_var.music_volume, 0);
         app_audio_set_volume(APP_AUDIO_STATE_MUSIC, app_var.music_volume, 1);
     } else {

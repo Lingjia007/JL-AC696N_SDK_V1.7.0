@@ -345,7 +345,7 @@ void pc_app_init()
     UI_SHOW_WINDOW(ID_WINDOW_PC);
     UI_SHOW_MENU(MENU_PC, 1000, 0, NULL);
     ui_update_status(STATUS_PC_MODE);
-
+    __this->volume =  app_audio_get_volume(APP_AUDIO_STATE_MUSIC);//记录下当前音量
 }
 //*----------------------------------------------------------------------------*/
 /**@brief    pc 主任务

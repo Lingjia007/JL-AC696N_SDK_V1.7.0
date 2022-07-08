@@ -745,6 +745,21 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_FMIN_LR_CH					AUDIO_LIN1_LR
 #define TCFG_FM_INPUT_WAY               LINEIN_INPUT_WAY_ANALOG
 
+#if (TCFG_FM_INSIDE_ENABLE && TCFG_FM_ENABLE)
+#if (((TCFG_USER_TWS_ENABLE) || (RECORDER_MIX_EN) || (TCFG_MIC_EFFECT_ENABLE)))
+#define TCFG_CODE_RUN_RAM_FM_MODE 					DISABLE_THIS_MOUDLE  	//FM模式 代码跑ram
+#else
+#define TCFG_CODE_RUN_RAM_FM_MODE 					ENABLE_THIS_MOUDLE  	//FM模式 代码跑ram
+#endif /*(((TCFG_USER_TWS_ENABLE) || (RECORDER_MIX_EN) || (TCFG_MIC_EFFECT_ENABLE)))*/
+#else
+#define TCFG_CODE_RUN_RAM_FM_MODE 					DISABLE_THIS_MOUDLE 	//FM模式 代码跑ram
+#endif /*(TCFG_FM_INSIDE_ENABLE && TCFG_FM_ENABLE)*/
+
+#if (TCFG_CODE_RUN_RAM_FM_MODE && TCFG_UI_ENABLE)
+#undef TCFG_LED7_RUN_RAM
+#define TCFG_LED7_RUN_RAM 					ENABLE_THIS_MOUDLE 	//led7跑ram 不屏蔽中断(需要占据2k附近ram)
+#endif /*(TCFG_CODE_RUN_RAM_FM_MODE && TCFG_UI_ENABLE)*/
+
 //*********************************************************************************//
 //                                  fm emitter 配置 (不支持)                                    //
 //*********************************************************************************//

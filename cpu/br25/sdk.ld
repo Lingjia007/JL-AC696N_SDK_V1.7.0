@@ -318,13 +318,10 @@ SECTIONS
 
         *startup.o(.text)
 
-        *(.text*)
+
         bank_stub_start = .;
         *(.bank.stub.*)
         bank_stub_size = . - bank_stub_start;
-
-        *(.LOG_TAG_CONST*)
-        *(.rodata*)
 
         . = ALIGN(4);
         *(.dts_dec_const)
@@ -381,19 +378,6 @@ SECTIONS
         fm_emitter_dev_begin = .;
         KEEP(*(.fm_emitter_dev))
         fm_emitter_dev_end = .;
-
-
-
-
-
-
-  . = ALIGN(4);
-        *(.gpio_ram)
-  . = ALIGN(4);
-        *(.LED_code)
-  . = ALIGN(4);
-        *(.LED_const)
-
   . = ALIGN(4);
 
 
@@ -676,21 +660,403 @@ SECTIONS
         *(.battery_notify)
         battery_notify_end = .;
  . = ALIGN(4);
-  *(.mp2_encode_code)
-  *(.mp2_encode_const)
-  *(.mp2_encode_sparse_code)
-  *(.mp2_encode_sparse_code)
+
+
+        media_text_start = .;
+
+  *(.aec_code)
+  *(.aec_const)
+  *(.der_code)
+  *(.der_const)
+  *(.nlp_code)
+  *(.nlp_const)
+  *(.qmf_code)
+  *(.qmf_const)
+  *(.bt_audioplc_sparse_code)
+  *(.bt_audioplc_code)
+  *(.bt_audioplc_const)
+
   . = ALIGN(4);
+  *(.res_code)
+  *(.res_const)
+
+  . = ALIGN(4);
+  *(.ns_code)
+  *(.ns_const)
+  *(.opcore_maskrom)
+
+  . = ALIGN(4);
+
+
+
+
+
+
+  *(.g729_code)
+  *(.g729_const)
+  *(.g726_code)
+  *(.g726_const)
+
+  *(.wtg_dec_code)
+  *(.wtg_dec_const)
+  *(.wtg_dec_sparse_code)
+  *(.wtg_dec_sparse_const)
+        *(.bfilt_code)
+        . = ALIGN(4);
+
+  *(.mp3_decstream_const)
+   *(.mp3_decstream_code)
+   *(.mp3_decstream_sparse_code)
+   *(.mp3_decstream_sparse_const)
+
+   *(.mp3_dec_sparse_code)
+   *(.mp3_dec_sparse_const)
+
+   *(.mp3_dec_code)
+   *(.mp3_dec_const)
+
+
+
+
+
+   *(.mp3_const)
+   *(.mp3_code)
+
+
+  *(.msbc_code)
+  *(.msbc_const)
+  *(.mty_code)
+  *(.mty_const)
+  *(.mp3tsy_dec_code)
+  *(.mp3tsy_dec_const)
+  *(.mp3tsy_dec_sparse_code)
+  *(.mp3tsy_dec_sparse_const)
+  *(.sbc_code)
+  *(.sbc_const)
+  *(.sine_code)
+  *(.sine_const)
+
+
+
+
+  *(.wma_code)
+  *(.wma_const)
+  *(.wma_dec_code)
+  *(.wma_dec_const)
+
+  *(.wma_dec_sparse_code)
+  *(.wma_dec_sparse_const)
+  *(.wma_decstream_const)
+  *(.wma_decstream_code)
+  *(.wma_decstream_sparse_code)
+  *(.wma_decstream_sparse_const)
+
+
+  *(.amr_code)
+  *(.amr_const)
+  *(.midi_code)
+  *(.midi_const)
+
+
+
+  *(.audio_decoder_code)
+  *(.audio_decoder_const)
+        *(.mp3_encode_code)
+        *(.mp3_encode_const)
+  *(.media_device_code)
+  *(.media_device_const)
+  *(.audio_encoder_code)
+  *(.audio_encoder_const)
+  *(.mixer_code)
+  *(.mixer_const)
+  *(.stream_code)
+  *(.stream_const)
+  *(.dec_server_code)
+  *(.dec_server_const)
+  *(.rec_server_code)
+  *(.rec_server_const)
+  *(.auto_mute_code)
+  *(.auto_mute_const)
+  *(.plc_code)
+  *(.plc_const)
+  *(.wireless_sync_code)
+  *(.wireless_sync_const)
+  *(.fft_code)
+  *(.fft_const)
+
+
   *(.mp3_enc_code)
   *(.mp3_enc_const)
   *(.mp3_enc_sparse_code)
   *(.mp3_enc_sparse_const)
+  . = ALIGN(4);
+  *(.mp2_encode_code)
+  *(.mp2_encode_const)
+  *(.mp2_encode_sparse_code)
+  *(.mp2_encode_sparse_const)
   . = ALIGN(4);
   *(.adpcm_encode_code)
   *(.adpcm_encode_const)
   *(.adpcm_encode_sparse_code)
   *(.adpcm_encode_sparse_const)
   . = ALIGN(4);
+
+
+  *(.m4a_dec_sparse_code)
+  *(.m4a_dec_sparse_const)
+
+   *(.aac_dec_sparse_code)
+  *(.aac_dec_sparse_const)
+  *(.bt_aac_dec_core_const)
+
+  *(.amr_dec_const)
+
+
+  *(.dts_dec_ff_const)
+  *(.dts_dec_sparse_code)
+  *(.dts_dec_sparse_const)
+
+  *(.res_sparse_code)
+  *(.ns_sparse_code )
+  *(.aec_sparse_code)
+  *(.nlp_sparse_code)
+  *(.der_sparse_code)
+  *(.qmf_sparse_code)
+
+  *(.sms_const);
+  *(.sms_sparse_code);
+  *(.sms_code);
+
+
+  *(.resample_cal_code)
+  *(.resample_cal_sparse_code)
+  *(.resample_cal_const)
+
+  *(.bt_compressor_sparse_const)
+  *(.bt_compressor_sparse_code)
+  *(.compressor_sparse_code)
+  *(.compressor_sparse_const)
+
+  *(.bt_limiter_sparse_const)
+  *(.bt_limiter_sparse_code)
+  *(.limiter_sparse_code)
+  *(.limiter_sparse_const)
+
+  *(.bt_crossOver_sparse_const)
+  *(.bt_crossOver_sparse_code)
+  *(.crossOver_sparse_code)
+  *(.crossOver_sparse_const)
+
+  *(.iap_code)
+  *(.iap_const)
+  *(.audio_bfilt_code)
+  *(.audio_bfilt_const)
+  *(.audio_buf_sync_code)
+  *(.audio_buf_sync_const)
+  *(.audio_dec_app_code)
+  *(.audio_dec_app_const)
+  *(.audio_dec_app_sync_code)
+  *(.audio_dec_app_sync_const)
+  *(.audio_dig_vol_code)
+  *(.audio_dig_vol_const)
+  *(.audio_echo_reverb_code)
+  *(.audio_echo_reverb_const)
+  *(.audio_echo_src_code)
+  *(.audio_echo_src_const)
+  *(.audio_energy_detect_code)
+  *(.audio_energy_detect_const)
+  *(.audio_eq_code)
+  *(.audio_eq_const)
+  *(.audio_drc_code)
+  *(.audio_drc_const)
+  *(.audio_eq_drc_apply_code)
+  *(.audio_eq_drc_apply_const)
+  *(.audio_equalloudness_code)
+  *(.audio_equalloudness_const)
+  *(.audio_howling_code)
+  *(.audio_howling_const)
+  *(.audio_noisegate_code)
+  *(.audio_noisegate_const)
+  *(.audio_output_dac_code)
+  *(.audio_output_dac_const)
+  *(.audio_pemafrow_code)
+  *(.audio_pemafrow_const)
+  *(.audio_pitch_code)
+  *(.audio_pitch_const)
+  *(.audio_pitchspeed_code)
+  *(.audio_pitchspeed_const)
+  *(.audio_surround_code)
+  *(.audio_surround_const)
+  *(.audio_vbass_code)
+  *(.audio_vbass_const)
+  *(.audio_vocal_remove_code)
+  *(.audio_vocal_remove_const)
+  *(.audio_vocal_tract_synthesis_code)
+  *(.audio_vocal_tract_synthesis_const)
+  *(.eq_config_code)
+  *(.eq_config_const)
+  *(.eq_config_protocol_code)
+  *(.eq_config_protocol_const)
+  *(.spectrum_eq_code)
+  *(.spectrum_eq_const)
+  *(.spectrum_fft_code)
+  *(.spectrum_fft_const)
+  *(.audio_localtws_code)
+  *(.audio_localtws_const)
+  *(.audio_dec_localtws_code)
+  *(.audio_dec_localtws_const)
+  *(.audio_dec_a2dp_code)
+  *(.audio_dec_a2dp_const)
+  *(.audio_dec_esco_code)
+  *(.audio_dec_esco_const)
+  *(.audio_dec_file_code)
+  *(.audio_dec_file_const)
+
+
+
+
+  *(.audio_resample_code)
+  *(.audio_resample_const)
+  *(.audio_splicing_code)
+  *(.audio_splicing_const)
+  *(.channel_switch_code)
+  *(.channel_switch_const)
+  *(.sw_drc_code)
+  *(.sw_drc_const)
+  *(.aptx_decoder_code)
+  *(.aptx_decoder_const)
+  *(.ldac_decoder_code)
+  *(.ldac_decoder_const)
+  *(.speex_encoder_code)
+  *(.speex_encoder_const)
+  *(.sbc_encoder_code)
+  *(.sbc_encoder_const)
+  *(.opus_encoder_code)
+  *(.opus_encoder_const)
+  *(.prevent_task_fill_code)
+  *(.prevent_task_fill_const)
+  *(.audio_cfifo_code)
+  *(.audio_cfifo_const)
+
+
+
+
+  *(.audio_adc_code)
+  *(.audio_adc_const)
+  *(.audio_dac_code)
+  *(.audio_dac_const)
+  *(.audio_linein_code)
+  *(.audio_linein_const)
+  *(.audio_link_code)
+  *(.audio_link_const)
+  *(.audio_sample_sync_code)
+  *(.audio_sample_sync_const)
+  *(.audio_wireless_sync_code)
+  *(.audio_wireless_sync_const)
+  *(.audio_spdif_code)
+  *(.audio_spdif_const)
+  *(.audio_src_code)
+  *(.audio_src_const)
+  *(.audio_src_base_code)
+  *(.audio_src_base_const)
+  *(.effectrs_sync_code)
+  *(.effectrs_sync_const)
+  *(.eq_design_code)
+  *(.eq_design_const)
+  *(.hw_eq_code)
+  *(.hw_eq_const)
+  *(.iic_code)
+  *(.iic_const)
+  *(.mic_cap_code)
+  *(.mic_cap_const)
+  *(.sbc_hwaccel_code)
+  *(.sbc_hwaccel_const)
+
+  . = ALIGN(4);
+     _audio_decoder_begin = .;
+     PROVIDE(audio_decoder_begin = .);
+         KEEP(*(.audio_decoder))
+     _audio_decoder_end = .;
+     PROVIDE(audio_decoder_end = .);
+
+     _audio_encoder_begin = .;
+     PROVIDE(audio_encoder_begin = .);
+         KEEP(*(.audio_encoder))
+     _audio_encoder_end = .;
+     PROVIDE(audio_encoder_end = .);
+
+     _audio_package_begin = .;
+     PROVIDE(audio_package_begin = .);
+         KEEP(*(.audio_package))
+     _audio_package_end = .;
+     PROVIDE(audio_package_end = .);
+
+     _audio_dev_begin = .;
+     PROVIDE(audio_dev_begin = .);
+         KEEP(*(.audio_device))
+     _audio_dev_end = .;
+     PROVIDE(audio_dev_end = .);
+
+     _audio_hwaccel_begin = .;
+     PROVIDE(audio_hwaccel_begin = .);
+         KEEP(*(.audio_hwaccel))
+     _audio_hwaccel_end = .;
+     PROVIDE(audio_hwaccel_end = .);
+
+  . = ALIGN(4);
+     media_code_begin = .;
+         *(.media.*.text)
+
+  . = ALIGN(4);
+  *(.crossOver_code)
+  *(.crossOver_const)
+  *(.bt_crossOver_const)
+  *(.bt_crossOver_code)
+  . = ALIGN(4);
+
+  *(.compressor_code)
+  *(.compressor_const)
+  *(.bt_compressor_const)
+  *(.bt_compressor_code)
+  . = ALIGN(4);
+
+  *(.limiter_code)
+  *(.limiter_const)
+  *(.bt_limiter_const)
+  *(.bt_limiter_code)
+  . = ALIGN(4);
+  *(.lib_pitchshift_code)
+  *(.lib_pitchshift_const)
+  . = ALIGN(4);
+  *(.sur_cal_const)
+  *(.sur_cal_code)
+  . = ALIGN(4);
+  *(.reverb_cal_sparse_code)
+        . = ALIGN(4);
+  *(.dvol_ram_code)
+        . = ALIGN(4);
+  *(.reverb_cal_const)
+        . = ALIGN(4);
+     *(.reverb_cal_code)
+        . = ALIGN(4);
+  *(.stream_code_copy_run)
+  *(.mixer_code_out_run)
+
+  *(.audio_codec_code_frame_file)
+
+  *(.buf_sync_code_nor_run)
+
+        . = ALIGN(4);
+
+     media_code_end = .;
+  . = ALIGN(4);
+  media_code_size = media_code_end - media_code_begin;
+
+  . = ALIGN(4);
+        media_text_end = .;
+
+        media_code_total_size = media_text_end - media_text_start;
+ . = ALIGN(4);
         *(.wav_dec_sparse_code)
         *(.wav_dec_sparse_const)
         *(.wav_dec_code)
@@ -723,6 +1089,12 @@ SECTIONS
         . = ALIGN(4);
      *(.alac_dec_code)
         . = ALIGN(4);
+
+  *(.text*)
+        *(.LOG_TAG_CONST*)
+        *(.rodata*)
+  . = ALIGN(4);
+
         PROVIDE(flash_code_end = flash_code_begin + 1M);
 
     } > code0
@@ -893,6 +1265,139 @@ SECTIONS
         system_data_end = .;
  . = ALIGN(4);
 
+
+
+        media_data_start = .;
+
+        . = ALIGN(4);
+  EQ_COEFF_BASE = . ;
+  . = EQ_COEFF_BASE + 4 * EQ_SECTION_NUM * 14;
+
+        . = ALIGN(4);
+        *(.aec_data)
+        . = ALIGN(4);
+        *(.res_data)
+        . = ALIGN(4);
+        *(.ns_data)
+        . = ALIGN(4);
+        *(.der_data)
+        . = ALIGN(4);
+        *(.nlp_data)
+        . = ALIGN(4);
+        *(.qmf_data)
+        . = ALIGN(4);
+        *(.fft_data)
+        . = ALIGN(4);
+  *(.bt_audioplc_data)
+  *(.sms_data)
+
+        *(.pcm_data)
+
+  *(.g729_data)
+  *(.g726_data)
+  *(.wtg_dec_data)
+  *(.mp3_data)
+  *(.mp3_dec_data)
+  *(.msbc_data)
+  *(.mty_data)
+  *(.mp3tsy_dec_data)
+  *(.sbc_data)
+  *(.sine_data)
+
+  *(.wma_data)
+  *(.wma_dec_data)
+
+  *(.amr_data)
+  *(.midi_data)
+
+  *(.audio_decoder_data)
+
+
+
+        *(.mp3_encode_data)
+  *(.media_device_data)
+  *(.audio_encoder_data)
+  *(.mixer_data)
+  *(.stream_data)
+  *(.dec_server_data)
+  *(.rec_server_data)
+  *(.auto_mute_data)
+  *(.plc_data)
+  *(.wireless_sync_data)
+
+  *(.resample_cal_data)
+  *(.bt_compressor_data)
+  *(.bt_crossOver_data)
+  *(.bt_limiter_data)
+  *(.bt_compressor_sparse_data)
+  *(.bt_limiter_sparse_data)
+  *(.bt_crossOver_sparse_data)
+
+  *(.iap_data)
+  *(.audio_bfilt_data)
+  *(.audio_buf_sync_data)
+  *(.audio_dec_app_data)
+  *(.audio_dec_app_sync_data)
+  *(.audio_dig_vol_data)
+  *(.audio_echo_reverb_data)
+  *(.audio_echo_src_data)
+  *(.audio_energy_detect_data)
+  *(.audio_eq_data)
+  *(.audio_drc_data)
+  *(.audio_eq_drc_apply_data)
+  *(.audio_equalloudness_data)
+  *(.audio_howling_data)
+  *(.audio_noisegate_data)
+  *(.audio_output_dac_data)
+  *(.audio_pemafrow_data)
+  *(.audio_pitch_data)
+  *(.audio_pitchspeed_data)
+  *(.audio_surround_data)
+  *(.audio_vbass_data)
+  *(.audio_vocal_remove_data)
+  *(.audio_vocal_tract_synthesis_data)
+  *(.eq_config_data)
+  *(.eq_config_protocol_data)
+  *(.spectrum_eq_data)
+  *(.spectrum_fft_data)
+  *(.audio_localtws_data)
+  *(.audio_dec_localtws_data)
+  *(.audio_dec_a2dp_data)
+  *(.audio_dec_esco_data)
+  *(.audio_dec_file_data)
+  *(.audio_dec_pcm_data)
+  *(.audio_resample_data)
+  *(.audio_splicing_data)
+  *(.channel_switch_data)
+  *(.sw_drc_data)
+  *(.aptx_decoder_data)
+  *(.ldac_decoder_data)
+  *(.speex_encoder_data)
+  *(.sbc_encoder_data)
+  *(.opus_encoder_data)
+  *(.prevent_task_fill_data)
+  *(.audio_cfifo_data)
+  *(.audio_track_data)
+  *(.audio_adc_data)
+  *(.audio_dac_data)
+  *(.audio_linein_data)
+  *(.audio_link_data)
+  *(.audio_sample_sync_data)
+  *(.audio_wireless_sync_data)
+  *(.audio_spdif_data)
+  *(.audio_src_data)
+  *(.audio_src_base_data)
+  *(.effectrs_sync_data)
+  *(.eq_design_data)
+  *(.hw_eq_data)
+  *(.iic_data)
+  *(.mic_cap_data)
+  *(.sbc_hwaccel_data)
+
+        . = ALIGN(4);
+  *(.dec2tws_mem)
+        media_data_end = .;
+
         . = ALIGN(4);
   EQ_COEFF_BASE = . ;
   . = EQ_COEFF_BASE + 4 * EQ_SECTION_NUM * 14;
@@ -944,6 +1449,125 @@ SECTIONS
         system_bss_end = .;
  . = ALIGN(4);
 
+
+        media_bss_start = .;
+        . = ALIGN(4);
+  *(.aec_bss)
+  *(.res_bss)
+  *(.ns_bss)
+  *(.der_bss)
+  *(.nlp_bss)
+  *(.qmf_bss)
+  *(.bt_audioplc_bss)
+  *(.fft_bss)
+  *(.sms_bss)
+        *(.pcm_bss)
+
+  *(.g729_bss)
+  *(.g726_bss)
+  *(.wtg_dec_bss)
+  *(.mp3_bss)
+  *(.mp3_dec_bss)
+  *(.msbc_bss)
+  *(.mty_bss)
+  *(.mp3tsy_dec_bss)
+  *(.sbc_bss)
+  *(.sine_bss)
+
+  *(.wma_bss)
+  *(.wma_dec_bss)
+
+  *(.amr_bss)
+  *(.midi_bss)
+
+  *(.audio_decoder_bss)
+
+
+
+        *(.mp3_encode_bss)
+  *(.media_device_bss)
+  *(.audio_encoder_bss)
+  *(.mixer_bss)
+  *(.stream_bss)
+  *(.dec_server_bss)
+  *(.rec_server_bss)
+  *(.auto_mute_bss)
+  *(.plc_bss)
+  *(.wireless_sync_bss)
+
+  *(.audio_buf)
+
+  *(.resample_cal_bss)
+  *(.bt_crossOver_bss)
+  *(.bt_compressor_bss)
+  *(.bt_limiter_bss)
+  *(.bt_limiter_sparse_bss)
+  *(.bt_crossOver_sparse_bss)
+  *(.bt_compressor_sparse_bss)
+
+  *(.iap_bss)
+  *(.audio_bfilt_bss)
+  *(.audio_buf_sync_bss)
+  *(.audio_dec_app_bss)
+  *(.audio_dec_app_sync_bss)
+  *(.audio_dig_vol_bss)
+  *(.audio_echo_reverb_bss)
+  *(.audio_echo_src_bss)
+  *(.audio_energy_detect_bss)
+  *(.audio_eq_bss)
+  *(.audio_drc_bss)
+  *(.audio_eq_drc_apply_bss)
+  *(.audio_equalloudness_bss)
+  *(.audio_howling_bss)
+  *(.audio_noisegate_bss)
+  *(.audio_output_dac_bss)
+  *(.audio_pemafrow_bss)
+  *(.audio_pitch_bss)
+  *(.audio_pitchspeed_bss)
+  *(.audio_surround_bss)
+  *(.audio_vbass_bss)
+  *(.audio_vocal_remove_bss)
+  *(.audio_vocal_tract_synthesis_bss)
+  *(.eq_config_bss)
+  *(.eq_config_protocol_bss)
+  *(.spectrum_eq_bss)
+  *(.spectrum_fft_bss)
+  *(.audio_localtws_bss)
+  *(.audio_dec_localtws_bss)
+  *(.audio_dec_a2dp_bss)
+  *(.audio_dec_esco_bss)
+  *(.audio_dec_file_bss)
+  *(.audio_dec_pcm_bss)
+  *(.audio_resample_bss)
+  *(.audio_splicing_bss)
+  *(.channel_switch_bss)
+  *(.sw_drc_bss)
+  *(.aptx_decoder_bss)
+  *(.ldac_decoder_bss)
+  *(.speex_encoder_bss)
+  *(.sbc_encoder_bss)
+  *(.opus_encoder_bss)
+  *(.prevent_task_fill_bss)
+  *(.audio_cfifo_bss)
+  *(.audio_track_bss)
+  *(.audio_adc_bss)
+  *(.audio_dac_bss)
+  *(.audio_linein_bss)
+  *(.audio_link_bss)
+  *(.audio_sample_sync_bss)
+  *(.audio_wireless_sync_bss)
+  *(.audio_spdif_bss)
+  *(.audio_src_bss)
+  *(.audio_src_base_bss)
+  *(.effectrs_sync_bss)
+  *(.eq_design_bss)
+  *(.hw_eq_bss)
+  *(.iic_bss)
+  *(.mic_cap_bss)
+  *(.sbc_hwaccel_bss)
+        media_bss_end = .;
+ . = ALIGN(4);
+
         *(.bss)
         . = ALIGN(4);
         *(.dts_dec_bss)
@@ -973,11 +1597,40 @@ SECTIONS
         *(.common*)
         . = ALIGN(4);
 
-  media_code_begin = .;
-        *(.media.*.text)
-  media_code_end = .;
-        media_code_size = media_code_end - media_code_begin;
+
+
+
+        media_data_code_start = .;
         . = ALIGN(4);
+  *(.sbc_eng_code)
+
+        *(.pcm_code)
+        *(.pcm_const)
+  *(.audio_dec_pcm_code)
+  *(.audio_dec_pcm_const)
+  *(.stream_code_nor_run)
+  *(.mixer_code_nor_run)
+  *(.audio_codec_code)
+  *(.audio_codec_code_read_file)
+  *(.audio_src_code_nor_run)
+  *(.src_base_code_nor_run)
+  *(.audio_dac_code_nor_run)
+  *(.audio_cfifo_code_nor_run)
+  *(.audio_track_code)
+  *(.audio_track_const)
+
+        . = ALIGN(4);
+        media_data_code_end = .;
+
+
+      *(.usr_timer_const)
+  *(.usr_timer_code)
+     *(.timer_const)
+  *(.timer_code)
+  *(.fm_data_code)
+  *(.fm_data_const)
+  . = ALIGN(4);
+
 
   *(.flushinv_icache)
         *(.os_critical_code)
@@ -991,6 +1644,15 @@ SECTIONS
         *(.spi_code)
   . = ALIGN(4);
         _SPI_CODE_END = . ;
+
+
+  . = ALIGN(4);
+        *(.gpio_ram)
+  . = ALIGN(4);
+        *(.LED_code)
+  . = ALIGN(4);
+        *(.LED_const)
+
   . = ALIGN(4);
      data_code_end = .;
  } > ram0
@@ -1220,431 +1882,6 @@ SECTIONS
 
     UPDATE_CODE_TOTAL_SIZE = update_code_end - update_code_start;
 }
-
-
-SECTIONS
-{
-    .data : ALIGN(4)
-    {
-        media_data_start = .;
-
-        . = ALIGN(4);
-  EQ_COEFF_BASE = . ;
-  . = EQ_COEFF_BASE + 4 * EQ_SECTION_NUM * 14;
-
-        . = ALIGN(4);
-        *(.aec_data)
-        . = ALIGN(4);
-        *(.res_data)
-        . = ALIGN(4);
-        *(.ns_data)
-        . = ALIGN(4);
-        *(.der_data)
-        . = ALIGN(4);
-        *(.nlp_data)
-        . = ALIGN(4);
-        *(.qmf_data)
-        . = ALIGN(4);
-        *(.fft_data)
-        . = ALIGN(4);
-  *(.bt_audioplc_data)
-  *(.sms_data)
-
-        *(.pcm_data)
-
-  *(.g729_data)
-  *(.g726_data)
-  *(.wtg_dec_data)
-  *(.mp3_data)
-  *(.mp3_dec_data)
-  *(.msbc_data)
-  *(.mty_data)
-  *(.mp3tsy_dec_data)
-  *(.sbc_data)
-  *(.sine_data)
-
-  *(.wma_data)
-  *(.wma_dec_data)
-
-  *(.amr_data)
-  *(.midi_data)
-
-  *(.audio_decoder_data)
-
-
-
-        *(.mp3_encode_data)
-  *(.media_device_data)
-  *(.audio_encoder_data)
-  *(.mixer_data)
-  *(.dec_server_data)
-  *(.rec_server_data)
-  *(.auto_mute_data)
-  *(.plc_data)
-  *(.wireless_sync_data)
-
-  *(.resample_cal_data)
-  *(.bt_compressor_data)
-  *(.bt_crossOver_data)
-  *(.bt_limiter_data)
-  *(.bt_compressor_sparse_data)
-  *(.bt_limiter_sparse_data)
-  *(.bt_crossOver_sparse_data)
-
-        . = ALIGN(4);
-  *(.dec2tws_mem)
-        media_data_end = .;
-
-    } > ram0
-
-    .bss (NOLOAD) :ALIGN(4)
-    {
-        media_bss_start = .;
-        . = ALIGN(4);
-  *(.aec_bss)
-  *(.res_bss)
-  *(.ns_bss)
-  *(.der_bss)
-  *(.nlp_bss)
-  *(.qmf_bss)
-  *(.bt_audioplc_bss)
-  *(.fft_bss)
-  *(.sms_bss)
-        *(.pcm_bss)
-
-  *(.g729_bss)
-  *(.g726_bss)
-  *(.wtg_dec_bss)
-  *(.mp3_bss)
-  *(.mp3_dec_bss)
-  *(.msbc_bss)
-  *(.mty_bss)
-  *(.mp3tsy_dec_bss)
-  *(.sbc_bss)
-  *(.sine_bss)
-
-  *(.wma_bss)
-  *(.wma_dec_bss)
-
-  *(.amr_bss)
-  *(.midi_bss)
-
-  *(.audio_decoder_bss)
-
-
-
-        *(.mp3_encode_bss)
-  *(.media_device_bss)
-  *(.audio_encoder_bss)
-  *(.mixer_bss)
-  *(.dec_server_bss)
-  *(.rec_server_bss)
-  *(.auto_mute_bss)
-  *(.plc_bss)
-  *(.wireless_sync_bss)
-
-  *(.audio_buf)
-
-  *(.resample_cal_bss)
-  *(.bt_crossOver_bss)
-  *(.bt_compressor_bss)
-  *(.bt_limiter_bss)
-  *(.bt_limiter_sparse_bss)
-  *(.bt_crossOver_sparse_bss)
-  *(.bt_compressor_sparse_bss)
-        media_bss_end = .;
-    } > ram0
-
-
- .data_code ALIGN(32):
- {
-        media_data_code_start = .;
-        . = ALIGN(4);
-  *(.sbc_eng_code)
-        . = ALIGN(4);
-        media_data_code_end = .;
-
- } > ram0
-
-
-    .text : ALIGN(4)
-    {
-  . = ALIGN(4);
-        media_text_start = .;
-
-  *(.aec_code)
-  *(.aec_const)
-  *(.der_code)
-  *(.der_const)
-  *(.nlp_code)
-  *(.nlp_const)
-  *(.qmf_code)
-  *(.qmf_const)
-  *(.bt_audioplc_sparse_code)
-  *(.bt_audioplc_code)
-  *(.bt_audioplc_const)
-
-  . = ALIGN(4);
-  *(.res_code)
-  *(.res_const)
-
-  . = ALIGN(4);
-  *(.ns_code)
-  *(.ns_const)
-  *(.opcore_maskrom)
-
-  . = ALIGN(4);
-        *(.pcm_code)
-        *(.pcm_const)
-
-
-  *(.g729_code)
-  *(.g729_const)
-  *(.g726_code)
-  *(.g726_const)
-
-  *(.wtg_dec_code)
-  *(.wtg_dec_const)
-  *(.wtg_dec_sparse_code)
-  *(.wtg_dec_sparse_const)
-        *(.bfilt_code)
-        . = ALIGN(4);
-
-  *(.mp3_decstream_const)
-   *(.mp3_decstream_code)
-   *(.mp3_decstream_sparse_code)
-   *(.mp3_decstream_sparse_const)
-
-   *(.mp3_dec_sparse_code)
-   *(.mp3_dec_sparse_const)
-
-   *(.mp3_dec_code)
-   *(.mp3_dec_const)
-
-
-
-
-
-   *(.mp3_const)
-
-
-
-   *(.mp3_code)
-
-
-
-  *(.msbc_code)
-  *(.msbc_const)
-  *(.mty_code)
-  *(.mty_const)
-  *(.mp3tsy_dec_code)
-  *(.mp3tsy_dec_const)
-  *(.mp3tsy_dec_sparse_code)
-  *(.mp3tsy_dec_sparse_const)
-  *(.sbc_code)
-  *(.sbc_const)
-  *(.sine_code)
-  *(.sine_const)
-
-
-
-
-  *(.wma_code)
-  *(.wma_const)
-  *(.wma_dec_code)
-  *(.wma_dec_const)
-
-  *(.wma_dec_sparse_code)
-  *(.wma_dec_sparse_const)
-  *(.wma_decstream_const)
-  *(.wma_decstream_code)
-  *(.wma_decstream_sparse_code)
-  *(.wma_decstream_sparse_const)
-
-
-  *(.amr_code)
-  *(.amr_const)
-  *(.midi_code)
-  *(.midi_const)
-
-
-
-  *(.audio_decoder_code)
-  *(.audio_decoder_const)
-        *(.mp3_encode_code)
-        *(.mp3_encode_const)
-  *(.media_device_code)
-  *(.media_device_const)
-  *(.audio_encoder_code)
-  *(.audio_encoder_const)
-  *(.mixer_code)
-  *(.mixer_const)
-  *(.dec_server_code)
-  *(.dec_server_const)
-  *(.rec_server_code)
-  *(.rec_server_const)
-  *(.auto_mute_code)
-  *(.auto_mute_const)
-  *(.plc_code)
-  *(.plc_const)
-  *(.wireless_sync_code)
-  *(.wireless_sync_const)
-  *(.fft_code)
-  *(.fft_const)
-
-
-  *(.mp3_enc_code)
-  *(.mp3_enc_const)
-  *(.mp3_enc_sparse_code)
-  *(.mp3_enc_sparse_const)
-  . = ALIGN(4);
-  *(.mp2_encode_code)
-  *(.mp2_encode_const)
-  *(.mp2_encode_sparse_code)
-  *(.mp2_encode_sparse_const)
-  . = ALIGN(4);
-  *(.adpcm_encode_code)
-  *(.adpcm_encode_const)
-  *(.adpcm_encode_sparse_code)
-  *(.adpcm_encode_sparse_const)
-  . = ALIGN(4);
-
-
-  *(.m4a_dec_sparse_code)
-  *(.m4a_dec_sparse_const)
-
-   *(.aac_dec_sparse_code)
-  *(.aac_dec_sparse_const)
-  *(.bt_aac_dec_core_const)
-
-  *(.amr_dec_const)
-
-
-  *(.dts_dec_ff_const)
-  *(.dts_dec_sparse_code)
-  *(.dts_dec_sparse_const)
-
-  *(.res_sparse_code)
-  *(.ns_sparse_code )
-  *(.aec_sparse_code)
-  *(.nlp_sparse_code)
-  *(.der_sparse_code)
-  *(.qmf_sparse_code)
-
-  *(.sms_const);
-  *(.sms_sparse_code);
-  *(.sms_code);
-
-
-  *(.resample_cal_code)
-  *(.resample_cal_sparse_code)
-  *(.resample_cal_const)
-
-  *(.bt_compressor_sparse_const)
-  *(.bt_compressor_sparse_code)
-  *(.compressor_sparse_code)
-  *(.compressor_sparse_const)
-
-  *(.bt_limiter_sparse_const)
-  *(.bt_limiter_sparse_code)
-  *(.limiter_sparse_code)
-  *(.limiter_sparse_const)
-
-  *(.bt_crossOver_sparse_const)
-  *(.bt_crossOver_sparse_code)
-  *(.crossOver_sparse_code)
-  *(.crossOver_sparse_const)
-
-  *(.audio_codec_code)
-
-  . = ALIGN(4);
-     _audio_decoder_begin = .;
-     PROVIDE(audio_decoder_begin = .);
-         KEEP(*(.audio_decoder))
-     _audio_decoder_end = .;
-     PROVIDE(audio_decoder_end = .);
-
-     _audio_encoder_begin = .;
-     PROVIDE(audio_encoder_begin = .);
-         KEEP(*(.audio_encoder))
-     _audio_encoder_end = .;
-     PROVIDE(audio_encoder_end = .);
-
-     _audio_package_begin = .;
-     PROVIDE(audio_package_begin = .);
-         KEEP(*(.audio_package))
-     _audio_package_end = .;
-     PROVIDE(audio_package_end = .);
-
-     _audio_dev_begin = .;
-     PROVIDE(audio_dev_begin = .);
-         KEEP(*(.audio_device))
-     _audio_dev_end = .;
-     PROVIDE(audio_dev_end = .);
-
-     _audio_hwaccel_begin = .;
-     PROVIDE(audio_hwaccel_begin = .);
-         KEEP(*(.audio_hwaccel))
-     _audio_hwaccel_end = .;
-     PROVIDE(audio_hwaccel_end = .);
-
-  . = ALIGN(4);
-     media_code_begin = .;
-         *(.media.*.text)
-
-  . = ALIGN(4);
-  *(.crossOver_code)
-  *(.crossOver_const)
-  *(.bt_crossOver_const)
-  *(.bt_crossOver_code)
-  . = ALIGN(4);
-
-  *(.compressor_code)
-  *(.compressor_const)
-  *(.bt_compressor_const)
-  *(.bt_compressor_code)
-  . = ALIGN(4);
-
-  *(.limiter_code)
-  *(.limiter_const)
-  *(.bt_limiter_const)
-  *(.bt_limiter_code)
-  . = ALIGN(4);
-  *(.lib_pitchshift_code)
-  *(.lib_pitchshift_const)
-  . = ALIGN(4);
-  *(.sur_cal_const)
-  *(.sur_cal_code)
-  . = ALIGN(4);
-  *(.reverb_cal_sparse_code)
-
-  *(.mix_ram_code)
-        . = ALIGN(4);
-  *(.dvol_ram_code)
-        . = ALIGN(4);
-  *(.reverb_cal_const)
-  . = ALIGN(4);
-   *(.reverb_cal_code)
-. = ALIGN(4);
-  *(.stream_ram_code)
-
-
-
-
-
-        . = ALIGN(4);
-
-     media_code_end = .;
-  . = ALIGN(4);
-  media_code_size = media_code_end - media_code_begin;
-
-  . = ALIGN(4);
-        media_text_end = .;
-
-    } > code0
-}
-
-        media_code_total_size = media_text_end - media_text_start;
 SECTIONS
 {
     .data : ALIGN(4)

@@ -629,7 +629,7 @@ LFLAGS := \
 	include_lib/liba/br25/wtg_dec_lib.a \
 	include_lib/liba/br25/sbc_eng_lib.a \
 	include_lib/liba/br25/mp3tsy_dec_lib.a \
-	include_lib/liba/br25/wtg_dec_lib.a \
+	include_lib/liba/br25/wtg_dec_lib.a  \
 	include_lib/liba/br25/flac_dec_lib.a \
 	include_lib/liba/br25/ape_dec_lib.a \
 	include_lib/liba/br25/m4a_tws_lib.a \

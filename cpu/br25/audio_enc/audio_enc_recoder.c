@@ -180,16 +180,29 @@ static void linein_sample_output_handler(void *priv, s16 *data, int len)
     }
 }
 
+AT(.fm_data_code)
 int linein_stream_sample_rate(void *hdl)
 {
     struct linein_sample_hdl *linein = (struct linein_sample_hdl *)hdl;
 
     if (linein->audio_track) {
-        return audio_local_sample_track_rate(linein->audio_track);
+        //return audio_local_sample_track_rate(linein->audio_track);
+        int sr =  audio_local_sample_track_rate(linein->audio_track);
+        if ((sr < (linein->sample_rate + 200)) && (sr > linein->sample_rate - 200)) {
+            return sr;
+        }
+
+        printf("linein audio_track reset \n");
+
+        local_irq_disable();
+        audio_local_sample_track_close(linein->audio_track);
+        linein->audio_track = audio_local_sample_track_open(linein->channel_num, linein->sample_rate, 1000);
+        local_irq_enable();
     }
     return linein->sample_rate;
 }
 
+AT(.fm_data_code)
 int linein_sample_read(void *hdl, void *data, int len)
 {
     struct linein_sample_hdl *linein = (struct linein_sample_hdl *)hdl;
@@ -220,12 +233,14 @@ __retry:
     return rlen;
 }
 
+AT(.fm_data_code)
 int linein_sample_size(void *hdl)
 {
     struct linein_sample_hdl *linein = (struct linein_sample_hdl *)hdl;
     return cbuf_get_data_size(&linein->cbuf);
 }
 
+AT(.fm_data_code)
 int linein_sample_total(void *hdl)
 {
     struct linein_sample_hdl *linein = (struct linein_sample_hdl *)hdl;

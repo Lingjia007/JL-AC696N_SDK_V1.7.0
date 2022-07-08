@@ -1,2 +1,0 @@
-sdk版本：ac696n_soundbox_sdk_v1.2.0
-

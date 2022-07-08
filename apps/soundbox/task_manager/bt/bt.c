@@ -380,7 +380,7 @@ static int bt_connction_status_event_handler(struct bt_event *bt)
         break;
     case BT_STATUS_CONN_A2DP_CH:
         bt_status_conn_a2dp_ch(bt);
-        break;
+    /* break; */
     case BT_STATUS_CONN_HFP_CH:
         bt_status_conn_hfp_ch(bt);
         break;

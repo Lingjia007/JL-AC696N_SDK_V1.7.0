@@ -96,7 +96,7 @@ static void fm_app_mute(u8 mute)
             __this->fm_dev_mute = 0;
         }
     }
-    fm_dec_pause_out(mute);
+    //fm_dec_pause_out(mute);
 }
 
 

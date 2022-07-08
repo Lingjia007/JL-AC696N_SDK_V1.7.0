@@ -306,16 +306,17 @@ int bt_wait_connect_and_phone_connect_switch(void *p)
             bt_wait_phone_connect_control(0);
             user_send_cmd_prepare(USER_CTRL_START_CONNEC_VIA_ADDR, 6, bt_user_priv_var.auto_connection_addr);
             ret = 1;
+            bt_user_priv_var.auto_connection_counter -= timeout ;
         }
     } else {
         timeout = 2000;   ////设置开始被发现被连接2s
         user_send_cmd_prepare(USER_CTRL_PAGE_CANCEL, 0, NULL);
         bt_wait_phone_connect_control(1);
     }
-    if (bt_user_priv_var.auto_connection_counter) {
-        bt_user_priv_var.auto_connection_counter -= timeout ;
-        /* log_info("do=%d\n", bt_user_priv_var.auto_connection_counter); */
-    }
+    /* if (bt_user_priv_var.auto_connection_counter) { */
+    /*     bt_user_priv_var.auto_connection_counter -= timeout ; */
+    /*     #<{(| log_info("do=%d\n", bt_user_priv_var.auto_connection_counter); |)}># */
+    /* } */
     bt_user_priv_var.auto_connection_timer = sys_timeout_add((void *)(!(int)p),
             bt_wait_connect_and_phone_connect_switch, timeout);
 
@@ -572,7 +573,6 @@ static void bt_a2dp_drop_frame(void *p)
     int len;
     u8 *frame;
     /* putchar('@'); */
-    __a2dp_drop_frame(NULL);
 
 #if TCFG_DEC2TWS_ENABLE
     if (tone_get_status() || localtws_dec_is_open()) {
@@ -580,6 +580,7 @@ static void bt_a2dp_drop_frame(void *p)
     if (tone_get_status()) {
 #endif
         bt_timer = sys_timeout_add(NULL, bt_a2dp_drop_frame, 100);
+        __a2dp_drop_frame(NULL);
     } else {
         local_irq_disable();
         bt_timer = 0;
@@ -1819,6 +1820,7 @@ void bt_status_conn_a2dp_ch(struct bt_event *bt)
 /*----------------------------------------------------------------------------*/
 void bt_status_conn_hfp_ch(struct bt_event *bt)
 {
+#if !TCFG_USER_EMITTER_ENABLE
     if ((!is_1t2_connection()) && (get_current_poweron_memory_search_index(NULL))) { //回连下一个device
         if (get_esco_coder_busy_flag()) {
             clear_current_poweron_memory_search_index(0);
@@ -1826,6 +1828,7 @@ void bt_status_conn_hfp_ch(struct bt_event *bt)
             user_send_cmd_prepare(USER_CTRL_START_CONNECTION, 0, NULL);
         }
     }
+#endif
 }
 
 
@@ -1944,7 +1947,8 @@ u8 bt_hci_event_filter(struct bt_event *bt)
 #endif
         if (get_remote_test_flag() \
             && !(HCI_EVENT_DISCONNECTION_COMPLETE == bt->event) \
-            && !(HCI_EVENT_VENDOR_REMOTE_TEST == bt->event)) {
+            && !(HCI_EVENT_VENDOR_REMOTE_TEST == bt->event) \
+            && !get_total_connect_dev()) {
             log_info("cpu reset\n");
             cpu_reset();
         }

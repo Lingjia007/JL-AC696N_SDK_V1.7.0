@@ -139,7 +139,9 @@ static int key_tone_play_run(struct __key_tone *ktone)
         // dac通道
         audio_dac_new_channel(&dac_hdl, &dec->dac_ch);
         struct audio_dac_channel_attr attr;
+        audio_dac_channel_get_attr(&dec->dac_ch, &attr);
         attr.delay_time = 50;
+        attr.protect_time = 5;
         attr.write_mode = WRITE_MODE_BLOCK;
         audio_dac_channel_set_attr(&dec->dac_ch, &attr);
         // 声道和采样率

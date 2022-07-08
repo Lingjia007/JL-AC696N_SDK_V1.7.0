@@ -180,6 +180,24 @@ __attribute__((used)) int *__errno()
 
 int main()
 {
+
+#if(CONFIG_CPU_BR25)
+
+#if (TCFG_DEC2TWS_ENABLE ||RECORDER_MIX_EN || TCFG_DRC_ENABLE || TCFG_USER_BLE_ENABLE || TCFG_DEC_APE_ENABLE || TCFG_DEC_FLAC_ENABLE || TCFG_DEC_DTS_ENABLE)
+    clock_set_sfc_max_freq(100 * 1000000, 100 * 1000000);
+#else
+
+#if ((TCFG_AEC_ENABLE) && (TCFG_USER_TWS_ENABLE))
+    clock_set_sfc_max_freq(80 * 1000000, 80 * 1000000);
+#else
+    clock_set_sfc_max_freq(64 * 1000000, 64 * 1000000);
+#endif
+
+#endif
+
+#endif
+
+
     wdt_close();
 
     os_init();

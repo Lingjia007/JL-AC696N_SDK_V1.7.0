@@ -247,7 +247,11 @@
 #if (TCFG_REVERB_ENABLE || TCFG_USER_BLE_ENABLE || RECORDER_MIX_EN)
 #define CONFIG_BT_RX_BUFF_SIZE  (10 * 1024 + 512)
 #else
+#if (TCFG_BD_NUM == 2)
+#define CONFIG_BT_RX_BUFF_SIZE  (14 * 1024)
+#else
 #define CONFIG_BT_RX_BUFF_SIZE  (12 * 1024)
+#endif
 #endif
 #endif
 
@@ -274,7 +278,11 @@
 #if TCFG_USER_EMITTER_ENABLE
 #define CONFIG_BT_TX_BUFF_SIZE  (8 * 1024)
 #else
+#if (TCFG_BD_NUM == 2)
+#define CONFIG_BT_TX_BUFF_SIZE  (4 * 1024)
+#else
 #define CONFIG_BT_TX_BUFF_SIZE  (2 * 1024)
+#endif
 #endif
 #endif
 
