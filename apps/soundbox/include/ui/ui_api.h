@@ -63,6 +63,8 @@ extern void ui_touch_timer_start();
 extern void ui_auto_shut_down_modify(void);
 extern void ui_auto_shut_down_enable(void);
 extern void ui_auto_shut_down_disable(void);
+extern int ui_simple_key_msg_post(int, int);
+
 
 
 
@@ -72,7 +74,6 @@ extern void ui_auto_shut_down_disable(void);
 //=================================================================================//
 #if (TCFG_UI_ENABLE)
 #if(CONFIG_UI_STYLE == STYLE_JL_LED7)//led7 显示
-
 #define UI_INIT(a)             led7_ui_init(a)
 #define UI_SHOW_WINDOW(a)      ui_set_main_menu(a)
 #define UI_HIDE_WINDOW(...)    ui_close_main_menu()
@@ -83,6 +84,19 @@ extern void ui_auto_shut_down_disable(void);
 #define UI_SHOW_MENU           ui_set_tmp_menu
 #define UI_MSG_POST(...)
 #define UI_KEY_MSG_POST(...)
+
+
+#elif(CONFIG_UI_STYLE == STYLE_UI_SIMPLE)//去框架显示显示
+
+#define UI_INIT(a)            lcd_ui_init(a)
+#define UI_SHOW_WINDOW(...)
+#define UI_HIDE_WINDOW(...)
+#define UI_GET_WINDOW_ID()    (0)
+#define UI_HIDE_CURR_WINDOW()
+#define UI_SHOW_MENU(...)
+#define UI_MSG_POST(...)
+#define UI_REFLASH_WINDOW(a)
+#define UI_KEY_MSG_POST(a)
 
 #else
 
@@ -98,7 +112,7 @@ extern void ui_auto_shut_down_disable(void);
 #define UI_KEY_MSG_POST(a)    ui_key_msg_post
 
 
-#endif
+#endif//if(CONFIG_UI_STYLE == STYLE_JL_LED7)
 
 #else
 
@@ -111,6 +125,7 @@ extern void ui_auto_shut_down_disable(void);
 #define UI_SHOW_MENU(...)
 #define UI_MSG_POST(...)
 #define UI_REFLASH_WINDOW(a)
+#define UI_KEY_MSG_POST(...)
 #endif /* #if TCFG_UI_ENABLE */
 
 #endif

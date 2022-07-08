@@ -317,6 +317,7 @@ static int linein_driver_init(const struct dev_node *node,  void *arg)
     }
     linein_set_online(false);
 
+    __this->dev = linein_dev;
 #if (!(TCFG_LINEIN_MULTIPLEX_WITH_SD))//复用情况和io检测仅在使用的时候配置io
     if (linein_dev->ad_channel != (u8)NO_CONFIG_PORT) {
         linein_io_start();//初始化io
@@ -324,7 +325,6 @@ static int linein_driver_init(const struct dev_node *node,  void *arg)
     }
 #endif
 
-    __this->dev = linein_dev;
     __this->timer = sys_timer_add(arg, linein_detect, 50);
     return 0;
 }

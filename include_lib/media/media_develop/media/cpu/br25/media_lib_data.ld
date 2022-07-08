@@ -29,6 +29,8 @@
 		*(.g729_data)
 		*(.g726_data)
 		*(.wtg_dec_data)
+		*(.wtgv2_data)
+		*(.wtgv2dec_data)
 		*(.mp3_data)
 		*(.mp3_dec_data)
 		*(.msbc_data)
@@ -127,6 +129,9 @@
 		*(.mic_cap_data)
 		*(.sbc_hwaccel_data)
 
+		*(.resample_fastcal_data)
+		*(.aac_data)
+		*(.alac_data)
         . = ALIGN(4);
 		*(.dec2tws_mem)
 

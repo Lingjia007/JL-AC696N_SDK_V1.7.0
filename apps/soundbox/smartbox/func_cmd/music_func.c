@@ -112,24 +112,23 @@ u32 music_func_get(void *priv, u8 *buf, u16 buf_size, u32 mask)
         u8 *lfn_buf = zalloc(512);
         if (lfn_buf) {
             int lfn_len = fget_name(file, lfn_buf, 512);
-            int unicode = fget_name_type(lfn_buf, lfn_len);
             lfn_len = file_name_cut(lfn_buf, lfn_len, SMARTBOX_MUSIC_FILE_NAME_MAX_LIMIT);
             struct vfs_attr tmp_attr = {0};
             fget_attrs(file, &tmp_attr);
             u32 clust = app_htonl(tmp_attr.sclust);
             /* u32 clust = tmp_attr.sclust; */
             /* printf("clust %x\n", clust); */
-            u8 code_type = 0;
-            if ((lfn_len <= 12) && (unicode == 0)) {
-                code_type = 1;
+            u8 code_type = 1;
+            u8 *tmp_buf = lfn_buf;
+            if (lfn_buf[0] == '\\' && lfn_buf[1] == 'U') {
+                code_type = 0;
+                lfn_len -= 2;
+                tmp_buf += 2;
             }
-
-            /* printf("file name = %s\n", lfn_buf); */
-            /* put_buf(lfn_buf, lfn_len); */
 
             offset += music_func_add_one_attr_ex(buf, buf_size, offset, MUSIC_INFO_ATTR_FILE_NAME, (u8 *)&clust, sizeof(u32), lfn_len + sizeof(code_type) + sizeof(clust));
             offset += mucis_func_add_one_attr_continue(buf, buf_size, offset, MUSIC_INFO_ATTR_FILE_NAME, (u8 *)&code_type, 1);
-            offset += mucis_func_add_one_attr_continue(buf, buf_size, offset, MUSIC_INFO_ATTR_FILE_NAME, lfn_buf, lfn_len);
+            offset += mucis_func_add_one_attr_continue(buf, buf_size, offset, MUSIC_INFO_ATTR_FILE_NAME, tmp_buf, lfn_len);
             free(lfn_buf);
         }
     }

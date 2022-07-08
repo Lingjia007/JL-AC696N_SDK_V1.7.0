@@ -6,6 +6,7 @@
 
 enum {
     KEY_POWER_ON = 0x80,//从0x80开始,避免与系统默认事件冲突
+    KEY_TONE_PLAY,
     KEY_POWER_ON_HOLD,
     KEY_POWEROFF,
     KEY_POWEROFF_HOLD,
@@ -18,6 +19,7 @@ enum {
     KEY_MUSIC_FR,
     KEY_MUSIC_PLAYER_START,
     KEY_MUSIC_PLAYER_END,
+    KEY_MUSIC_PLAYER_DEC_ERR,
     KEY_MUSIC_DEVICE_TONE_END,
     KEY_MUSIC_PLAYER_QUIT,
     KEY_MUSIC_PLAYER_AUTO_NEXT,
@@ -59,6 +61,7 @@ enum {
     KEY_FM_NEXT_FREQ,
     KEY_FM_SCAN_UP,//半自动搜台
     KEY_FM_SCAN_DOWN,//半自动搜台
+    KEY_FM_DEL_STATION,//删除频道
 
 
     KEY_FM_EMITTER_MENU,
@@ -88,9 +91,13 @@ enum {
     // KEY_REVERB_GAIN_DOWN,
 
     KEY_TM_GMA_SEND,
+    KEY_APP_SEND_SPEECH_START,
     KEY_SEND_SPEECH_START,
+    KEY_SEND_SPEECH_STOP,
     KEY_AI_DEC_SUSPEND,
     KEY_AI_DEC_RESUME,
+    KEY_DUEROS_CONNECTED,
+    KEY_DUEROS_DISCONNECTED,
     KEY_DUEROS_VER,
     KEY_DUEROS_SEND,
     KEY_TWS_DUEROS_RAND_SET,
@@ -114,29 +121,6 @@ enum {
     KEY_BOX_POWER_THREE,
     KEY_BOX_POWER_FOUR,
     KEY_BOX_POWER_FIVE,
-
-#if 0
-    KEY_ELECTRIC_MODE,
-    KEY_PITCH_MODE,
-    KEY_MAGIC_MODE,
-    KEY_BOOM_MODE,
-    KEY_MIC_PRIORITY_MODE,
-    KEY_DODGE_MODE,
-    KEY_USB_MIC_CH_SWITCH,
-    KEY_TONE_huanhu,
-    KEY_TONE_ganga,
-    KEY_TONE_qiangsheng,
-    KEY_TONE_bishi,
-    KEY_TONE_chuchang,
-    KEY_TONE_feiwen,
-    KEY_TONE_xiaosheng,
-    KEY_TONE_zhangsheng,
-    KEY_TONE_guanzhu,
-    KEY_TONE_momoda,
-    KEY_TONE_zeilala,
-    KEY_TONE_feichengwurao,
-    KEY_KTV_TEST,
-#endif
 
     ///soundcard相关按键消息
     KEY_SOUNDCARD_MODE_ELECTRIC,
@@ -193,7 +177,7 @@ enum {
     KEY_HID_MODE_SWITCH,
     KEY_HID_TAKE_PICTURE,
     KEY_LINEIN_START,
-
+    MSG_HALF_SECOND,//半秒的事件
     //不会出现在按键主流程，用于不重要得其他操作
     KEY_MINOR_OPT,
 

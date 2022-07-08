@@ -20,6 +20,11 @@
 
 #define FILE_DEC_AB_REPEAT_EN		0 // AB点复读
 
+#define FILE_DEC_DEST_PLAY			0 // 指定时间播放
+
+#define FILE_DEC_SAVE_FAT_TABLE_EN  1//seek 加速， 优化ape/m4a歌曲卡音问题
+#define FILE_DEC_SAVE_FAT_TABLE_SIZE	512
+
 enum {
     FILE_DEC_STREAM_CLOSE = 0,
     FILE_DEC_STREAM_OPEN,
@@ -42,8 +47,9 @@ struct file_dec_hdl {
     void *file;				// 文件句柄
     u32 pick_flag : 1;		// 挑出数据帧发送（如MP3等)。不是输出pcm，后级不能接任何音效处理等
     u32 pcm_enc_flag : 1;	// pcm压缩成数据帧发送（如WAV等）
-    u32 read_err : 1;		// 读数出错
+    u32 read_err : 2;		// 读数出错 0:no err， 1:fat err,  2:disk err
     u32 ab_repeat_status : 3;	// AB复读状态
+    u32 wait_add : 1;
 
 #if TCFG_DEC_DECRYPT_ENABLE
     CIPHER mply_cipher;		// 解密播放
@@ -59,6 +65,10 @@ struct file_dec_hdl {
     u8 repeat_num;			// 无缝循环次数
     struct fixphase_repair_obj repair_buf;	// 无缝循环句柄
 #endif
+
+#if FILE_DEC_SAVE_FAT_TABLE_EN
+    u8	*fat_table;
+#endif//FILE_DEC_SAVE_FAT_TABLE_EN
 
     struct audio_dec_breakpoint *bp;	// 断点信息
 
@@ -85,16 +95,25 @@ struct file_decoder *file_dec_get_file_decoder_hdl(void);
 #define file_dec_get_cur_time()			file_decoder_get_cur_time(file_dec_get_file_decoder_hdl())
 #define file_dec_get_decoder_type()		file_decoder_get_decoder_type(file_dec_get_file_decoder_hdl())
 
+// 创建一个文件解码
 int file_dec_create(void *priv, void (*handler)(void *, int argc, int *argv));
+// 打开文件解码
 int file_dec_open(void *file, struct audio_dec_breakpoint *bp);
+// 关闭文件解码
 void file_dec_close();
+
+// 文件解码重新开始
 int file_dec_restart(int id);
+// 推送文件解码重新开始命令
 int file_dec_push_restart(void);
+// 获取file_dec状态
 int file_dec_get_status(void);
 
+// 设置解码数据流设置回调接口
 void file_dec_set_stream_set_hdl(struct file_dec_hdl *dec,
                                  void (*stream_handler)(void *priv, int event, struct file_dec_hdl *),
                                  void *stream_priv);
+// 获取文件解码hdl
 void *get_file_dec_hdl();
 
 #if (FILE_DEC_AB_REPEAT_EN)
@@ -104,6 +123,14 @@ int file_dec_ab_repeat_close(void);
 #define file_dec_ab_repeat_switch()
 #define file_dec_ab_repeat_close()
 #endif/*FILE_DEC_AB_REPEAT_EN*/
+
+#if (FILE_DEC_DEST_PLAY)
+int file_dec_set_start_play(u32 start_time);
+int file_dec_set_start_dest_play(u32 start_time, u32 dest_time, u32(*cb)(void *), void *cb_priv);
+#else
+#define file_dec_set_start_play(a)
+#define file_dec_set_start_dest_play(a,b,c,d)
+#endif/*FILE_DEC_DEST_PLAY*/
 
 #endif /*TCFG_APP_MUSIC_EN*/
 

@@ -512,7 +512,7 @@ DAC硬件上的连接方式,可选的配置：
 //EQ配置，使用在线EQ时，EQ文件和EQ模式无效。有EQ文件时，使能TCFG_USE_EQ_FILE,默认不用EQ模式切换功能
 #define TCFG_EQ_ENABLE                      1     //支持EQ功能,EQ总使能
 #if TCFG_EQ_ENABLE
-#define TCFG_EQ_ONLINE_ENABLE               0     //支持在线EQ调试
+#define TCFG_EQ_ONLINE_ENABLE               0     //支持在线EQ调试,sdk默认使用uart串口调试，如需使用spp调试，需使能 APP_ONLINE_DEBUG(二选一)
 #define TCFG_BT_MUSIC_EQ_ENABLE             1      //支持蓝牙音乐EQ
 #define TCFG_PHONE_EQ_ENABLE                1      //支持通话近端EQ
 #define TCFG_MUSIC_MODE_EQ_ENABLE           0     //支持音乐模式EQ
@@ -547,8 +547,16 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_ONLINE_TX_PORT					IO_PORT_DP                 //EQ调试TX口选择
 #define TCFG_ONLINE_RX_PORT					IO_PORT_DM                 //EQ调试RX口选择
 
+/*在线调试，需要打开SPP和在线调试功能*/
+#define APP_ONLINE_DEBUG                    0
+
 /***********************************非用户配置区***********************************/
 #if TCFG_EQ_ONLINE_ENABLE
+#if APP_ONLINE_DEBUG
+#undef TCFG_ONLINE_ENABLE
+#define TCFG_ONLINE_ENABLE  0
+#endif
+
 #if (TCFG_USE_EQ_FILE == 0)
 #undef TCFG_USE_EQ_FILE
 #define TCFG_USE_EQ_FILE                    1    //开在线调试时，打开使用离线配置文件宏定义
@@ -586,18 +594,20 @@ DAC硬件上的连接方式,可选的配置：
 #endif//TCFG_AEC_ENABLE
 #endif
 
+#define TCFG_REVERB_SAMPLERATE_DEFUAL (44100)
+#define MIC_EFFECT_SAMPLERATE			(16000L)
+
 #if TCFG_MIC_EFFECT_ENABLE
 #undef MIC_SamplingFrequency
 #define     MIC_SamplingFrequency         1
-#undef MIC_AUDIO_RATE_1
-#define     MIC_AUDIO_RATE_1              16000
+#undef MIC_AUDIO_RATE
+#define     MIC_AUDIO_RATE              MIC_EFFECT_SAMPLERATE
 #endif
 
 
-#define TCFG_REVERB_SAMPLERATE_DEFUAL (44100)
-
-
-#define TCFG_LOUDSPEAKER_ENABLE            DISABLE //不能与TCFG_MIC_EFFECT_ENABLE同时打开
+/*********扩音器功能使用mic_effect.c混响流程，功能选配在effect_reg.c中 ***********/
+/*********配置MIC_EFFECT_CONFIG宏定义即可********************************/
+#define TCFG_LOUDSPEAKER_ENABLE            DISABLE //扩音器功能使能
 
 //*********************************************************************************//
 //                                  g-sensor配置                                   //
@@ -615,8 +625,6 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_SYS_LVD_EN						0   //电量检测使能
 #define TCFG_POWER_ON_NEED_KEY				0	  //是否需要按按键开机配置
 #define TWFG_APP_POWERON_IGNORE_DEV         4000//上电忽略挂载设备，0时不忽略，非0则n毫秒忽略
-
-#define TCFG_PREVENT_TASK_FILL				0	// 防止task占满cpu
 
 //*********************************************************************************//
 //                                  AI配置                                       //
@@ -654,11 +662,6 @@ DAC硬件上的连接方式,可选的配置：
 #define JL_EARPHONE_APP_EN			        0
 #endif
 
-#if RCSP_UPDATE_EN
-#define APP_UPDATE_EN                       0    //需要使用APP升级的话要把该宏打开
-#else
-#define APP_UPDATE_EN                       0    //客户如需要开发自己的app升级协议需要把这个宏打开,并提供升级需要的read\seek等接口,具体请参照说明文档
-#endif
 
 //*********************************************************************************//
 //                                  蓝牙配置                                       //
@@ -725,6 +728,12 @@ DAC硬件上的连接方式,可选的配置：
 #endif
 
 
+
+#if (APP_ONLINE_DEBUG && !USER_SUPPORT_PROFILE_SPP)
+#error "NEED ENABLE USER_SUPPORT_PROFILE_SPP!!!"
+#endif
+
+
 //*********************************************************************************//
 //                                  REC 配置                                       //
 //*********************************************************************************//
@@ -776,6 +785,7 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_DEC_MIDI_ENABLE                DISABLE
 #define TCFG_DEC_G726_ENABLE                DISABLE
 #define TCFG_DEC_MTY_ENABLE					DISABLE
+#define TCFG_DEC_WTGV2_ENABLE				DISABLE
 
 
 #define TCFG_DEC_ID3_V1_ENABLE				DISABLE
@@ -813,9 +823,9 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_RTC_ENABLE						TCFG_APP_RTC_EN
 
 #if TCFG_RTC_ENABLE
-#define TCFG_USE_FAKE_RTC                   ENABLE
+#define TCFG_USE_VIRTUAL_RTC                   ENABLE
 #else
-#define TCFG_USE_FAKE_RTC                   DISABLE
+#define TCFG_USE_VIRTUAL_RTC                   DISABLE
 #endif
 
 //*********************************************************************************//
@@ -899,9 +909,12 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_HANDSHAKE_ENABLE                           DISABLE_THIS_MOUDLE //充电握手协议
 #define TCFG_TEMPERATURE_ENABLE                         ENABLE_THIS_MOUDLE  //过温充电保护使能(给充电盒充电)
 #define TCFG_CURRENT_LIMIT_ENABLE                       ENABLE_THIS_MOUDLE  //充电过流保护使能(给耳机充电)
+#define TCFG_SHORT_PROTECT_ENABLE                       DISABLE_THIS_MOUDLE //充电过程中短路保护使能(给耳机充电)
 #define TCFG_CHARGE_BOX_UI_ENABLE                       ENABLE_THIS_MOUDLE  //充电舱UI开启宏
 #define TCFG_CHARGGBOX_AUTO_SHUT_DOWN_TIME              8                   //充电仓自动休眠时间 单位秒
 #define TCFG_CHARGE_FULL_ENTER_SOFTOFF                  0                   //充电舱整机充满电后是否要进入soft power off
+#define TCFG_CHARGE_BOX_AUTO_WAKEUP  					DISABLE_THIS_MOUDLE	//充电仓休眠后可配置时间自动唤醒
+#define AUTO_WAKEUP_TIME_SEC							2592000				//默认定时一个月唤醒
 
 #define TCFG_HALL_PORT                                  IO_PORTB_03         //hall传感器的IO
 #define TCFG_CHARGEBOX_L_PORT                           IO_PORTB_05         //充电盒和左耳通信的IO口需要为高压IO
@@ -941,6 +954,13 @@ DAC硬件上的连接方式,可选的配置：
 #if TCFG_CURRENT_LIMIT_ENABLE
 #define TCFG_CURRENT_DET_IO                             IO_PORTB_06         //检测电流的IO,定义了TCFG_CURRENT_LIMIT_ENABLE才有效
 #define TCFG_CURRENT_DET_AD_CH                          AD_CH_PB6           //耳机充电电流检测AD通道
+#endif
+
+#if TCFG_SHORT_PROTECT_ENABLE
+#define TCFG_SHORT_PROTECT_IO                           IO_PORTB_07         //短路保护检测IO
+#if TCFG_LDO_DET_ENABLE && (TCFG_CHG_LDO_DET_IO == TCFG_SHORT_PROTECT_IO)
+#error "短路保护和升压检测IO冲突"
+#endif
 #endif
 
 #if TCFG_TEMPERATURE_ENABLE

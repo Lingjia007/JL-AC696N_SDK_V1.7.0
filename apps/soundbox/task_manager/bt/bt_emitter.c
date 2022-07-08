@@ -45,6 +45,7 @@
 #include "media/file_decoder.h"
 
 #include "music/music_player.h"
+#include "bt_vartual_fast_connect.h"
 
 #if TCFG_APP_BT_EN
 
@@ -71,6 +72,8 @@
 
 #define SEARCH_NAME_DEBUG      0
 
+#define HOWLING_ENABLE         0
+
 struct remote_name {
     u16 crc;
     u8 addr[6];
@@ -96,6 +99,11 @@ static u8 bt_search_busy = 0;
 static u8 search_spp_device = 0;
 static u8 emitter_dac_mute_en = 0;
 static u8 bt_emitter_start = 0;
+
+void bt_emitter_audio_set_mute(u8 mute)
+{
+    emitter_dac_mute_en = !!mute;
+}
 
 /*----------------------------------------------------------------------------*/
 /**@brief    音频数据清0
@@ -303,14 +311,22 @@ void emitter_or_receiver_switch(u8 flag)
     }
     while (hci_standard_connect_check() == 0x80) {
         //wait profile connect ok;
-        if (get_curr_channel_state()) {
-            break;
+        if (bt_user_priv_var.emitter_or_receiver == BT_EMITTER_EN) {   ///蓝牙发射器
+            r_printf("cur_ch:0x%x", get_emitter_curr_channel_state());
+            if (get_emitter_curr_channel_state()) {
+                break;
+            }
+        } else {
+            r_printf("cur_ch:0x%x", get_curr_channel_state());
+            if (get_curr_channel_state()) {
+                break;
+            }
         }
         os_time_dly(10);
     }
 
     ////断开链接
-    if (get_curr_channel_state() != 0) {
+    if ((get_curr_channel_state() != 0) || (get_emitter_curr_channel_state() != 0)) {
         user_send_cmd_prepare(USER_CTRL_POWER_OFF, 0, NULL);
     } else {
         if (hci_standard_connect_check()) {
@@ -337,17 +353,21 @@ void emitter_or_receiver_switch(u8 flag)
 #if (USER_SUPPORT_PROFILE_HFP_AG==1)
         hfp_ag_buf_init(NULL, 0, 1);
 #endif
+#if TCFG_VIRTUAL_FAST_CONNECT_FOR_EMITTER
+        bt_virtual_fast_connect_poweron(BT_EMITTER_EN);
+#else
         ////开启搜索设备
         if (connect_last_device_from_vm()) {
             log_info("start connect device vm addr\n");
         } else {
             bt_search_device();
         }
+#endif
     } else if (flag == BT_RECEIVER_EN) {  ///蓝牙接收
         bredr_bulk_change(1);
         ////切换样机状态
         __set_emitter_enable_flag(0);
-        emitter_media_source(1, 0);
+        emitter_media_source(NULL, 1, 0);
         hci_cancel_inquiry();
         a2dp_source_init(NULL, 0, 0);
 #if (USER_SUPPORT_PROFILE_HFP_AG==1)
@@ -837,7 +857,7 @@ void emitter_open(u8 source)
         return;
     }
     emitter_info.media_source = source;
-    __emitter_send_media_toggle(1);
+    __emitter_send_media_toggle(NULL, 1);
 }
 
 void emitter_close(u8 source)
@@ -848,7 +868,7 @@ void emitter_close(u8 source)
     emitter_info.source_record &= ~source;
     if (emitter_info.media_source == source) {
         emitter_info.media_source = 0/*EMITTER_SOURCE_NULL*/;
-        __emitter_send_media_toggle(0);
+        __emitter_send_media_toggle(NULL, 0);
         //emitter_media_source_next();
     }
     while (bt_emitter_stu_get()) {
@@ -864,7 +884,7 @@ void emitter_close(u8 source)
    @note
 */
 /*----------------------------------------------------------------------------*/
-void emitter_media_source(u8 source, u8 en)
+void emitter_media_source(u8 *addr, u8 source, u8 en)
 {
     if (en) {
         /*关闭当前的source通道*/
@@ -882,7 +902,7 @@ void emitter_media_source(u8 source, u8 en)
             return;
         }
         emitter_info.media_source = source;
-        __emitter_send_media_toggle(1);
+        __emitter_send_media_toggle(NULL, 1);
     } else {
         if (music_player_get_play_status() == FILE_DEC_STATUS_PLAY) {
             music_player_pp();
@@ -890,7 +910,7 @@ void emitter_media_source(u8 source, u8 en)
         emitter_info.source_record &= ~source;
         if (emitter_info.media_source == source) {
             emitter_info.media_source = 0/*EMITTER_SOURCE_NULL*/;
-            __emitter_send_media_toggle(0);
+            __emitter_send_media_toggle(NULL, 0);
             //emitter_media_source_next();
         }
         if ((true == app_check_curr_task(APP_MUSIC_TASK))) {
@@ -906,13 +926,13 @@ u8 bt_emitter_stu_get(void)
 {
     return audio_sbc_enc_is_work();//bt_emitter_on;
 }
-u8 bt_emitter_stu_set(u8 on)
+u8 bt_emitter_stu_set(u8 *addr, u8 on)
 {
     if (bt_user_priv_var.emitter_or_receiver != BT_EMITTER_EN) {
         return 0;
     }
     if (!(get_emitter_curr_channel_state() & A2DP_SRC_CH)) {
-        emitter_media_source(1, 0);
+        emitter_media_source(NULL, 1, 0);
         return 0;
     }
     log_debug("total con dev:%d ", get_total_connect_dev());
@@ -920,7 +940,7 @@ u8 bt_emitter_stu_set(u8 on)
         on = 0;
     }
     /* bt_emitter_on = on; */
-    emitter_media_source(1, on);
+    emitter_media_source(NULL, 1, on);
     return on;
 }
 
@@ -937,7 +957,7 @@ u8 bt_emitter_pp(u8 pp)
     if (!(get_emitter_curr_channel_state() & A2DP_SRC_CH)) {
         return 0;
     }
-    return bt_emitter_stu_set(pp);
+    return bt_emitter_stu_set(NULL, pp);
 }
 
 
@@ -976,6 +996,7 @@ struct bt_emitter_mic_dec_hdl {
     u32 lost;
     u32 cbuf_use_max;
     u8 skip_cnt; //用来丢掉刚开mic时的前几包异常数据
+    void *p_howling_hdl; //啸叫抑制句柄
 };
 
 static struct bt_emitter_mic_dec_hdl *bt_emitter_mic_dec = NULL;
@@ -993,7 +1014,11 @@ static void adc_mic_output_handler(void *priv, s16 *data, int len)
         dec->skip_cnt--;
         memset(data, 0, len);
     }
-
+#if HOWLING_ENABLE
+    if (dec->p_howling_hdl) {
+        run_howling(dec->p_howling_hdl, data, data, len / 2);
+    }
+#endif
     int wlen = cbuf_write(&dec->cbuf, data, len);
     if (wlen != len) {
         dec->lost++;
@@ -1074,7 +1099,10 @@ int bt_emitter_mic_dec_start()
 
     bt_emitter_set_vol(app_var.music_volume);
     audio_sbc_enc_reset_buf(1);
-
+    //
+#if HOWLING_ENABLE
+    dec->p_howling_hdl = open_howling(NULL, dec->pcm_dec.sample_rate, 0, 1);
+#endif
     // 打开mic驱动
     audio_adc_mic_open(&dec->mic_ch, AUDIO_ADC_MIC_CH, &adc_hdl);
     audio_adc_mic_set_sample_rate(&dec->mic_ch, dec->pcm_dec.sample_rate);
@@ -1144,7 +1172,11 @@ static void __bt_emitter_mic_dec_close(void)
         bt_emitter_mic_dec->start = 0;
 
         pcm_decoder_close(&bt_emitter_mic_dec->pcm_dec);
-
+#if HOWLING_ENABLE
+        if (bt_emitter_mic_dec->p_howling_hdl) {
+            close_howling(bt_emitter_mic_dec->p_howling_hdl);
+        }
+#endif
         bt_emitter_mic_dec->mic_start = 0;
         audio_adc_mic_close(&bt_emitter_mic_dec->mic_ch);
         audio_adc_del_output_handler(&adc_hdl, &bt_emitter_mic_dec->adc_output);
@@ -1425,7 +1457,7 @@ void bredr_ag_hfp_open_and_close()
 }
 #else
 
-void emitter_media_source(u8 source, u8 en)
+void emitter_media_source(u8 *addr, u8 source, u8 en)
 {
 
 }

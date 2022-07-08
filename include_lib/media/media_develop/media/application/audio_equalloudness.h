@@ -1,10 +1,10 @@
 
 #ifndef _AUDIO_LOUDNESS_API_H_
 #define _AUDIO_LOUDNESS_API_H_
+
+#include "system/includes.h"
+#include "media/includes.h"
 #include "equalloudness/loudness_api.h"
-// #include "application/audio_config.h"
-#include "math.h"
-#include "stdlib.h"
 
 typedef struct _equalloudness_open_parm {
     u16 sr;               //采样率
@@ -20,26 +20,23 @@ typedef struct _equalloudness_update_parm {
 
 
 typedef struct _equalloudness_hdl {
-    void *work_buf;
-    OS_MUTEX mutex;
+    void *work_buf;       //软件等响度 运行句柄及buf
+    OS_MUTEX mutex;       //互斥锁
 
     /*输出的偏移*/
-    u32 out_buf_size;
-    s16 *out_buf;
-    u32 out_points;
-    u32 out_total;
+    u32 out_buf_size;     //输出buf大小
+    s16 *out_buf;         //输出buf地址
+    u32 out_points;       //当前已输出的点数
+    u32 out_total;        //输出buf总点数
 
-    /*输入的缓冲*/
-    void *buf;
-    cbuffer_t cbuf;
-    u8 init_ok: 1;
-    u8 prev_vol;
+    void *buf;            //输入buf
+    cbuffer_t cbuf;       //软件等响度，每次处理固定长度的数据，此处使用cbuf管理输入
+    u8 init_ok: 1;        //是否初始化完成
+    u8 prev_vol;          //记录当前数据流入的数字音量
 
-    equalloudness_open_parm o_parm;
+    equalloudness_open_parm o_parm;   //打开时，传入参数
 
-    // int process_len;
     struct audio_stream_entry entry;	// 音频流入口
-
 } equal_loudness_hdl;
 
 /*----------------------------------------------------------------------------*/
@@ -66,7 +63,6 @@ int audio_equal_loudness_parm_update(equal_loudness_hdl *_hdl, u32 cmd, equallou
    @note
 */
 /*----------------------------------------------------------------------------*/
-
 int audio_equal_loudness_close(equal_loudness_hdl *_hdl);
 #endif
 

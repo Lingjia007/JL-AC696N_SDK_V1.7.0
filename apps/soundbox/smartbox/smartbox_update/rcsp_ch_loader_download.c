@@ -7,6 +7,7 @@
 #include "smartbox_update.h"
 #include "JL_rcsp_protocol.h"
 #include "classic/tws_api.h"
+#include "os/os_api.h"
 
 #include <string.h>
 
@@ -20,21 +21,10 @@
 
 #if (SMART_BOX_EN)
 
-#if 0//UPDATE_SEAGNMENT_EN
-#pragma bss_seg(	".update_bss")
-//#pragma data_seg(	".update_data")
-#pragma const_seg(	".update_const")
-#pragma code_seg(	".update_code")
-#endif
-
-#define LMP_CH_UPDATE_DEBUG_EN	1
-#if LMP_CH_UPDATE_DEBUG_EN
-#define deg_puts	puts
-#define deg_printf	printf
-#else
-#define deg_puts(...)
-#define deg_printf(...)
-#endif
+#define LOG_TAG "[RCSP-UPDATE]"
+#define LOG_INFO_ENABLE
+#define LOG_ERROR_ENABLE
+#include "system/debug.h"
 
 typedef enum __DEVICE_REFRESH_FW_STATUS {
     DEVICE_UPDATE_STA_SUCCESS = 0,      //升级成功(default)
@@ -60,7 +50,7 @@ typedef struct _rcsp_update_param_t {
     u32 need_rx_len;
     u8 *read_buf;
     void (*resume_hdl)(void *priv);
-    void (*sleep_hdl)(void *priv);
+    int (*sleep_hdl)(void *priv);
     u32(*data_send_hdl)(void *priv, u32 offset, u16 len);
     u32(*send_update_status_hdl)(void *priv, u8 state);
     u32 file_offset;
@@ -160,7 +150,7 @@ __RETRY:
 
 u16 rcsp_f_open(void)
 {
-    deg_puts(">>>rcsp_f_open\n");
+    log_info(">>>rcsp_f_open\n");
     __this->file_offset = 0;
     __this->seek_type = BT_SEEK_SET;
     return 1;
@@ -227,14 +217,20 @@ static u16 rcsp_f_stop(u8 err)
     /* bt_updata_clr_flag(updata_start);    //clr flag */
 
     err = update_result_handle(err);
-    deg_puts(">>>rcsp_stop\n");
+    log_info(">>>rcsp_stop\n");
     __this->state = UPDATA_STOP;
 
-    __this->data_send_hdl(NULL, 0, 0);
+    if (__this->data_send_hdl) {
+        __this->data_send_hdl(NULL, 0, 0);
+    }
 
     while (!(0 == __this->state)) {
-        if (__this->sleep_hdl) {
-            __this->sleep_hdl(NULL);
+        if (__this->sleep_hdl && get_rcsp_connect_status()) {
+            if (__this->sleep_hdl(NULL) == OS_TIMEOUT) {
+                break;
+            }
+        } else {
+            break;
         }
     }
 
@@ -270,7 +266,7 @@ static int rcsp_notify_update_content_size(void *priv, u32 size)
 
     user_change_ble_conn_param(0);
 
-    deg_printf("send content_size:%x\n", size);
+    log_info("send content_size:%x\n", size);
     err = JL_CMD_send(JL_OPCODE_NOTIFY_UPDATE_CONENT_SIZE, data, sizeof(data), JL_NEED_RESPOND);
 
     return err;
@@ -278,9 +274,9 @@ static int rcsp_notify_update_content_size(void *priv, u32 size)
 
 void rcsp_update_handle(u8 state, void *buf, int len)
 {
-    /* deg_puts("R"); */
+    /* log_info("R"); */
     if (state != __this->state) {
-        deg_puts(">>>rcsp state err\n");
+        log_error(">>>rcsp state err\n");
         return;
     }
 
@@ -324,7 +320,7 @@ void rcsp_update_data_api_register(u32(*data_send_hdl)(void *priv, u32 offset, u
 
 void rcsp_ch_update_init(void (*resume_hdl)(void *priv), int (*sleep_hdl)(void *priv))
 {
-    deg_puts("------------rcsp_ch_update_init\n");
+    log_info("------------rcsp_ch_update_init\n");
 
     rcsp_update_resume_hdl_register(resume_hdl, sleep_hdl);
     //register_receive_fw_update_block_handle(rcsp_updata_handle);
@@ -358,6 +354,33 @@ const update_op_api_t rcsp_tws_update_op = {
 };
 #endif
 
+extern void set_jl_update_flag(u8 flag);
+static void rcsp_update_state_cbk(int type, u32 state, void *priv)
+{
+    update_ret_code_t *ret_code = (update_ret_code_t *)priv;
+    if (ret_code) {
+        log_info("state:%x err:%x\n", ret_code->stu, ret_code->err_code);
+    }
+    switch (state) {
+    case UPDATE_CH_EXIT:
+        if (UPDATE_DUAL_BANK_IS_SUPPORT()) {
+            if ((0 == ret_code->stu) && (0 == ret_code->err_code)) {
+                set_jl_update_flag(1);
+                log_info(">>>rcsp update succ\n");
+                update_result_set(UPDATA_SUCC);
+
+            } else {
+                update_result_set(UPDATA_DEV_ERR);
+                log_info(">>>rcsp update succ\n");
+            }
+        } else {
+            if ((0 == ret_code->stu) && (0 == ret_code->err_code)) {
+                set_jl_update_flag(1);
+            }
+        }
+        break;
+    }
+}
 
 void rcsp_update_loader_download_init(int update_type, void (*result_cbk)(void *priv, u8 type, u8 cmd))
 {
@@ -374,11 +397,13 @@ void rcsp_update_loader_download_init(int update_type, void (*result_cbk)(void *
     } else
 #endif
     {
-        app_update_loader_downloader_init(
-            update_type,
-            result_cbk,
-            NULL,
-            &rcsp_update_op);
+        update_mode_info_t info = {
+            .type = update_type,
+            .state_cbk = rcsp_update_state_cbk,
+            .p_op_api = &rcsp_update_op,
+            .task_en = 1,
+        };
+        app_active_update_task_init(&info);
     }
 
 }

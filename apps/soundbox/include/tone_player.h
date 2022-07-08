@@ -1,3 +1,14 @@
+/*
+ ****************************************************************
+ *File : tone_player.h
+ *Note : 当使用某一格式的解码作为提示音时，该格式不能使用overlay,
+ *     可以在sdk_ld.c中或者编译生成的sdk.map中检查一下是否有overlay，
+ *     例如使用mp3作为提示音，在sdk.map中查看overlay_mp3，如果其中有mem数据，
+ *     可以在lib_media_config.c中把config_mp3_dec_use_malloc置1，
+ *     如果是其中有代码，则需要在sdk_ld.c中把对应代码段放入.text段中
+ *       另外，如果是用作叠加的提示音，不要使用msbc等蓝牙用的音频（有冲突）
+ ****************************************************************
+ */
 #ifndef _TONE_PLAYER_
 #define _TONE_PLAYER_
 
@@ -50,6 +61,7 @@ enum {
     IDEX_TONE_RECORD,
     IDEX_TONE_UDISK,
     IDEX_TONE_SD,
+    IDEX_TONE_SPEECH_START,
 
     IDEX_TONE_NONE = 0xFF,
 };
@@ -149,7 +161,7 @@ int tone_get_status();
 int tone_play_by_path(const char *name, u8 preemption);
 
 int tone_dec_wait_stop(u32 timeout_ms);
-
+int tone_play_pp(void);
 // 按序列号播放提示音
 int tone_play_with_callback_by_index(u8 index, // 序列号
                                      u8 preemption, // 打断标记
@@ -171,9 +183,25 @@ int tone_play_with_callback_by_list(const char **list, // 文件名列表
                                     void *evt_priv // 事件回调私有句柄
                                    );
 
+// 按键提示音初始化
 int audio_key_tone_init(void);
+// 注销按键提示音播放
 void audio_key_tone_destroy(void);
 
+// 播放正弦波数组
+int audio_key_tone_play_sin(struct audio_sin_param *sin, u8 sin_num, u8 preemption);
+// 播放文件
+int audio_key_tone_play_name(const char *name, u8 preemption);
+// 按序号播放文件 // 使用key_tone_index[]数组
+int audio_key_tone_play_index(u8 index, u8 preemption);
+// 按键提示音播放 // 默认播放数组中第一个
 void audio_key_tone_play(void);
+
+// 检测按键提示音是否在播放
+int audio_key_tone_is_play(void);
+
+// 设置按键提示音的音量
+void audio_key_tone_digvol_set(u8 volume);
+
 
 #endif

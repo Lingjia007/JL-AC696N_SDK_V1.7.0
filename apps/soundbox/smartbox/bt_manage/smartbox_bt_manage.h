@@ -27,6 +27,7 @@ enum RCSP_MSG_T {
     MSG_JL_UPDATE_MUSIC_PLAYER_TIME_TEMER,
     MSG_JL_UPDAET_ADV_STATE_INFO,
     MSG_JL_REBOOT_DEV,
+    MSG_JL_USER_SPP_BLE_STATE,
 };
 
 int smartbox_soundbox_state_init();

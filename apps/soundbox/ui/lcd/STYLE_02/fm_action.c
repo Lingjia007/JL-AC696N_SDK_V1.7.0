@@ -19,7 +19,8 @@
 
 
 
-#if (TCFG_SPI_LCD_ENABLE)
+
+#if (TCFG_UI_ENABLE&&(CONFIG_UI_STYLE == STYLE_JL_SOUNDBOX))
 #if (TCFG_APP_FM_EN)
 
 #define STYLE_NAME  JL
@@ -139,6 +140,9 @@ static int fm_layout_onkey(void *ctr, struct element_key_event *e)
 {
     printf("fm_layout_onkey %d\n", e->value);
     switch (e->value) {
+    case KEY_OK:
+        app_task_put_key_msg(KEY_MUSIC_PP, 0);
+        break;
     case KEY_MENU:
         if (ui_get_disp_status_by_id(FM_MENU_LAYOUT) <= 0) {
             printf("FM_MENU_LAYOUT\n");
@@ -146,10 +150,10 @@ static int fm_layout_onkey(void *ctr, struct element_key_event *e)
         }
         break;
     case KEY_UP:
-        app_task_put_key_msg(KEY_FM_PREV_FREQ, 0);
+        app_task_put_key_msg(KEY_FM_PREV_STATION, 0);
         break;
     case KEY_DOWN:
-        app_task_put_key_msg(KEY_FM_NEXT_FREQ, 0);
+        app_task_put_key_msg(KEY_FM_NEXT_STATION, 0);
         break;
     case KEY_VOLUME_INC:
     case KEY_VOLUME_DEC:
@@ -198,7 +202,7 @@ static int fm_menu_list_onkey(void *ctr, struct element_key_event *e)
             ui_hide(FM_MENU_LAYOUT);
             break;
         case 1:
-            /* fm_server_msg_post(FM_DEL_FREQ); */
+            app_task_put_key_msg(KEY_FM_DEL_STATION, 0);
             ui_hide(FM_MENU_LAYOUT);
             break;
         case 2:
@@ -247,8 +251,6 @@ static int fm_vol_layout_onkey(void *ctr, struct element_key_event *e)
     case KEY_MENU:
         break;
     case KEY_UP:
-    case KEY_DOWN:
-        break;
     case KEY_VOLUME_INC:
         fm_volume_up();
         vol = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);
@@ -257,6 +259,7 @@ static int fm_vol_layout_onkey(void *ctr, struct element_key_event *e)
         num.number[0] = vol;
         ui_number_update_by_id(FM_VOL_NUM, &num);
         break;
+    case KEY_DOWN:
     case KEY_VOLUME_DEC:
         fm_volume_down();
         vol = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);

@@ -2,6 +2,7 @@
 #include "ui/lyrics.h"
 #include "system/fs/fs.h"
 #include "app_config.h"
+#include "ui/ui_style.h"
 
 #if (TCFG_LRC_LYRICS_ENABLE)
 
@@ -202,22 +203,49 @@ bool lrc_analysis_api(FILE *file, FILE **newFile)
         return false;
     }
 }
-
-bool lrc_ui_show(int text_id, u8 encode_type, u8 *buf, int len)
+/*----------------------------------------------------------------------------*/
+/**@brief  歌词显示，默认显示两行
+   @param  lrc_show_flag:滚动显示标志 lrc_update:显示下一条歌词内容标志
+   @return true--成功
+   @note   可以根据xi需要修改该函数的实现方法
+ */
+/*----------------------------------------------------------------------------*/
+bool lrc_ui_show(int text_id, u8 encode_type, u8 *buf, int len, u8 lrc_show_flag, u8 lrc_update)
 {
-    if (LRC_UTF16_S == encode_type) {
-        ui_text_set_textw_by_id(text_id, buf, len, FONT_ENDIAN_SMALL, FONT_DEFAULT);
-    } else if (LRC_UTF16_B == encode_type) {
-        ui_text_set_textw_by_id(text_id, buf, len, FONT_ENDIAN_BIG, FONT_DEFAULT);
-    } else if (LRC_UTF8 == encode_type) {
-        ui_text_set_textw_by_id(text_id, buf, len, FONT_ENDIAN_SMALL, FONT_DEFAULT | FONT_SHOW_MULTI_LINE);
-        /* disp_txt.flags = UNICODE_LE;//UNICODE_BE;//ANSI; */
-    } else {
-        ui_text_set_text_by_id(text_id, buf, len, FONT_DEFAULT);
+#if(CONFIG_UI_STYLE == STYLE_JL_SOUNDBOX)
+    static int disp_len = 0;
+    static u8 lrc_showbytes = 0;
+    static u8 offset = 0;
+    if (lrc_update) {
+        disp_len = len;
+        lrc_showbytes = 0;
+        offset = 0;
+        ui_text_set_text_by_id(LRC_TEXT_ID_SEC, "", 16, FONT_DEFAULT);
     }
+    if (lrc_show_flag == 1) {
+        if (LRC_UTF16_S == encode_type) {
+            lrc_showbytes =  ui_text_set_textw_by_id(LRC_TEXT_ID_FIR, buf + offset, disp_len, FONT_ENDIAN_SMALL, FONT_DEFAULT);
+        } else if (LRC_UTF16_B == encode_type) {
+            lrc_showbytes = ui_text_set_textw_by_id(LRC_TEXT_ID_FIR, buf + offset, disp_len, FONT_ENDIAN_BIG, FONT_DEFAULT);
+        } else if (LRC_UTF8 == encode_type) {
+            lrc_showbytes = ui_text_set_textw_by_id(LRC_TEXT_ID_FIR, buf + offset, disp_len, FONT_ENDIAN_SMALL, FONT_DEFAULT | FONT_SHOW_MULTI_LINE);
+        } else {
+            lrc_showbytes = ui_text_set_text_by_id(LRC_TEXT_ID_FIR,  buf + offset, disp_len, FONT_DEFAULT);
+        }
+        offset += lrc_showbytes;
+        if (LRC_UTF16_S == encode_type) {
+            lrc_showbytes = ui_text_set_textw_by_id(LRC_TEXT_ID_SEC, buf + offset, disp_len, FONT_ENDIAN_SMALL, FONT_DEFAULT);
+        } else if (LRC_UTF16_B == encode_type) {
+            lrc_showbytes = ui_text_set_textw_by_id(LRC_TEXT_ID_SEC, buf + offset, disp_len, FONT_ENDIAN_BIG, FONT_DEFAULT);
+        } else if (LRC_UTF8 == encode_type) {
+            lrc_showbytes = ui_text_set_textw_by_id(LRC_TEXT_ID_SEC, buf + offset, disp_len, FONT_ENDIAN_SMALL, FONT_DEFAULT | FONT_SHOW_MULTI_LINE);
+        } else {
+            lrc_showbytes = ui_text_set_text_by_id(LRC_TEXT_ID_SEC,  buf + offset, disp_len, FONT_DEFAULT);
+        }
+    }
+#endif
     return true;
 }
-
 
 #endif //TCFG_LRC_LYRICS_ENABLE
 

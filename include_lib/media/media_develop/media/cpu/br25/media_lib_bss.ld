@@ -15,6 +15,8 @@
 		*(.g729_bss)
 		*(.g726_bss)
 		*(.wtg_dec_bss)
+		*(.wtgv2_bss)
+		*(.wtgv2dec_bss)
 		*(.mp3_bss)
 		*(.mp3_dec_bss)
 		*(.msbc_bss)
@@ -114,6 +116,7 @@
 		*(.iic_bss)
 		*(.mic_cap_bss)
 		*(.sbc_hwaccel_bss)
+		*(.resample_fastcal_bss)
         media_bss_end = .;
 
 

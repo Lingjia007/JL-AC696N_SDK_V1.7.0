@@ -87,7 +87,7 @@ static void record_mic_start(void)
     fmt.cut_tail_time = 300;            //录音文件去尾时间,单位ms
     fmt.limit_size = 3000;              //录音文件大小最小限制， 单位byte
     fmt.gain = 8;
-#if (TCFG_MIC_EFFECT_ENABLE)
+#if (TCFG_MIC_EFFECT_ENABLE && (RECORDER_MIX_EN == 0))
     fmt.sample_rate = 16000;            //采样率：8000，16000，32000，44100
     fmt.source = ENCODE_SOURCE_MIX;     //录音输入源
 #else
@@ -113,6 +113,7 @@ static void record_mic_stop(void)
 {
     recorder_encode_stop();
 }
+
 //*----------------------------------------------------------------------------*/
 /**@brief    mic 录音与回放切换
    @param    无
@@ -190,7 +191,6 @@ static int record_key_event_opr(struct sys_event *event)
         ret = true;
         break;
 #endif
-
     default:
         break;
     }

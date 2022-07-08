@@ -69,10 +69,6 @@ char *dev_manager_get_rec_logo(struct __dev *dev);
 char *dev_manager_get_root_path(struct __dev *dev);
 //dev_manager获取指定逻辑盘符的设备的文件系统根目录
 char *dev_manager_get_root_path_by_logo(char *logo);
-//dev_manager获取指定设备节点的文件浏览文件系统根目录
-char *dev_manager_get_bs_root_path(struct __dev *dev);
-//dev_manager获取指定逻辑盘符的设备的文件浏览文件系统根目录
-char *dev_manager_get_bs_root_path_by_logo(char *logo);
 //dev_manager通过设备节点获取设备mount信息
 struct imount *dev_manager_get_mount_hdl(struct __dev *dev);
 //dev_manager通过设备节点检查设备是否在线

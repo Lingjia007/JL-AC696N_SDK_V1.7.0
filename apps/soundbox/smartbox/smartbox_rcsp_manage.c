@@ -16,6 +16,7 @@
 #include "smartbox_music_info_setting.h"
 #include "smartbox_update.h"
 #include "JL_rcsp_protocol.h"
+#include "file_transfer.h"
 
 #if SMART_BOX_EN
 
@@ -26,6 +27,9 @@
 /* #define LOG_DUMP_ENABLE */
 #define LOG_CLI_ENABLE
 #include "debug.h"
+
+extern u8 check_le_pakcet_sent_finish_flag(void);
+static void smartbox_user_state_handler(u8 *param, u8 param_len);
 
 u8 get_rcsp_connect_status(void)
 {
@@ -65,7 +69,6 @@ void JL_rcsp_event_to_user(u32 type, u8 event, u8 *msg, u8 size)
     sys_event_notify(&e);
 }
 
-extern u8 check_le_pakcet_sent_finish_flag(void);
 static void wait_response_and_disconn_ble(void *priv)
 {
     JL_rcsp_event_to_user(DEVICE_EVENT_FROM_RCSP, MSG_JL_SWITCH_DEVICE, NULL, 0);
@@ -99,6 +102,9 @@ int JL_rcsp_event_handler(struct rcsp_event *rcsp)
                 wait_response_timeout = sys_timeout_add(NULL, wait_response_and_disconn_ble, 100);
             }
         }
+        break;
+    case MSG_JL_USER_SPP_BLE_STATE:
+        smartbox_user_state_handler(rcsp->args, rcsp->size);
         break;
 #if RCSP_ADV_MUSIC_INFO_ENABLE
     case MSG_JL_UPDATE_PLAYER_TIME:
@@ -141,7 +147,25 @@ int JL_rcsp_event_handler(struct rcsp_event *rcsp)
     return ret;
 }
 
-static void rcsp_user_event_ble_handler(ble_state_e ble_status)
+static void smartbox_rcsp_disconnect(void)
+{
+    file_transfer_close();
+}
+
+static void smartbox_rcsp_connect(void)
+{
+
+}
+
+static void smartbox_user_state_event(u8 opcode, u8 state)
+{
+    u8 data[2] = {0};
+    data[0]	= opcode;
+    data[1]	= state;
+    JL_rcsp_event_to_user(DEVICE_EVENT_FROM_RCSP, MSG_JL_USER_SPP_BLE_STATE, data, sizeof(data));
+}
+
+static void rcsp_user_event_ble_handler(ble_state_e ble_status, u8 flag)
 {
     switch (ble_status) {
     case BLE_ST_IDLE:
@@ -152,6 +176,11 @@ static void rcsp_user_event_ble_handler(ble_state_e ble_status)
 #endif
         break;
     case BLE_ST_CONNECT:
+        if (flag) {
+            smartbox_user_state_event(BT_3TH_EVENT_COMMON_BLE_STATUS, BLE_ST_CONNECT);
+            break;
+        }
+        smartbox_rcsp_connect();
 #if (RCSP_ADV_FIND_DEVICE_ENABLE)
         printf("smartbox_find_device_reset\n");
         extern void smartbox_find_device_reset(void);
@@ -162,19 +191,31 @@ static void rcsp_user_event_ble_handler(ble_state_e ble_status)
 #endif
         break;
     case BLE_ST_DISCONN:
+        if (flag) {
+            smartbox_user_state_event(BT_3TH_EVENT_COMMON_BLE_STATUS, BLE_ST_DISCONN);
+            break;
+        }
+        smartbox_rcsp_disconnect();
 #if RCSP_UPDATE_EN
-        bt_ble_adv_enable(0);
+        if (get_jl_update_flag()) {
+            bt_ble_adv_enable(0);
+        }
 #endif
         break;
     }
 }
 
-static void rcsp_user_event_spp_handler(u8 spp_status)
+static void rcsp_user_event_spp_handler(u8 spp_status, u8 flag)
 {
     switch (spp_status) {
     case 0:
         break;
     case 1:
+        if (flag) {
+            smartbox_user_state_event(BT_3TH_EVENT_COMMON_SPP_STATUS, spp_status);
+            break;
+        }
+        smartbox_rcsp_connect();
 #if (0 == BT_CONNECTION_VERIFY)
         JL_rcsp_auth_reset();
 #endif
@@ -185,6 +226,11 @@ static void rcsp_user_event_spp_handler(u8 spp_status)
 #endif
         break;
     default:
+        if (flag) {
+            smartbox_user_state_event(BT_3TH_EVENT_COMMON_SPP_STATUS, spp_status);
+            break;
+        }
+        smartbox_rcsp_disconnect();
 #if RCSP_ADV_MUSIC_INFO_ENABLE
         stop_get_music_timer(1);
 #endif
@@ -207,6 +253,20 @@ static void rcsp_user_event_select_handler(void)
 #endif
 }
 
+static void smartbox_user_state_handler(u8 *param, u8 param_len)
+{
+    u8 opcode = param[0];
+    u8 state = param[1];
+    switch (opcode) {
+    case BT_3TH_EVENT_COMMON_BLE_STATUS:
+        rcsp_user_event_ble_handler((ble_state_e)state, 0);
+        break;
+    case BT_3TH_EVENT_COMMON_SPP_STATUS:
+        rcsp_user_event_spp_handler(state, 0);
+        break;
+    }
+}
+
 void rcsp_user_event_handler(u16 opcode, u8 *data, int size)
 {
     ble_state_e ble_status;
@@ -215,12 +275,12 @@ void rcsp_user_event_handler(u16 opcode, u8 *data, int size)
     switch (opcode) {
     case BT_3TH_EVENT_COMMON_BLE_STATUS:
         ble_status = data[0];
-        rcsp_user_event_ble_handler(ble_status);
+        rcsp_user_event_ble_handler(ble_status, 1);
         break;
 
     case BT_3TH_EVENT_COMMON_SPP_STATUS:
         spp_status = data[0];
-        rcsp_user_event_spp_handler(spp_status);
+        rcsp_user_event_spp_handler(spp_status, 1);
         break;
 
     case BT_3TH_EVENT_RCSP_DEV_SELECT:

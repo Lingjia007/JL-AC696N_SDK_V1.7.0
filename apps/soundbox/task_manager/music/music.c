@@ -45,6 +45,7 @@
 
 #if TCFG_APP_MUSIC_EN
 
+static u8 music_idle_flag = 1;
 
 ///模式参数结构体
 struct __music_task_parm {
@@ -68,10 +69,6 @@ struct __music music_hdl;
 
 static struct __breakpoint *breakpoint = NULL;
 
-#if (TCFG_PREVENT_TASK_FILL)
-extern struct prevent_task_fill *prevent_fill;
-static int music_task_pend_to = portMAX_DELAY;
-#endif
 
 static void music_player_play_start(void);
 
@@ -140,11 +137,53 @@ u16    music_file_name_len = 0;
 
 const char *music_file_get_cur_name(int *len, int *is_unicode)
 {
-
-    int unicode = fget_name_type(music_file_name, music_file_name_len);
-    *is_unicode = unicode ;
+    if (music_file_name[0] == '\\' && music_file_name[1] == 'U') {
+        *is_unicode = 1 ;
+        *len = music_file_name_len - 2;
+        return (const char *)(music_file_name + 2);
+    }
+    *is_unicode = 0 ;
     *len = music_file_name_len;
     return (const char *)music_file_name;
+}
+
+
+static void music_set_dev_sync_mode(char *logo, u8 mode)
+{
+    if (logo) {
+        struct imount *mount_hdl = NULL;
+        u8 async_mode  = mode;
+
+        if ((!memcmp(logo, "udisk0", strlen("udisk0")))
+            || (!memcmp(logo, "udisk0_rec", strlen("udisk0_rec")))) {
+            struct file_dec_hdl *dec = get_file_dec_hdl();
+            if (dec) {
+                mount_hdl = dev_manager_get_mount_hdl(dev_manager_find_spec(logo, 0));
+                if (mount_hdl) {
+                    if (dec->file_dec.decoder.dec_ops->coding_type == AUDIO_CODING_APE
+                        || dec->file_dec.decoder.dec_ops->coding_type == AUDIO_CODING_FLAC
+                        || dec->file_dec.decoder.dec_ops->coding_type == AUDIO_CODING_DTS
+                        || dec->file_dec.decoder.dec_ops->coding_type == AUDIO_CODING_WAV) {
+                        ///指定解码格式开启该功能
+                        dev_ioctl(mount_hdl->dev.fd, IOCTL_SET_ASYNC_MODE, (u32)async_mode);
+                    } else {
+                        ///不指定的解码格式不开启
+                        async_mode = 0;
+                        dev_ioctl(mount_hdl->dev.fd, IOCTL_SET_ASYNC_MODE, (u32)async_mode);
+                    }
+                    printf("udisk, set usb ASYNC = %d\n", async_mode);
+                }
+            }
+        } else {
+            //不是udisk, 如果udisk在线， 将udisk设置成非AYSNC_MODE
+            mount_hdl = dev_manager_get_mount_hdl(dev_manager_find_spec("udisk0", 0));
+            if (mount_hdl) {
+                async_mode = 0;
+                printf("not udisk, set usb ASYNC = 0\n");
+                dev_ioctl(mount_hdl->dev.fd, IOCTL_SET_ASYNC_MODE, (u32)async_mode);
+            }
+        }
+    }
 }
 
 
@@ -158,6 +197,10 @@ const char *music_file_get_cur_name(int *len, int *is_unicode)
 static void music_player_play_success(void *priv, int parm)
 {
     char *logo = music_player_get_dev_cur();
+
+    //使能usb预读功能
+    music_set_dev_sync_mode(logo, 1);
+
     log_i("\n\n----------------music_player_play_success----------------------\n");
     log_i("cur dev = %s\n", logo);
     log_i("total dev = %d\n", dev_manager_get_total(1));
@@ -169,9 +212,17 @@ static void music_player_play_success(void *priv, int parm)
     log_i("dir_total = %d\n", music_player_get_dir_total());
     log_i("file indir = %d\n", music_player_get_fileindir_number());
     music_file_name_len =  fget_name(music_player_get_file_hdl(), music_file_name, sizeof(music_file_name));
-    int unicode = fget_name_type(music_file_name, music_file_name_len);
-    log_i("cur file  = %s\n", music_file_name);
+    int unicode = 0;
+    if ((music_file_name[0] == '\\') && (music_file_name[1] == 'U')) {
+        unicode = 1;
+        music_file_name_len -= 2;
+        log_i("cur file  = %s, len = %d, unicode = %d\n", music_file_name + 2, music_file_name_len, unicode);
+    } else {
+        log_i("cur file  = %s, len = %d, unicode = %d\n", music_file_name, music_file_name_len, unicode);
+    }
     log_i("\n");
+
+
 
     ///save breakpoint, 只保存文件信息
     if (music_player_get_playing_breakpoint(breakpoint, 0) == true) {
@@ -199,6 +250,19 @@ static void music_player_play_end(void *priv, int parm)
     log_i("music_player_play_end\n");
     ///这里推出消息， 目的是在music主流程switch case统一入口
     app_task_put_key_msg(KEY_MUSIC_PLAYER_END, parm);
+}
+//*----------------------------------------------------------------------------*/
+/**@brief    music 解码错误回调
+   @param
+   @return
+   @note	此处统一将错误通过消息的方式发出， 在key msg中统一响应
+*/
+/*----------------------------------------------------------------------------*/
+static void music_player_decode_err(void *priv, int parm)
+{
+    log_i("music_player_decode_err\n");
+    ///这里推出消息， 目的是在music主流程switch case统一入口
+    app_task_put_key_msg(KEY_MUSIC_PLAYER_DEC_ERR, parm);
 }
 //*----------------------------------------------------------------------------*/
 /**@brief    music 播放器扫盘打断接口
@@ -289,6 +353,7 @@ static int music_player_scandisk_break(void)
 static const struct __player_cb music_player_callback = {
     .start 		= music_player_play_success,
     .end   		= music_player_play_end,
+    .err		= music_player_decode_err,
 //    .fsn_break  = music_player_scandisk_break,
 };
 
@@ -445,6 +510,7 @@ void music_player_err_deal(int err)
         if (dev_manager_online_check_by_logo(logo, 1)) {
             ///如果错误失败在线， 并且是播放过程中产生的，先记录下断点
             if (music_player_get_playing_breakpoint(breakpoint, 1) == true) {
+                music_player_stop(0);//先停止，防止下一步操作VM卡顿
                 breakpoint_vm_write(breakpoint, logo);
             }
             if (err == MUSIC_PLAYER_ERR_FSCAN) {
@@ -482,6 +548,9 @@ void music_player_err_deal(int err)
         } else {
             msg = KEY_MUSIC_AUTO_NEXT_DEV;
         }
+        break;
+    case MUSIC_PLAYER_ERR_FILE_READ://文件读错误
+        msg = KEY_MUSIC_NEXT;//播放下一曲
         break;
     }
     if (msg != KEY_NULL) {
@@ -559,6 +628,10 @@ static int music_key_event_opr(struct sys_event *event)
         log_i("KEY_MUSIC_PLAYER_END\n");
         err = music_player_end_deal(msg[1]);
         break;
+    //播放器解码错误处理
+    case KEY_MUSIC_PLAYER_DEC_ERR:
+        err = music_player_decode_err_deal(msg[1]);
+        break;
     ///播放执行类消息
     case  KEY_MUSIC_PP:
         log_i("KEY_MUSIC_PP\n");
@@ -612,6 +685,7 @@ static int music_key_event_opr(struct sys_event *event)
         }
         ///切换设备前先保存一下上一个设备的断点信息,包括文件和解码信息
         if (music_player_get_playing_breakpoint(breakpoint, 1) == true) {
+            music_player_stop(0);//先停止，防止下一步操作VM卡顿
             breakpoint_vm_write(breakpoint, music_player_get_dev_cur());
         }
 #if (MUSIC_DEVICE_TONE_EN)
@@ -743,7 +817,7 @@ static int music_sys_event_handler(struct sys_event *event)
                 }
             } else {
 #if (MUSIC_DEV_ONLINE_START_AFTER_MOUNT_EN == 0)
-                music_task_dev_online_start(logo);
+                music_task_dev_online_start();
 #endif
             }
             break;
@@ -799,32 +873,6 @@ static void music_player_play_start(void)
     ///提示音播放失败，直接推送KEY_MUSIC_PLAYER_START启动播放
 }
 
-#if (TCFG_PREVENT_TASK_FILL)
-static void music_task_prevent_task_fill_cb(u32 parm)
-{
-    prevent_task_fill_run(prevent_fill);
-}
-static void music_task_prevent_task_fill_resume(void *priv)
-{
-    if (music_task_pend_to == portMAX_DELAY) {
-        /* putchar('%'); */
-#if 0
-        struct sys_event e = {0};
-        e.type = SYS_KEY_EVENT;
-        e.u.key.type = KEY_DRIVER_TYPE_SOFTKEY;
-        e.u.key.event = KEY_NULL;
-        e.arg  = (void *)DEVICE_EVENT_FROM_KEY;
-        sys_event_notify(&e);//内部使用callback形式，music_task 中taskq_accept执行后，不往后跑，导致无法激活解码任务
-#else
-        int argv[3];
-        argv[0] = (int)music_task_prevent_task_fill_cb;
-        argv[1] = 1;
-        argv[2] = (int)priv;
-        os_taskq_post_type("app_core", Q_CALLBACK, 3, argv);
-#endif
-    }
-}
-#endif
 
 //*----------------------------------------------------------------------------*/
 /**@brief    music 模式新设备上线处理
@@ -833,14 +881,23 @@ static void music_task_prevent_task_fill_resume(void *priv)
    @note
 */
 /*----------------------------------------------------------------------------*/
-void music_task_dev_online_start(char *logo)
+void music_task_dev_online_start(void)
 {
-    ///新设备上线, 先记录当前设备断点， 然后播放活动设备
-    if (music_player_get_playing_breakpoint(breakpoint, 1) == true) {
-        breakpoint_vm_write(breakpoint, logo);
+    u8 save = 0;
+    char *logo = music_player_get_dev_cur();
+    if (logo && breakpoint) {
+        ///新设备上线, 先记录当前设备断点， 然后播放活动设备
+        if (music_player_get_playing_breakpoint(breakpoint, 1) == true) {
+            save = 1;
+            //这里不要直接记忆断点， 解码停了之后再记忆
+            //breakpoint_vm_write(breakpoint, logo);
+        }
     }
     ///停止解码，播放新活动设备
     music_player_stop(1);
+    if (save && breakpoint) {
+        breakpoint_vm_write(breakpoint, logo);
+    }
     app_task_put_key_msg(KEY_MUSIC_PLAYER_START, 0);
     log_i("KEY_MUSIC_PLAYER_START AFTER MOUNT\n");
     //先挂载了设备再执行
@@ -856,6 +913,7 @@ void music_task_dev_online_start(char *logo)
 static void music_task_start()
 {
     printf("music task start!!!!!\n");
+    music_idle_flag = 0;
     ui_update_status(STATUS_MUSIC_MODE);
 
 #if (TCFG_LRC_LYRICS_ENABLE)
@@ -884,10 +942,6 @@ static void music_task_start()
     __this->file_play_direct = 0;
     __this->scandisk_break = 0;
     memset(__this->device_tone_dev, 0, sizeof(__this->device_tone_dev));
-
-#if (TCFG_PREVENT_TASK_FILL)
-    prevent_task_fill_enable(prevent_fill, 1, music_task_prevent_task_fill_resume, NULL);
-#endif
 }
 //*----------------------------------------------------------------------------*/
 /**@brief    music 模式退出处理
@@ -898,16 +952,15 @@ static void music_task_start()
 /*----------------------------------------------------------------------------*/
 static void music_task_close()
 {
-#if (TCFG_PREVENT_TASK_FILL)
-    prevent_task_fill_enable(prevent_fill, 0, NULL, NULL);
-#endif
-
     UI_HIDE_CURR_WINDOW();
     tone_play_stop_by_path(tone_table[IDEX_TONE_MUSIC]);//停止播放提示音
     char *logo = music_player_get_dev_cur();
     if (music_player_get_playing_breakpoint(breakpoint, 1) == true) {
         breakpoint_vm_write(breakpoint, logo);
     }
+
+    music_set_dev_sync_mode(logo, 0);
+
     breakpoint_handle_destroy(&breakpoint);
     music_player_destroy();
 #if (TCFG_LRC_LYRICS_ENABLE)
@@ -915,6 +968,7 @@ static void music_task_close()
     lrc_exit();
 #endif
     memset(__this, 0, sizeof(struct __music));
+    music_idle_flag = 1;
 }
 //*----------------------------------------------------------------------------*/
 /**@brief    music 在线检测  切换模式判断使用
@@ -947,35 +1001,22 @@ void app_music_task()
 #if (MUSIC_DEVICE_TONE_EN)
     music_player_play_start();
 #else
-    tone_play_with_callback_by_name(tone_table[IDEX_TONE_MUSIC], 1, music_tone_play_end_callback, (void *)IDEX_TONE_MUSIC);
+#if TCFG_DEC2TWS_ENABLE
+    extern void set_tws_background_connected_flag(u8 flag);
+    extern u8 get_tws_background_connected_flag();
+    if (get_tws_background_connected_flag()) { //不播放提示音
+        music_player_play_start();
+        set_tws_background_connected_flag(0);
+    } else
+#endif
+    {
+        tone_play_with_callback_by_name(tone_table[IDEX_TONE_MUSIC], 1, music_tone_play_end_callback, (void *)IDEX_TONE_MUSIC);
+    }
 #endif
 
 
     while (1) {
-#if (TCFG_PREVENT_TASK_FILL)
-        local_irq_disable();
-        if (prevent_task_fill_get_pend_to(prevent_fill) == 0) {
-            music_task_pend_to = portMAX_DELAY;
-        } else {
-            music_task_pend_to = 2;
-        }
-        local_irq_enable();
-        res = __os_taskq_pend(msg, ARRAY_SIZE(msg), music_task_pend_to);
-        prevent_task_fill_run(prevent_fill);
-        if (res == OS_TIMEOUT) {
-            continue;
-        }
-        if (res != OS_TASKQ) {
-            msg[0] = 0;
-        } else {
-            if ((msg[0] & 0xff0000) == Q_EVENT) {
-                msg[0] &= 0xff0000;
-            }
-        }
-#else /*(TCFG_PREVENT_TASK_FILL)*/
         app_task_get_msg(msg, ARRAY_SIZE(msg), 1);
-#endif /*(TCFG_PREVENT_TASK_FILL)*/
-
         switch (msg[0]) {
         case APP_MSG_SYS_EVENT:
             if (music_sys_event_handler((struct sys_event *)(&msg[1])) == false) {
@@ -991,6 +1032,15 @@ void app_music_task()
         }
     }
 }
+
+static u8 music_idle_query(void)
+{
+    return music_idle_flag;
+}
+REGISTER_LP_TARGET(music_lp_target) = {
+    .name = "music",
+    .is_idle = music_idle_query,
+};
 
 #else
 

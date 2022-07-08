@@ -8,6 +8,7 @@
 struct t_s_info {
     u8 edr_name[32];
     u8 key_setting[12];
+    u8 key_extra_setting[4];
     u8 led_status[6];
     u8 mic_mode;
     u8 work_mode;

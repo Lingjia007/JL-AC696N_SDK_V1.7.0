@@ -43,7 +43,16 @@
 
 const int FILE_DEC_ONCE_OUT_NUM	= ((512 * 4) * 2);	// 一次最多输出长度。避免多解码叠加时卡住其他解码太长时间
 
+const int FILE_DEC_PP_FADE_MS = 50;	// pp淡入淡出时长。0-不使用淡入淡出
 
+// 文件解码输出使用单独任务
+#if TCFG_AUDIO_DEC_OUT_TASK
+#define FILE_DEC_USE_OUT_TASK		1
+#else
+#define FILE_DEC_USE_OUT_TASK		0
+#endif
+
+#define  CHECK_SR_WHEN_DECODING   1 //每次run都检测采样率
 //////////////////////////////////////////////////////////////////////////////
 
 struct dec_type {
@@ -160,10 +169,12 @@ static int file_fread(struct audio_decoder *decoder, void *buf, u32 len)
     struct file_dec_hdl *dec = container_of(file_dec, struct file_dec_hdl, file_dec);
     int rlen;
 #if TCFG_DEC_DECRYPT_ENABLE
+    // 解密读取
     u32 addr;
     addr = fpos(dec->file);
     rlen = fread(dec->file, buf, len);
     if (rlen && (rlen <= len)) {
+        // read后进行解密
         cryptanalysis_buff(&dec->mply_cipher, buf, addr, rlen);
     }
 #else
@@ -171,8 +182,14 @@ static int file_fread(struct audio_decoder *decoder, void *buf, u32 len)
 #endif
     if (rlen > len) {
         // putchar('r');
+        if (rlen == (-1)) {
+            //file err
+            dec->read_err = 1;
+        } else {
+            //dis err
+            dec->read_err = 2;
+        }
         rlen = 0;
-        dec->read_err = 1;
     } else {
         // putchar('R');
         dec->read_err = 0;
@@ -213,7 +230,12 @@ static int file_flen(struct audio_decoder *decoder)
     return len;
 }
 
+// 先检查完file_input中定义的类型，最后检查file_input_coding_more定义的数据类型
 static const u32 file_input_coding_more[] = {
+#if TCFG_DEC_WAV_ENABLE
+    AUDIO_CODING_WAV,
+#endif
+
 #if TCFG_DEC_MP3_ENABLE
     AUDIO_CODING_MP3,
 #endif
@@ -225,9 +247,9 @@ static const struct audio_dec_input file_input = {
 #if TCFG_DEC_WMA_ENABLE
     | AUDIO_CODING_WMA
 #endif
-#if TCFG_DEC_WAV_ENABLE
-    | AUDIO_CODING_WAV
-#endif
+    /* #if TCFG_DEC_WAV_ENABLE */
+    /* | AUDIO_CODING_WAV */
+    /* #endif */
 #if TCFG_DEC_FLAC_ENABLE
     | AUDIO_CODING_FLAC
 #endif
@@ -297,6 +319,13 @@ static void file_dec_release(void)
         free(file_dec->dec_bp);
         file_dec->dec_bp = NULL;
     }
+
+#if FILE_DEC_SAVE_FAT_TABLE_EN
+    if (file_dec->fat_table) {
+        free(file_dec->fat_table);
+    }
+#endif//FILE_DEC_SAVE_FAT_TABLE_EN
+
     free(file_dec);
     file_dec = NULL;
     local_irq_enable();
@@ -352,9 +381,63 @@ static void file_dec_event_handler(struct audio_decoder *decoder, int argc, int 
 static void file_dec_out_stream_resume(void *p)
 {
     struct file_dec_hdl *dec = p;
+#if FILE_DEC_USE_OUT_TASK
+    if (dec->file_dec.dec_no_out_sound == 0) {
+        audio_decoder_resume_out_task(&dec->file_dec.decoder);
+        return ;
+    }
+#endif
     audio_decoder_resume(&dec->file_dec.decoder);
 }
 
+#if CHECK_SR_WHEN_DECODING
+/*----------------------------------------------------------------------------*/
+/**@brief    文件解码预处理
+   @param    *decoder: 解码器句柄
+   @return   0：成功
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+static int file_decoder_probe_handler_app(struct audio_decoder *decoder)
+{
+    struct file_decoder *dec = container_of(decoder, struct file_decoder, decoder);
+    dec->once_out_cnt = 0;
+
+    struct audio_fmt fmt = {0};
+    audio_decoder_get_fmt_info(&dec->decoder, &fmt);
+    if (fmt.sample_rate) {
+        dec->decoder.fmt.sample_rate = fmt.sample_rate;
+    }
+
+    return 0;
+}
+
+/*----------------------------------------------------------------------------*/
+/**@brief    文件解码后处理
+   @param    *decoder: 解码器句柄
+   @return   0：成功
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+static int file_decoder_post_handler_app(struct audio_decoder *decoder)
+{
+    struct file_decoder *dec = container_of(decoder, struct file_decoder, decoder);
+    if (dec->status) {
+        dec->dec_cur_time = audio_decoder_get_play_time(&dec->decoder);
+    }
+    if (FILE_DEC_ONCE_OUT_NUM && (dec->once_out_cnt >= FILE_DEC_ONCE_OUT_NUM)) {
+        audio_decoder_resume(&dec->decoder);
+        return 0;
+    }
+    return 0;
+}
+
+//mp3特殊处理
+static const struct audio_dec_handler file_decoder_handler_app = {
+    .dec_probe  = file_decoder_probe_handler_app,
+    .dec_post   = file_decoder_post_handler_app,
+};
+#endif
 
 /*----------------------------------------------------------------------------*/
 /**@brief    文件解码开始
@@ -406,6 +489,12 @@ static int file_dec_start(void)
     }
 
 __open_ok:
+#if CHECK_SR_WHEN_DECODING
+    if (dec->file_dec.decoder.dec_ops->coding_type == AUDIO_CODING_MP3) {
+        audio_decoder_set_handler(&dec->file_dec.decoder, &file_decoder_handler_app); //注册 解码时检测采样率
+    }
+#endif
+
     file_decoder_set_event_handler(&dec->file_dec, file_dec_event_handler, dec->id);
 
     // 获取id3
@@ -427,11 +516,11 @@ __open_ok:
 
 #if TCFG_PCM_ENC2TWS_ENABLE
     if (dec->file_dec.dec_no_out_sound == 0) {
-        // localtws
+        // 没有拆包的情况下，尝试使用sbc等编码转发
         struct audio_fmt enc_f;
         memcpy(&enc_f, &dec->file_dec.decoder.fmt, sizeof(struct audio_fmt));
         enc_f.coding_type = AUDIO_CODING_SBC;
-        enc_f.channel = dec->file_dec.output_ch_num;
+        enc_f.channel = 2;//dec->file_dec.output_ch_num; // 使用双声道输出，localtws在解码时才变成对应声道
         int ret = localtws_enc_api_open(&enc_f, 0);
         if (ret == true) {
             dec->file_dec.dec_no_out_sound = 1;
@@ -439,6 +528,14 @@ __open_ok:
             p_mixer = &g_localtws.mixer;
             // 关闭资源等待。最终会在localtws解码处等待
             audio_decoder_task_del_wait(&decode_task, &dec->wait);
+            if (dec->file_dec.output_ch_num != enc_f.channel) {
+                dec->file_dec.output_ch_num = dec->file_dec.decoder.fmt.channel = enc_f.channel;
+                if (enc_f.channel == 2) {
+                    dec->file_dec.output_ch_type = AUDIO_CH_LR;
+                } else {
+                    dec->file_dec.output_ch_type = AUDIO_CH_DIFF;
+                }
+            }
             // 重新设置解码输出声道
             file_decoder_set_output_channel(&dec->file_dec);
         }
@@ -460,6 +557,11 @@ __open_ok:
     audio_mixer_ch_open_head(&dec->mix_ch, p_mixer);
     audio_mixer_ch_set_src(&dec->mix_ch, 1, 0);
 
+#if FILE_DEC_USE_OUT_TASK
+    if (dec->file_dec.dec_no_out_sound == 0) {
+        audio_decoder_out_task_ch_enable(&dec->file_dec.decoder, 1024);
+    }
+#endif
 
     dec_clock_add(dec->file_dec.decoder.dec_ops->coding_type);
 
@@ -536,6 +638,7 @@ __open_ok:
 
         entries[entry_cnt++] = &dec->mix_ch.entry;
     }
+    // 创建数据流，把所有节点连接起来
     dec->stream = audio_stream_open(dec, file_dec_out_stream_resume);
     audio_stream_add_list(dec->stream, entries, entry_cnt);
 
@@ -543,9 +646,18 @@ __stream_set_end:
     log_i("total_time : %d \n", dec->file_dec.dec_total_time);
 
 #if FILE_DEC_REPEAT_EN
+    // 无缝循环播放
     file_dec_repeat_set(3);
 #endif
 
+#if FILE_DEC_DEST_PLAY
+    // 跳到指定位置播放
+    file_dec_set_start_play(3 * 1000);
+    /* u32 file_dec_dest_test_cb(void *priv); */
+    /* file_dec_set_start_dest_play(2000, 4000, file_dec_dest_test_cb, dec); */
+#endif
+
+    // 设置音频输出音量
     audio_output_set_start_volume(APP_AUDIO_STATE_MUSIC);
 
     // 文件打开就暂停
@@ -557,7 +669,33 @@ __stream_set_end:
     }
     // 设置时钟
     clock_set_cur();
+
+    // 开始解码
     dec->file_dec.status = FILE_DEC_STATUS_PLAY;
+    if (dec->evt_cb) {
+        int msg[2];
+        msg[0] = AUDIO_DEC_EVENT_START;
+        dec->evt_cb(dec->evt_priv, 2, msg);
+    }
+
+#if FILE_DEC_SAVE_FAT_TABLE_EN
+    if (dec->file_dec.decoder.dec_ops->coding_type == AUDIO_CODING_APE
+        || dec->file_dec.decoder.dec_ops->coding_type == AUDIO_CODING_M4A
+        || dec->file_dec.decoder.dec_ops->coding_type == AUDIO_CODING_AAC
+        || dec->file_dec.decoder.dec_ops->coding_type == AUDIO_CODING_ALAC
+       ) {
+        //针对m4a、ape优化因为解码频繁seek导致卡音问题
+        if (dec->fat_table == NULL) {
+            dec->fat_table = zalloc(FILE_DEC_SAVE_FAT_TABLE_SIZE);
+        } else {
+            printf("warning !!! fat_table malloc ready\n");
+        }
+        if (dec->fat_table) {
+            fsave_fat_table(dec->file, FILE_DEC_SAVE_FAT_TABLE_SIZE, dec->fat_table);
+        }
+    }
+#endif//FILE_DEC_SAVE_FAT_TABLE_EN
+
     err = audio_decoder_start(&dec->file_dec.decoder);
     if (err) {
         goto __err3;
@@ -603,6 +741,11 @@ __err3:
 
     file_decoder_close(&dec->file_dec);
 __err1:
+    if (dec->evt_cb && (dec->wait_add == 0)) {
+        int msg[2];
+        msg[0] = AUDIO_DEC_EVENT_ERR;
+        dec->evt_cb(dec->evt_priv, 2, msg);
+    }
     file_dec_release();
     // 设置时钟
     clock_set_cur();
@@ -614,7 +757,7 @@ __err1:
    @param    *wait: 句柄
    @param    event: 事件
    @return   0：成功
-   @note     用于多解码打断处理
+   @note     用于多解码打断处理。被打断时仅暂停解码
 */
 /*----------------------------------------------------------------------------*/
 static int file_wait_res_handler(struct audio_res_wait *wait, int event)
@@ -789,7 +932,11 @@ int file_dec_open(void *file, struct audio_dec_breakpoint *bp)
     dec->wait.preemption = 0;
     dec->wait.snatch_same_prio = 1;
     dec->wait.handler = file_wait_res_handler;
+    dec->wait_add = 1;
     err = audio_decoder_task_add_wait(&decode_task, &dec->wait);
+    if (file_dec) {
+        file_dec->wait_add = 0;
+    }
 
     return err;
 }
@@ -955,6 +1102,69 @@ int file_dec_push_restart(void)
     return true;
 }
 
+#if FILE_DEC_DEST_PLAY
+static u32 file_dec_dest_test_cb(void *priv)
+{
+    struct file_dec_hdl *dec = priv;
+    static u8 cnt = 0;
+    if (cnt < 3) {
+        cnt ++;
+        printf("file_dec_dest_test_cb");
+        struct audio_dest_time_play_param param = {0};
+        param.start_time = 20 * 1000;
+        param.dest_time = 30 * 1000;
+        param.callback_func = file_dec_dest_test_cb;
+        param.callback_priv = dec;
+        audio_decoder_ioctrl(&dec->file_dec.decoder, AUDIO_IOCTRL_CMD_SET_DEST_PLAYPOS, &param);
+    }
+    return 0;
+}
+
+/*----------------------------------------------------------------------------*/
+/**@brief    跳到指定位置开始播放，播放到目标时间后回调
+   @param    start_time: 要跳转过去播放的起始时间
+   @param    dest_time: 要跳转过去播放的目标时间
+   @param    *cb: 到达目标时间后回调
+   @param    *cb_priv: 回调参数
+   @return   true：成功
+   @return   false：失败
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+int file_dec_set_start_dest_play(u32 start_time, u32 dest_time, u32(*cb)(void *), void *cb_priv)
+{
+    struct file_dec_hdl *dec = file_dec;
+    if (!dec || !dec->file_dec.decoder.dec_ops) {
+        return false;
+    }
+    switch (dec->file_dec.decoder.dec_ops->coding_type) {
+    case AUDIO_CODING_MP3: {
+        struct audio_dest_time_play_param param = {0};
+        param.start_time = start_time;
+        param.dest_time = dest_time;
+        param.callback_func = cb;
+        param.callback_priv = cb_priv;
+        audio_decoder_ioctrl(&dec->file_dec.decoder, AUDIO_IOCTRL_CMD_SET_DEST_PLAYPOS, &param);
+    }
+    return true;
+    }
+    return false;
+}
+
+/*----------------------------------------------------------------------------*/
+/**@brief    跳到指定位置开始播放
+   @param    start_time: 要跳转过去播放的起始时间
+   @return   true：成功
+   @return   false：失败
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+int file_dec_set_start_play(u32 start_time)
+{
+    return file_dec_set_start_dest_play(start_time, 0x7fffffff, NULL, NULL);
+}
+#endif
+
 #if FILE_DEC_REPEAT_EN
 /*----------------------------------------------------------------------------*/
 /**@brief    循环播放回调接口
@@ -1021,6 +1231,14 @@ enum {
     AB_REPEAT_STA_BSTA,
 };
 
+/*----------------------------------------------------------------------------*/
+/**@brief    设置AB点复读命令
+   @param    ab_cmd: 命令
+   @param    ab_mode: 参数
+   @return   true:成功
+   @note
+*/
+/*----------------------------------------------------------------------------*/
 static int file_dec_ab_repeat_set(int ab_cmd, int ab_mode)
 {
     struct file_dec_hdl *dec = file_dec;
@@ -1034,6 +1252,13 @@ static int file_dec_ab_repeat_set(int ab_cmd, int ab_mode)
     return true;
 }
 
+/*----------------------------------------------------------------------------*/
+/**@brief    检查是否可以AB点复读
+   @param
+   @return   true:成功
+   @note
+*/
+/*----------------------------------------------------------------------------*/
 static int file_dec_ab_probe_check(void)
 {
     struct file_dec_hdl *dec = file_dec;
@@ -1052,6 +1277,13 @@ static int file_dec_ab_probe_check(void)
     return true;
 }
 
+/*----------------------------------------------------------------------------*/
+/**@brief    切换AB点复读状态
+   @param
+   @return   true:成功
+   @note
+*/
+/*----------------------------------------------------------------------------*/
 int file_dec_ab_repeat_switch(void)
 {
     struct file_dec_hdl *dec = file_dec;
@@ -1078,6 +1310,13 @@ int file_dec_ab_repeat_switch(void)
     return true;
 }
 
+/*----------------------------------------------------------------------------*/
+/**@brief    关闭AB点复读
+   @param
+   @return   true:成功
+   @note
+*/
+/*----------------------------------------------------------------------------*/
 int file_dec_ab_repeat_close(void)
 {
     struct file_dec_hdl *dec = file_dec;

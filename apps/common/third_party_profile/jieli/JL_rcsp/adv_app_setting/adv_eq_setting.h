@@ -3,7 +3,7 @@
 
 #include "le_rcsp_adv_module.h"
 
-#if RCSP_ADV_EQ_SET_ENABLE
+#if defined(RCSP_ADV_EQ_SET_ENABLE) && RCSP_ADV_EQ_SET_ENABLE
 
 struct _EQ_INFO {
     u8 mode;

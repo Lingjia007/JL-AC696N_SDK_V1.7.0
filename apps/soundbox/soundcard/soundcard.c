@@ -14,7 +14,6 @@
 
 #if SOUNDCARD_ENABLE
 
-#define SOUNDCARD_UPDATE_MIC_PARM_EN				0
 
 struct __soundcard {
     u8 mode;
@@ -102,50 +101,6 @@ struct __soundcard soundcard = {
     .status = 0,
 };
 
-#if (SOUNDCARD_UPDATE_MIC_PARM_EN)
-const struct __mic_stream_parm mic_parm_pitch = {
-    .mic_gain			= 0,
-    .sample_rate 		= MIC_EFFECT_SAMPLERATE,//采样率
-    .point_unit  		= 320,//一次处理数据的数据单元， 单位点 4对齐(要配合mic起中断点数修改)
-    .dac_delay			= 16,//dac硬件混响延时， 单位ms 要大于 point_unit*2
-};
-
-const struct __mic_stream_parm mic_parm_normal = {
-    .mic_gain			= 0,
-    .sample_rate 		= MIC_EFFECT_SAMPLERATE,//采样率
-    .point_unit  		= 160,//一次处理数据的数据单元， 单位点 4对齐(要配合mic起中断点数修改)
-    .dac_delay			= 6,//dac硬件混响延时， 单位ms 要大于 point_unit*2
-};
-
-extern void audio_adc_set_irq_point_unit(u16 point_unit);
-void soundcard_update_mic_parm(struct __mic_stream_parm *parm)
-{
-    u8 flag = 0;
-
-    audio_dig_vol_set(audio_dig_vol_group_hdl_get(sys_digvol_group, "music_linein"), AUDIO_DIG_VOL_ALL_CH, 0);
-    audio_dig_vol_set(audio_dig_vol_group_hdl_get(sys_digvol_group, "mic_mic"), AUDIO_DIG_VOL_ALL_CH, 0);
-    printf("1111\n");
-    os_time_dly(20);
-    printf("2222\n");
-
-    if (mic_effect_get_status()) {
-        flag |= BIT(0);
-        mic_effect_stop();
-    }
-    if (linein_get_status()) {
-        flag |= BIT(1);
-        linein_stop();
-    }
-    audio_adc_set_irq_point_unit(parm->point_unit);
-    mic_effect_set_mic_parm(parm);
-    if (flag & BIT(0)) {
-        mic_effect_start();
-    }
-    if (flag & BIT(1)) {
-        linein_start();
-    }
-}
-#endif/*SOUNDCARD_UPDATE_MIC_PARM_EN*/
 
 
 #define __this (&soundcard)
@@ -182,36 +137,7 @@ static void soundcard_mic_status_update(void)
 
 static void soundcard_change_mic_effect_mode(u16 mode)
 {
-#if (SOUNDCARD_UPDATE_MIC_PARM_EN)
-    u16 cur_mode = mic_effect_get_cur_mode();
-    u8 pitch = 0;
-    if (cur_mode == EFFECT_REVERB_MODE_BOY_TO_GIRL
-        || cur_mode == EFFECT_REVERB_MODE_GIRL_TO_BOY
-        || cur_mode == EFFECT_REVERB_MODE_KIDS
-        || cur_mode == EFFECT_REVERB_MODE_MAGIC
-       ) {
-        pitch = 1;
-    }
-    if (mode == EFFECT_REVERB_MODE_BOY_TO_GIRL
-        || mode == EFFECT_REVERB_MODE_GIRL_TO_BOY
-        || mode == EFFECT_REVERB_MODE_KIDS
-        || mode == EFFECT_REVERB_MODE_MAGIC
-       ) {
-        printf("is pitch mode = %d\n", pitch);
-        if (pitch == 0) {
-            soundcard_update_mic_parm((struct __mic_stream_parm *)&mic_parm_pitch);
-        }
-        mic_effect_change_mode(mode);
-    } else {
-        printf("is not pitch mode = %d\n", pitch);
-        mic_effect_change_mode(mode);
-        if (pitch == 1) {
-            soundcard_update_mic_parm((struct __mic_stream_parm *)&mic_parm_normal);
-        }
-    }
-#else
     mic_effect_change_mode(mode);
-#endif
 }
 
 static u8 soundcard_electric_conversion(u32 value)

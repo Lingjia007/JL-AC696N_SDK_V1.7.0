@@ -28,7 +28,11 @@
 #include "common/Resample_api.h"
 #include "audio_link.h"
 #include "audio_sbc_codec.h"
+
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_FM)
 #include "fm_emitter/fm_emitter_manage.h"
+#endif
+
 #include "audio_common/audio_iis.h"
 #endif /*CONFIG_LITE_AUDIO*/
 
@@ -61,11 +65,6 @@ extern void mix_out_automute_close();
 
 #define AUDIO_CODEC_SUPPORT_SYNC	1 // 同步
 
-#if (RECORDER_MIX_EN)
-#define MAX_SRC_NUMBER      		4 // 最大支持src个数
-#else
-#define MAX_SRC_NUMBER      		3 // 最大支持src个数
-#endif/*RECORDER_MIX_EN*/
 
 #define AUDIO_DECODE_TASK_WAKEUP_TIME	0	// 解码定时唤醒 // ms
 
@@ -73,7 +72,6 @@ extern void mix_out_automute_close();
 
 struct audio_decoder_task 	decode_task = {0};
 struct audio_mixer 			mixer = {0};
-/*struct audio_stream_dac_out *dac_last = NULL;*/
 
 #if TCFG_MIXER_CYCLIC_TASK_EN
 struct audio_mixer_task 	mixer_task = {0};
@@ -83,13 +81,9 @@ struct audio_mixer_task 	mixer_task = {0};
 struct audio_decoder_task 	localtws_decode_task = {0};
 #endif
 
-static u8 audio_dec_inited = 0;
+u8 audio_dec_inited = 0;
 
 struct audio_eq_drc *mix_eq_drc = NULL;
-
-#if (TCFG_PREVENT_TASK_FILL)
-struct prevent_task_fill *prevent_fill = NULL;
-#endif
 
 u8  audio_src_hw_filt[SRC_FILT_POINTS * SRC_CHI * 2 * MAX_SRC_NUMBER] ALIGNED(4); /*SRC的滤波器必须4个byte对齐*/
 s16 mix_buff[AUDIO_MIXER_LEN / 2] SEC(.dec_mix_buff);
@@ -109,17 +103,11 @@ struct channel_switch *mix_ch_switch = NULL;//声道变换,单声道时，先让
 
 extern const int config_mixer_en;
 
-#define AUDIO_DEC_MIXER_EN		config_mixer_en
 
 
 //////////////////////////////////////////////////////////////////////////////
 void *mix_out_eq_drc_open(u16 sample_rate, u8 ch_num);
 void mix_out_eq_drc_close(struct audio_eq_drc *eq_drc);
-
-extern void audio_reverb_set_src_by_dac_sync(int in_rate, int out_rate);
-extern void audio_linein_set_src_by_dac_sync(int in_rate, int out_rate);
-extern void audio_usb_set_src_by_dac_sync(int in_rate, int out_rate);
-
 
 #if AUDIO_SPECTRUM_CONFIG
 extern spectrum_fft_hdl *spec_hdl;
@@ -162,42 +150,6 @@ void audio_resume_all_decoder(void)
 #endif
 }
 
-/*----------------------------------------------------------------------------*/
-/**@brief    src中断处理
-   @param
-   @return
-   @note     弱函数重定义
-*/
-/*----------------------------------------------------------------------------*/
-void audio_src_isr_deal(void)
-{
-    audio_resume_all_decoder();
-}
-
-/*----------------------------------------------------------------------------*/
-/**@brief    dac变采样处理（同步）
-   @param    in_rate: 输入采样率
-   @param    out_rate: 输出采样率
-   @return
-   @note     弱函数重定义
-*/
-/*----------------------------------------------------------------------------*/
-void audio_dac_sync_src_deal(int in_rate, int out_rate)
-{
-#if TCFG_REVERB_ENABLE
-    audio_reverb_set_src_by_dac_sync(in_rate, out_rate);
-#endif
-#if TCFG_LINEIN_ENABLE
-    audio_linein_set_src_by_dac_sync(in_rate, out_rate);
-#endif
-
-#if TCFG_APP_PC_EN
-#if TCFG_PC_ENABLE
-    audio_usb_set_src_by_dac_sync(in_rate, out_rate);
-#endif
-#endif
-}
-
 #if AUDIO_DECODE_TASK_WAKEUP_TIME
 #include "timer.h"
 /*----------------------------------------------------------------------------*/
@@ -210,7 +162,8 @@ void audio_dac_sync_src_deal(int in_rate, int out_rate)
 static void audio_decoder_wakeup_timer(void *priv)
 {
     //putchar('k');
-    audio_resume_all_decoder();
+    struct audio_decoder_task *task = priv;
+    audio_decoder_resume_all(task);
 }
 /*----------------------------------------------------------------------------*/
 /**@brief    添加一个解码预处理
@@ -222,7 +175,7 @@ static void audio_decoder_wakeup_timer(void *priv)
 int audio_decoder_task_add_probe(struct audio_decoder_task *task)
 {
     if (task->wakeup_timer == 0) {
-        task->wakeup_timer = sys_hi_timer_add(NULL, audio_decoder_wakeup_timer, AUDIO_DECODE_TASK_WAKEUP_TIME);
+        task->wakeup_timer = sys_hi_timer_add(task, audio_decoder_wakeup_timer, AUDIO_DECODE_TASK_WAKEUP_TIME);
         log_i("audio_decoder_task_add_probe:%d\n", task->wakeup_timer);
     }
     return 0;
@@ -296,6 +249,10 @@ u32 audio_output_nor_rate(void)
 #if AUDIO_OUTPUT_INCLUDE_IIS
     return TCFG_IIS_OUTPUT_SR;
 #endif
+#if TCFG_SPDIF_ENABLE
+    return 44100;
+#endif
+
 #if AUDIO_OUTPUT_INCLUDE_DAC
 
 #if (TCFG_MIC_EFFECT_ENABLE)
@@ -341,7 +298,7 @@ u32 audio_output_rate(int input_rate)
     return DONGLE_OUTPUT_SAMPLE_RATE;
 #endif
 
-#if (TCFG_REVERB_ENABLE || TCFG_MIC_EFFECT_ENABLE)
+#if (TCFG_MIC_EFFECT_ENABLE)
     if (input_rate > 48000) {
         return 48000;
     }
@@ -377,6 +334,13 @@ u32 audio_output_channel_num(void)
 #endif
 }
 
+/*----------------------------------------------------------------------------*/
+/**@brief    获取输出通道类型
+   @param
+   @return   输出通道类型
+   @note
+*/
+/*----------------------------------------------------------------------------*/
 u32 audio_output_channel_type(void)
 {
 #if AUDIO_OUTPUT_INCLUDE_DAC
@@ -536,11 +500,6 @@ static void mixer_event_handler(struct audio_mixer *mixer, int event)
             }
             os_mutex_post(&mixer->mutex);
         }
-        {
-#if TCFG_REVERB_ENABLE
-            reset_reverb_src_out(audio_output_rate(audio_mixer_get_sample_rate(mixer)));
-#endif
-        }
         break;
     case MIXER_EVENT_SR_CHANGE:
 #if 0
@@ -564,9 +523,34 @@ static u32 audio_mixer_check_sr(struct audio_mixer *mixer, u32 sr)
 }
 
 
+/*----------------------------------------------------------------------------*/
+/**@brief    重新设置mixer采样率
+   @param    sr: 采样率
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
 void audio_mixer_reset_sample_rate(u32 sr)
 {
     audio_mixer_set_sample_rate(&mixer, MIXER_SR_SPEC, sr);
+}
+
+/*----------------------------------------------------------------------------*/
+/**@brief 	 audio解码任务cpu跟踪回调
+   @param    idle_total 跟踪周期内的空闲时间统计
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+int audio_dec_occupy_trace_hdl(void *priv, u32 idle_total)
+{
+    struct audio_decoder_occupy *occupy = priv;
+    if (idle_total < occupy->idle_expect) {
+        if (occupy->pend_time) {
+            os_time_dly(occupy->pend_time);
+        }
+    }
+    return 0;
 }
 
 /*----------------------------------------------------------------------------*/
@@ -577,29 +561,35 @@ void audio_mixer_reset_sample_rate(u32 sr)
 */
 /*----------------------------------------------------------------------------*/
 extern struct audio_dac_hdl dac_hdl;
-struct audio_dac_channel default_dac;
+struct audio_dac_channel default_dac = {0};
 int audio_dec_init()
 {
     int err;
 
     printf("audio_dec_init\n");
 
-
+    // 创建解码任务
     err = audio_decoder_task_create(&decode_task, "audio_dec");
+#if TCFG_AUDIO_DECODER_OCCUPY_TRACE
+    decode_task.occupy.pend_time = 1;
+    decode_task.occupy.idle_expect = 4;
+    decode_task.occupy.trace_period = 200;
+    //decode_task.occupy.trace_hdl = audio_dec_occupy_trace_hdl;
+#endif/*TCFG_AUDIO_DECODER_OCCUPY_TRACE*/
 
-#if (TCFG_PREVENT_TASK_FILL)
-    prevent_fill = prevent_task_fill_create(100);
-    if (prevent_fill) {
-        decode_task.prevent_fill = prevent_task_fill_ch_open(prevent_fill, 200);
-    }
+#if TCFG_AUDIO_DEC_OUT_TASK
+    audio_decoder_out_task_create(&decode_task, "audio_out");
 #endif
 
 #if TCFG_DEC2TWS_TASK_ENABLE
+    // 创建本地转发解码任务
     audio_decoder_task_create(&localtws_decode_task, "local_dec");
 #endif
 
+    // 初始化音频输出
     app_audio_output_init();
 #if TCFG_KEY_TONE_EN
+    // 按键音初始化
     audio_key_tone_init();
 #endif
 
@@ -614,6 +604,7 @@ int audio_dec_init()
 
     if (!AUDIO_DEC_MIXER_EN) {
 #if AUDIO_OUTPUT_INCLUDE_DAC
+        // 创建dac通道
         audio_dac_new_channel(&dac_hdl, &default_dac);
         struct audio_dac_channel_attr attr;
         audio_dac_channel_get_attr(&default_dac, &attr);
@@ -624,19 +615,26 @@ int audio_dec_init()
 #endif
         goto __mixer_init_end;
     }
+    // 初始化mixer
     audio_mixer_open(&mixer);
+    // 使能mixer事件回调
     audio_mixer_set_event_handler(&mixer, mixer_event_handler);
+    // 使能mixer采样率检测
     audio_mixer_set_check_sr_handler(&mixer, audio_mixer_check_sr);
     if (config_mixer_en) {
         /*初始化mix_buf的长度*/
         audio_mixer_set_output_buf(&mixer, mix_buff, sizeof(mix_buff));
 #ifdef CONFIG_MIXER_CYCLIC
 #define MIXER_MIN_LEN		(128*4*2)
+        // 设置mixer最小输出长度
         audio_mixer_set_min_len(&mixer, sizeof(mix_buff) < (MIXER_MIN_LEN * 2) ? (sizeof(mix_buff) / 2) : MIXER_MIN_LEN);
 #endif
     }
+    // 获取音频输出声道数
     u8 ch_num = audio_output_channel_num();
+    // 设置mixer输出声道数
     audio_mixer_set_channel_num(&mixer, ch_num);
+    // 检测音频输出采样率是否为固定输出
     u32 sr = audio_output_nor_rate();
     if (sr) {
         // 固定采样率输出
@@ -645,6 +643,7 @@ int audio_dec_init()
 
 #ifdef CONFIG_MIXER_CYCLIC
 #if TCFG_MIXER_CYCLIC_TASK_EN
+    // mixer使用单独task输出
     audio_mixer_task_init(&mixer_task, "mix_out");
     audio_mixer_task_ch_open(&mixer, &mixer_task);
 #endif
@@ -667,10 +666,12 @@ int audio_dec_init()
 #endif
 
 #if AUDIO_OUTPUT_AUTOMUTE
+    // 自动mute
     mix_out_automute_open();
 #endif
 
 #if AUDIO_SPECTRUM_CONFIG
+    //频响能量值获取接口
     spec_hdl = spectrum_open_demo(sr, ch_num);
 #endif
 
@@ -698,6 +699,7 @@ int audio_dec_init()
 
     /* #if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DAC) */
 #if AUDIO_OUTPUT_INCLUDE_DAC
+    // 创建dac通道
     audio_dac_new_channel(&dac_hdl, &default_dac);
     struct audio_dac_channel_attr attr;
     audio_dac_channel_get_attr(&default_dac, &attr);
@@ -709,10 +711,12 @@ int audio_dec_init()
     /*entries[entry_cnt++] = &dac_hdl.entry;*/
 #endif
 
+    // 创建数据流，把所有节点连接起来
     mixer.stream = audio_stream_open(&mixer, audio_mixer_stream_resume);
     audio_stream_add_list(mixer.stream, entries, entry_cnt);
 #if AUDIO_SPECTRUM_CONFIG
     if (spec_hdl) {
+        //频响能量值获取接口。从倒数第二个节点分流
         audio_stream_add_entry(entries[entry_cnt - 2], &spec_hdl->entry);
     }
 #endif
@@ -724,6 +728,7 @@ int audio_dec_init()
 
 
 #if AUDIO_OUTPUT_INCLUDE_IIS
+    // iis。从倒数第二个节点分流
     audio_dig_vol_param iis_digvol_last_param = {
         .vol_start = app_var.music_volume,
         .vol_max = SYS_MAX_VOL,
@@ -749,6 +754,7 @@ int audio_dec_init()
 
 
 #if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DONGLE)
+    // 蓝牙dongle。从倒数第二个节点分流
     /* #if 1 */
     {
         audio_dig_vol_param dongle_digvol_last_param = {
@@ -776,6 +782,7 @@ int audio_dec_init()
 #endif
 
 #if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT)
+    // 蓝牙发射。从倒数第二个节点分流
     extern int audio_data_set_zero(struct audio_stream_entry * entry,  struct audio_data_frame * data_buf);
     default_dac.entry.prob_handler = audio_data_set_zero;
     audio_dig_vol_param bt_digvol_last_param = {
@@ -796,10 +803,12 @@ int audio_dec_init()
 #endif
 
 #if (RECORDER_MIX_EN)
+    // 录音
     recorder_mix_audio_stream_entry_add(entries[entry_cnt - 2]);
 #endif
 
 __mixer_init_end:
+    // 音频音量初始化
     app_audio_volume_init();
     audio_output_set_start_volume(APP_AUDIO_STATE_MUSIC);
 
@@ -810,6 +819,7 @@ __mixer_init_end:
     /* #endif */
 #endif
 #if TCFG_SPDIF_ENABLE
+    // spdif音频
     spdif_init();
 #endif
 
@@ -886,7 +896,7 @@ int high_bass_drc_set_filter_info(int th)
    @note
 */
 /*----------------------------------------------------------------------------*/
-int high_bass_drc_get_filter_info(struct audio_drc *drc, struct audio_drc_filter_info *info)
+int high_bass_drc_get_filter_info(void *drc, struct audio_drc_filter_info *info)
 {
     int th = high_bass_th;//-60 ~0db
     int threshold = round(pow(10.0, th / 20.0) * 32768); // 0db:32768, -60db:33
@@ -1005,7 +1015,7 @@ void mix_out_high_bass(u32 cmd, struct high_bass *hb)
    @note    该接口可用于控制某些模式不做高低音
 */
 /*----------------------------------------------------------------------------*/
-void mix_out_high_bass_dis(u32 cmd, u8 dis)
+void mix_out_high_bass_dis(u32 cmd, u32 dis)
 {
     if (mix_eq_drc) {
         audio_eq_drc_parm_update(mix_eq_drc, cmd, (void *)dis);
@@ -1108,7 +1118,6 @@ void vocal_remove_close()
 
 #if SYS_DIGVOL_GROUP_EN
 
-
 char *music_dig_logo[] = {
 
     "music_a2dp",
@@ -1117,7 +1126,9 @@ char *music_dig_logo[] = {
     "music_linein",
     "music_pc",
     "NULL"
+
 };
+
 
 void *sys_digvol_group = NULL;
 

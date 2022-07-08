@@ -75,6 +75,8 @@ typedef struct _SYS_INFO {
 extern SYS_INFO sys_info;
 extern EAR_INFO ear_info;
 
+u8 chargebox_check_output_short(void);
+void chargebox_set_output_short(void);
 void app_charge_box_ctrl_init(void);
 int charge_box_ctrl_event_handler(struct chargebox_event *chg_event);
 int charge_box_key_event_handler(u16 event);

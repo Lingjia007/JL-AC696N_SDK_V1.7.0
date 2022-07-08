@@ -653,11 +653,11 @@ void function_change_inform(u8 app_mode, u8 ret)
     if (smart == NULL) {
         return ;
     }
-    smart->cur_app_mode = get_cur_mode(app_mode);
-    smartbox_function_update(COMMON_FUNCTION, BIT(COMMON_FUNCTION_ATTR_TYPE_FUNCTION_MODE));
-    if (APP_MUSIC_TASK == smart->cur_app_mode || APP_LINEIN_TASK == smart->cur_app_mode) {
+    if (LINEIN_FUNCTION == smart->cur_app_mode) {
         smartbox_function_update(COMMON_FUNCTION, BIT(COMMON_FUNCTION_ATTR_TYPE_DEV_INFO));
     }
+    smart->cur_app_mode = get_cur_mode(app_mode);
+    smartbox_function_update(COMMON_FUNCTION, BIT(COMMON_FUNCTION_ATTR_TYPE_FUNCTION_MODE));
 }
 
 void smartbox_function_setting_stop(void)

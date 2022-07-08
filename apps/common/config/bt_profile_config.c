@@ -28,12 +28,7 @@ extern const u8 sdp_avctp_ct_service_data[];
 extern const u8 sdp_avctp_ta_service_data[];
 extern const u8 sdp_hfp_service_data[];
 extern const u8 sdp_spp_service_data[];
-extern const u8 sdp_dueros_spp_service_data[];
 extern const u8 sdp_hid_service_data[];
-extern const u8 sdp_gma_spp_service_data[];
-#if (TME_EN)
-extern const u8 sdp_tme_spp_service_data[];
-#endif
 extern service_record_item_t  sdp_record_item_begin[];
 extern service_record_item_t  sdp_record_item_end[];
 
@@ -88,19 +83,28 @@ SDP_RECORD_HANDLER_REGISTER(hfp_sdp_record_item) = {
 };
 #endif
 #if (USER_SUPPORT_PROFILE_SPP==1)
+
+u8 spp_up_profile_support = 1;
+//FE010000-1234-5678-ABCD-00805F9B34FB
+const u8 sdp_user_spp_service_data[96] = {
+    0x36, 0x00, 0x5B, 0x09, 0x00, 0x00, 0x0A, 0x00, 0x01, 0x00, 0x11, 0x09, 0x00, 0x01, 0x36, 0x00,
+    0x11, 0x1C, 0xfe, 0x01, 0x00, 0x00, 0x12, 0x34, 0x56, 0x78, 0xab, 0xcd, 0x00, 0x80, 0x5F, 0x9b,
+    0x34, 0xfb, 0x09, 0x00, 0x04, 0x36, 0x00, 0x0E, 0x36, 0x00, 0x03, 0x19, 0x01, 0x00, 0x36, 0x00,
+    0x05, 0x19, 0x00, 0x03, 0x08, 0x0a, 0x09, 0x00, 0x09, 0x36, 0x00, 0x17, 0x36, 0x00, 0x14, 0x1C,
+    0xfe, 0x01, 0x00, 0x00, 0x12, 0x34, 0x56, 0x78, 0xab, 0xcd, 0x00, 0x80, 0x5F, 0x9b, 0x34, 0xfb,
+    0x09, 0x01, 0x00, 0x09, 0x01, 0x00, 0x25, 0x06, 0x4A, 0x4C, 0x5F, 0x53, 0x50, 0x50, 0x00, 0x00,
+};
+SDP_RECORD_HANDLER_REGISTER(spp_user_sdp_record_item) = {
+    .service_record = (u8 *)sdp_user_spp_service_data,
+    .service_record_handle = 0x00010011,
+};
+
 u8 spp_profile_support = 1;
 SDP_RECORD_HANDLER_REGISTER(spp_sdp_record_item) = {
-#if DUEROS_DMA_EN
-    .service_record = (u8 *)sdp_dueros_spp_service_data,
-#elif GMA_EN
-    .service_record = (u8 *)sdp_gma_spp_service_data,
-#elif TME_EN
-    .service_record = (u8 *)sdp_tme_spp_service_data,
-#else
     .service_record = (u8 *)sdp_spp_service_data,
-#endif
     .service_record_handle = 0x00010004,
 };
+
 #endif
 #if (USER_SUPPORT_PROFILE_HID==1)
 u8 hid_profile_support = 1;
@@ -121,21 +125,35 @@ SDP_RECORD_HANDLER_REGISTER(pbap_sdp_record_item) = {
 const u8 hid_conn_depend_on_dev_company = 1;
 const u8 sdp_get_remote_pnp_info = 0;
 
+#ifdef CONFIG_256K_FLASH
+const u8 pbg_support_enable = 0;
+const u8 adt_profile_support = 0;
+const u8 more_hfp_cmd_support = 0;
+#else
+
 #if (TCFG_BLE_DEMO_SELECT == DEF_BLE_DEMO_ADV)
+const u8 pbg_support_enable = 1;
 const u8 adt_profile_support = 1;
 #else
+const u8 pbg_support_enable = 0;
 const u8 adt_profile_support = 0;
+#endif
+
+const u8 more_hfp_cmd_support = 1;
+
 #endif
 
 #if (TCFG_BD_NUM == 2)
 const u8 a2dp_mutual_support = 1;
 const u8 more_addr_reconnect_support = 1;
-const u8 more_hfp_cmd_support = 1;
+#if USER_SUPPORT_DUAL_A2DP_SOURCE
+const u8 more_avctp_cmd_support = 0;
+#else
 const u8 more_avctp_cmd_support = 1;
+#endif
 #else
 const u8 a2dp_mutual_support = 0;
 const u8 more_addr_reconnect_support = 0;
-const u8 more_hfp_cmd_support = 1;
 #if ((RCSP_ADV_EN || SMART_BOX_EN) && JL_EARPHONE_APP_EN)
 const u8 more_avctp_cmd_support = 1;
 #else
@@ -145,7 +163,13 @@ const u8 more_avctp_cmd_support = 0;
 #if TCFG_USER_EMITTER_ENABLE
 const u8 hci_inquiry_support = 1;
 const u8 btstack_emitter_support  = 1;  /*定义用于优化代码编译*/
-const u8 emitter_hfp_hf_support = 1;
+
+#if USER_SUPPORT_PROFILE_A2DP
+const u8 emitter_hfp_hf_support = 0;    /*置1时做发射器连接手机时只支持hfp*/
+#else
+const u8 emitter_hfp_hf_support = 1;    /*置1时做发射器连接手机时只支持hfp*/
+#endif
+
 extern const u8 sdp_a2dp_source_service_data[];
 
 #if (USER_SUPPORT_PROFILE_A2DP==0)
@@ -178,4 +202,5 @@ u8 btstack_tws_debug_enable = 0xf;*/
 const u8 btstack_emitter_support  = 1;  /*定义用于优化代码编译*/
 const u8 a2dp_mutual_support = 1;
 const u8 adt_profile_support = 0;
+const u8 pbg_support_enable = 0;
 #endif

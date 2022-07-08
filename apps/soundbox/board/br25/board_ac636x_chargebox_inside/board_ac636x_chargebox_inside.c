@@ -16,7 +16,6 @@
 #include "gSensor/gSensor_manage.h"
 #include "key_event_deal.h"
 #include "user_cfg.h"
-#include "linein/linein_dev.h"
 #include "usb/otg.h"
 #include "ui/ui_api.h"
 #include "fm_emitter/fm_emitter_manage.h"
@@ -34,6 +33,7 @@
 #include "chgbox_ctrl.h"
 #include "chgbox_wireless.h"
 #include "chgbox_handshake.h"
+#include "app_power_manage.h"
 
 #define LOG_TAG_CONST       BOARD
 #define LOG_TAG             "[BOARD]"
@@ -717,7 +717,7 @@ REGISTER_DEVICES(device_table) = {
     { "udisk0",   &mass_storage_ops , NULL},
 #endif
 #if TCFG_RTC_ENABLE
-#if TCFG_USE_FAKE_RTC
+#if TCFG_USE_VIRTUAL_RTC
     { "rtc",   &rtc_simulate_ops , (void *)&rtc_data},
 #else
     { "rtc",   &rtc_dev_ops , (void *)&rtc_data},
@@ -747,22 +747,20 @@ const struct low_power_param power_param = {
     .btosc_disable  = TCFG_LOWPOWER_BTOSC_DISABLE,         //进入低功耗时BTOSC是否保持
     .vddiom_lev     = TCFG_LOWPOWER_VDDIOM_LEVEL,          //强VDDIO等级,可选：2.0V  2.2V  2.4V  2.6V  2.8V  3.0V  3.2V  3.6V
     .vddiow_lev     = TCFG_LOWPOWER_VDDIOW_LEVEL,          //弱VDDIO等级,可选：2.1V  2.4V  2.8V  3.2V
-#if (TCFG_CLOCK_SYS_SRC == SYS_CLOCK_INPUT_PLL_RCL)
     .osc_type       = OSC_TYPE_LRC,
-#else
-    .osc_type       = OSC_TYPE_BT_OSC,
-#endif
-#if TCFG_USE_FAKE_RTC
-	.fake_rtc       = 1,
+#if TCFG_USE_VIRTUAL_RTC
+	.virtual_rtc       = 1,
+    .virtual_rtc_interval = 500,                           //ms,虚拟时钟起中断间隔
 #endif
 };
 
 /************************** PWR config ****************************/
 struct port_wakeup key_port = {
-    .pullup_down_enable = ENABLE,                            //配置I/O 内部上下拉是否使能
+    .pullup_down_enable = ENABLE,                          //配置I/O 内部上下拉是否使能
     .edge       = FALLING_EDGE,                            //唤醒方式选择,可选：上升沿\下降沿
     .attribute  = BLUETOOTH_RESUME,                        //保留参数
     .iomap      = IO_PORTB_01,                             //唤醒口选择
+    .filter_enable = 1,                                    //滤波使能
 };
 
 #if TCFG_CHARGE_BOX_ENABLE && TCFG_CHARGE_MOUDLE_OUTSIDE
@@ -771,37 +769,52 @@ struct port_wakeup usbin_det_port = {
     .edge       = RISING_EDGE,                             //唤醒方式选择,可选：上升沿\下降沿
     .attribute  = BLUETOOTH_RESUME,                        //保留参数
     .iomap      = TCFG_USB_ONLE_DET_IO,                    //唤醒口选择
+    .filter_enable = 1,                                    //滤波使能
 };
 struct port_wakeup charge_full_det_port = {
     .pullup_down_enable = DISABLE,                         //配置I/O 内部上下拉是否使能
     .edge       = RISING_EDGE,                             //唤醒方式选择,可选：上升沿\下降沿
     .attribute  = BLUETOOTH_RESUME,                        //保留参数
-    .iomap      = TCFG_CHARGE_FULL_DET_IO,                    //唤醒口选择
+    .iomap      = TCFG_CHARGE_FULL_DET_IO,                 //唤醒口选择
+    .filter_enable = 1,                                    //滤波使能
 };
 #endif
 
 struct port_wakeup hall_det_port = {
-    .pullup_down_enable = DISABLE,                        //配置I/O 内部上下拉是否使能
-    .edge       = RISING_EDGE,                            //唤醒方式选择,可选：上升沿\下降沿
-    .attribute  = BLUETOOTH_RESUME,                       //保留参数
-    .iomap      = TCFG_HALL_PORT,                         //唤醒口选择
+    .pullup_down_enable = DISABLE,                         //配置I/O 内部上下拉是否使能
+    .edge       = RISING_EDGE,                             //唤醒方式选择,可选：上升沿\下降沿
+    .attribute  = BLUETOOTH_RESUME,                        //保留参数
+    .iomap      = TCFG_HALL_PORT,                          //唤醒口选择
+    .filter_enable = 1,                                    //滤波使能
 };
 
 #if (TCFG_CHARGE_BOX_ENABLE && TCFG_WIRELESS_ENABLE)
 struct port_wakeup wl_det_port = {
-    .pullup_down_enable = DISABLE,                            //配置I/O 内部上下拉是否使能
-    .edge       = RISING_EDGE,                            //唤醒方式选择,可选：上升沿\下降沿
+    .pullup_down_enable = DISABLE,                         //配置I/O 内部上下拉是否使能
+    .edge       = RISING_EDGE,                             //唤醒方式选择,可选：上升沿\下降沿
     .attribute  = BLUETOOTH_RESUME,                        //保留参数
-    .iomap      = TCFG_WL_AD_DET_IO,                             //唤醒口选择
+    .iomap      = TCFG_WL_AD_DET_IO,                       //唤醒口选择
+    .filter_enable = 1,                                    //滤波使能
 };
 #endif
 
 #if (TCFG_TEST_BOX_ENABLE && (TCFG_CHARGESTORE_PORT != IO_PORTB_05))
 struct port_wakeup uart_update_port = {
-    .pullup_down_enable = DISABLE,                            //配置I/O 内部上下拉是否使能
+    .pullup_down_enable = DISABLE,                         //配置I/O 内部上下拉是否使能
     .edge       = FALLING_EDGE,                            //唤醒方式选择,可选：上升沿\下降沿
     .attribute  = BLUETOOTH_RESUME,                        //保留参数
-    .iomap      = TCFG_CHARGESTORE_PORT,                             //唤醒口选择
+    .iomap      = TCFG_CHARGESTORE_PORT,                   //唤醒口选择
+    .filter_enable = 1,                                    //滤波使能
+};
+#endif
+
+#if (TCFG_CHARGE_BOX_ENABLE && TCFG_SHORT_PROTECT_ENABLE)
+struct port_wakeup short_det_port = {
+    .pullup_down_enable = DISABLE,                         //配置I/O 内部上下拉是否使能
+    .edge       = FALLING_EDGE,                            //唤醒方式选择,可选：上升沿\下降沿
+    .attribute  = BLUETOOTH_RESUME,                        //保留参数
+    .iomap      = TCFG_SHORT_PROTECT_IO,                   //唤醒口选择
+    .filter_enable = 1,                                    //滤波使能
 };
 #endif
 
@@ -826,8 +839,12 @@ const struct wakeup_param wk_param = {
 #if (TCFG_TEST_BOX_ENABLE && (TCFG_CHARGESTORE_PORT != IO_PORTB_05))
     .port[6] = &uart_update_port,
 #endif
+#if (TCFG_CHARGE_BOX_ENABLE && TCFG_SHORT_PROTECT_ENABLE)
+    .port[7] = &short_det_port,
+#endif
     .sub = &sub_wkup,
     .charge = &charge_wkup,
+    .filter = PORT_FLT_256us,
 };
 
 #if TCFG_CHARGE_BOX_ENABLE && TCFG_CHARGE_MOUDLE_OUTSIDE
@@ -873,6 +890,16 @@ static void key_wakeup_disable()
 static void key_wakeup_enable()
 {
     power_wakeup_index_enable(1);
+}
+
+void short_det_wakeup_disable(void)
+{
+    power_wakeup_index_disable(7);
+}
+
+void short_det_wakeup_enable(void)
+{
+    power_wakeup_index_enable(7);
 }
 
 void debug_uart_init(const struct uart_platform_data *data)
@@ -961,6 +988,18 @@ void board_init()
     adc_init();
     cfg_file_parse(0);
 
+#if TCFG_CHARGE_ENABLE
+    extern int charge_init(const struct dev_node *node, void *arg);
+    charge_init(NULL, (void *)&charge_data);
+#else
+    CHGBG_EN(0);
+    CHARGE_EN(0);
+#endif
+
+    if (!get_charge_online_flag()) {
+        check_power_on_voltage();
+    }
+
 #if TCFG_FM_ENABLE
 	fm_dev_init(&fm_dev_data);
 #endif
@@ -979,14 +1018,6 @@ void board_init()
 
 	dev_manager_init();
 	board_devices_init();
-
-#if TCFG_CHARGE_ENABLE
-    extern int charge_init(const struct dev_node *node, void *arg);
-    charge_init(NULL, (void *)&charge_data);
-#else
-    CHGBG_EN(0);
-    CHARGE_EN(0);
-#endif
 
 	if(get_charge_online_flag()){
     	power_set_mode(PWR_LDO15);
@@ -1014,6 +1045,10 @@ void chgbox_enter_soft_power_off(void)
 {
     u32 tt = 0;
     log_info("enter chgbox soft power off set\n");
+
+#if (TCFG_CHARGE_BOX_ENABLE && TCFG_SHORT_PROTECT_ENABLE)
+    power_wakeup_index_disable(7);
+#endif
 
 #if (TCFG_TEST_BOX_ENABLE && (TCFG_CHARGESTORE_PORT != IO_PORTB_05))
     power_wakeup_index_disable(6);
@@ -1060,6 +1095,12 @@ void chgbox_enter_soft_power_off(void)
     } else {
         power_wakeup_index_enable(1);
     }
+#endif
+
+#if TCFG_CHARGE_BOX_AUTO_WAKEUP
+	if(!sys_info.lowpower_flag){
+		set_softoff_wakeup_time_sec(AUTO_WAKEUP_TIME_SEC);
+	}
 #endif
 
     //进入soft poweroff
@@ -1198,6 +1239,11 @@ static void port_wakeup_callback(u8 index, u32 gpio)
         wireless_io_wakeup_deal();
         break;
 #endif
+#if TCFG_SHORT_PROTECT_ENABLE
+    case 7:
+        chargebox_set_output_short();
+        break;
+#endif
 #endif
 #if (TCFG_TEST_BOX_ENABLE && (TCFG_CHARGESTORE_PORT != IO_PORTB_05))
     case 6:
@@ -1258,9 +1304,12 @@ static int board_power_wakeup_init(void)
 {
     u8 wkup_pnd = p33_rx_1byte(P3_WKUP_PND);
     power_wakeup_init(&wk_param);
+#if (TCFG_CHARGE_BOX_ENABLE && TCFG_SHORT_PROTECT_ENABLE)
+    power_wakeup_index_disable(7);
+#endif
 #if TCFG_CHARGE_BOX_ENABLE && TCFG_WIRELESS_ENABLE
     if (get_wakeup_source() & BIT(1)) {
-        if (wkup_pnd & BIT(4)) {
+        if (wkup_pnd == BIT(4)) {
             sys_info.wireless_wakeup = 1;
         }
     }

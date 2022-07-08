@@ -180,6 +180,11 @@ __retry:
         }
         count++;
     }
+    UI_HIDE_CURR_WINDOW();
+#if TCFG_SPI_LCD_ENABLE
+    extern void ui_backlight_close(void);
+    ui_backlight_close();
+#endif
 #endif
 }
 

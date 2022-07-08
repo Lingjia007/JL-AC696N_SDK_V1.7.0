@@ -43,7 +43,7 @@ extern u32 classic_update_task_exist_flag_get(void);
 
 static u8 charge_full_flag = 0;
 #if TCFG_TEST_BOX_ENABLE
-static int charge_err_timer = 0;
+static int ldo5v_keep_timer = 0;
 #endif
 
 extern void power_event_to_user(u8 event);
@@ -66,12 +66,12 @@ void charge_start_deal(void)
 }
 
 
-static void charge_err_delay_deal(void *priv)
+static void ldo5v_keep_delay_deal(void *priv)
 {
     log_info("%s\n", __func__);
 
 #if TCFG_TEST_BOX_ENABLE
-    charge_err_timer = 0;
+    ldo5v_keep_timer = 0;
     if (chargestore_get_testbox_status()) {
         log_info("testbox online!\n");
         return;
@@ -111,7 +111,7 @@ static void charge_err_delay_deal(void *priv)
 
 
 /*ldoin电压大于拔出电压(0.6V左右)且小于VBat电压时调用该函数进行一些错误提示或其他处理*/
-void charge_err_deal(void)
+void ldo5v_keep_deal(void)
 {
 
     log_info("%s\n", __func__);
@@ -156,12 +156,12 @@ void charge_err_deal(void)
 #endif
 
 #if TCFG_TEST_BOX_ENABLE
-        if (charge_err_timer == 0) {
+        if (ldo5v_keep_timer == 0) {
             //延时执行避免测试盒通信不上
-            charge_err_timer = sys_timeout_add(NULL, charge_err_delay_deal, 250);
+            ldo5v_keep_timer = sys_timeout_add(NULL, ldo5v_keep_delay_deal, 250);
         }
 #else
-        charge_err_delay_deal(NULL);
+        ldo5v_keep_delay_deal(NULL);
 #endif//TCFG_TEST_BOX_ENABLE
 #endif//TCFG_CHARGESTORE_ENABLE
     } else {
@@ -245,9 +245,9 @@ void charge_ldo5v_in_deal(void)
 
 #if TCFG_TEST_BOX_ENABLE
     chargestore_clear_testbox_status();
-    if (charge_err_timer) {
-        sys_timeout_del(charge_err_timer);
-        charge_err_timer = 0;
+    if (ldo5v_keep_timer) {
+        sys_timeout_del(ldo5v_keep_timer);
+        ldo5v_keep_timer = 0;
     }
 #endif
 
@@ -329,9 +329,9 @@ void charge_ldo5v_off_deal(void)
         cpu_reset();
     }
     chargestore_clear_testbox_status();
-    if (charge_err_timer) {
-        sys_timeout_del(charge_err_timer);
-        charge_err_timer = 0;
+    if (ldo5v_keep_timer) {
+        sys_timeout_del(ldo5v_keep_timer);
+        ldo5v_keep_timer = 0;
     }
 #endif
 
@@ -411,11 +411,11 @@ int app_charge_event_handler(struct device_event *dev)
     case CHARGE_EVENT_CHARGE_CLOSE:
         charge_close_deal();
         break;
-    case CHARGE_EVENT_CHARGE_ERR:
-        charge_err_deal();
-        break;
     case CHARGE_EVENT_CHARGE_FULL:
         charge_full_deal();
+        break;
+    case CHARGE_EVENT_LDO5V_KEEP:
+        ldo5v_keep_deal();
         break;
     case CHARGE_EVENT_LDO5V_IN:
 #if ((TCFG_OTG_MODE & OTG_SLAVE_MODE) && (TCFG_OTG_MODE & OTG_CHARGE_MODE))

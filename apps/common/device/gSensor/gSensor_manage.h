@@ -17,10 +17,9 @@ enum {
     GSENSOR_RESET_INT = 0,
     GSENSOR_RESUME_INT,
     GSENSOR_INT_DET,
-};
 
-enum {
-    GET_ACCEL_DATA = 0,
+    READ_GSENSOR_DATA,
+    GET_ACCEL_DATA,
 };
 
 typedef struct {
@@ -40,7 +39,7 @@ typedef struct {
 struct gsensor_platform_data {
     u8    iic;
     char  gSensor_name[20];
-    int   gSensor_int_io;
+    u32   gSensor_int_io;
 };
 
 typedef struct {

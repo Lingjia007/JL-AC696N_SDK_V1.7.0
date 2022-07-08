@@ -50,10 +50,12 @@ u32 beat_trigger(void *priv, u8 val1/*一节多少拍*/, u8 val2/*每拍多少�
 /*----------------------------------------------------------------------------*/
 int midi_fread(void *file, void *buf, u32 len)
 {
+#ifndef CONFIG_MIDI_DEC_ADDR
     FILE *hd = (FILE *)file;
     if (hd) {
         len = fread(hd, buf, len);
     }
+#endif
     return len;
 }
 /*----------------------------------------------------------------------------*/
@@ -65,10 +67,12 @@ int midi_fread(void *file, void *buf, u32 len)
 /*----------------------------------------------------------------------------*/
 int midi_fseek(void *file, u32 offset, int seek_mode)
 {
+#ifndef CONFIG_MIDI_DEC_ADDR
     FILE *hd = (FILE *)file;
     if (hd) {
         fseek(hd, offset, seek_mode);
     }
+#endif
     return 0;
 }
 /*----------------------------------------------------------------------------*/
@@ -141,6 +145,8 @@ void init_midi_info_val(MIDI_INIT_STRUCT  *midi_init_info_v, u8 *addr)
 FILE  *midi_file = NULL;
 int midi_get_cfg_addr(u8 **addr)
 {
+#ifndef CONFIG_MIDI_DEC_ADDR
+    //音色文件支持在外部存储卡或者外挂flash,sdk模式使用本方式
     //获取音色文件
     /* FILE  *file = fopen("storage/sd0/C/MIDI.bin\0", "r"); */
     FILE  *file = fopen(SDFILE_RES_ROOT_PATH"MIDI.bin\0", "r");
@@ -148,9 +154,22 @@ int midi_get_cfg_addr(u8 **addr)
         log_e("MIDI.bin open err\n");
         return -1;
     }
-    *addr = file;
+    *addr = (u8 *)file;
     midi_file = file;
-    printf("midi_file %x\n", midi_file);
+    log_i("midi_file %x\n", midi_file);
+#else
+    //音色文件仅支持在内置flash
+    FILE  *file = fopen(SDFILE_RES_ROOT_PATH"MIDI.bin\0", "r");
+    if (!file) {
+        log_e("MIDI.bin open err\n");
+        return -1;
+    }
+
+    struct vfs_attr attr = {0};
+    fget_attrs(file, &attr);
+    *addr = (u8 *)attr.sclust;
+    fclose(file);
+#endif
 
     return 0;
 }
@@ -164,10 +183,12 @@ int midi_get_cfg_addr(u8 **addr)
 /*----------------------------------------------------------------------------*/
 int midi_uninit()
 {
+#ifndef CONFIG_MIDI_DEC_ADDR
     if (midi_file) {
         fclose(midi_file);
         midi_file = NULL;
     }
+#endif
     return 0;
 }
 /*----------------------------------------------------------------------------*/

@@ -60,6 +60,7 @@
 #define STYLE_JL_SOUNDBOX           (2)//点阵屏demo
 #define STYLE_JL_CHARGE             (3)//点阵屏充电仓
 #define STYLE_JL_LED7               (4)//led7
+#define STYLE_UI_SIMPLE             (5)//没有ui框架
 
 
 
@@ -244,7 +245,7 @@
 #define CONFIG_BT_RX_BUFF_SIZE  (12 * 1024)
 
 #else
-#if (TCFG_REVERB_ENABLE || TCFG_USER_BLE_ENABLE || RECORDER_MIX_EN)
+#if (TCFG_USER_BLE_ENABLE || RECORDER_MIX_EN)
 #define CONFIG_BT_RX_BUFF_SIZE  (10 * 1024 + 512)
 #else
 #if (TCFG_BD_NUM == 2)
@@ -276,7 +277,11 @@
 #define CONFIG_BT_TX_BUFF_SIZE  (2 * 1024 - 512)
 #else
 #if TCFG_USER_EMITTER_ENABLE
+#if (TCFG_BD_NUM == 2)
+#define CONFIG_BT_TX_BUFF_SIZE  (12 * 1024)
+#else
 #define CONFIG_BT_TX_BUFF_SIZE  (8 * 1024)
+#endif
 #else
 #if (TCFG_BD_NUM == 2)
 #define CONFIG_BT_TX_BUFF_SIZE  (4 * 1024)

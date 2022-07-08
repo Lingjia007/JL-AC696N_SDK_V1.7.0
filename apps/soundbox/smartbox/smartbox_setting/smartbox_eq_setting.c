@@ -8,24 +8,24 @@
 #if (TCFG_EQ_ENABLE && SMART_BOX_EN && RCSP_ADV_EQ_SET_ENABLE)
 
 #ifndef CONFIG_MEDIA_NEW_ENABLE
-#include "application/audio_eq_drc_apply.h"
+#include "application/eq_config.h"
 #else
 #include "audio_eq.h"
 #endif
 
-extern int get_bt_tws_connect_status();
-extern int eq_mode_get_freq(u8 mode, u16 index);
-extern s8 eq_mode_get_gain(u8 mode, u16 index);
-extern int eq_mode_set_custom_param(u16 index, int gain);
-extern int eq_mode_set(u8 mode);
-extern int eq_mode_get_cur(void);
+/* extern int get_bt_tws_connect_status(); */
+/* extern int eq_mode_get_freq(u8 mode, u16 index); */
+/* extern s8 eq_mode_get_gain(u8 mode, u16 index); */
+/* extern int eq_mode_set_custom_param(u16 index, int gain); */
+/* extern int eq_mode_set(u8 mode); */
+/* extern int eq_mode_get_cur(void); */
 
 static u8 g_eq_setting_info[11] = {0};
 
-int __attribute__((weak)) eq_mode_get_freq(u8 mode, u16 index)
-{
-    return 0;
-}
+/* int __attribute__((weak)) eq_mode_get_freq(u8 mode, u16 index) */
+/* { */
+/* return 0; */
+/* } */
 
 static void eq_setting_info_deal(u8 *eq_info_data)
 {

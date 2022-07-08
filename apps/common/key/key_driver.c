@@ -10,6 +10,7 @@
 #include "asm/power_interface.h"
 #include "app_config.h"
 #include "rdec_key.h"
+#include "tent600_key.h"
 #if TCFG_KEY_TONE_EN
 #include "tone_player.h"
 #endif
@@ -31,9 +32,13 @@
 
 
 #if TCFG_SPI_LCD_ENABLE
+#ifndef ALL_KEY_EVENT_CLICK_ONLY
 #define ALL_KEY_EVENT_CLICK_ONLY	1 	//是否全部按键只响应单击事件
+#endif
 #else
+#ifndef ALL_KEY_EVENT_CLICK_ONLY
 #define ALL_KEY_EVENT_CLICK_ONLY	0 	//是否全部按键只响应单击事件
+#endif
 #endif
 
 static volatile u8 is_key_active = 0;
@@ -310,6 +315,15 @@ int key_driver_init(void)
     if (err == 0) {
     }
 #endif
+#if TCFG_TENT600_KEY_ENABLE
+    extern const struct tent600_key_platform_data key_data ;
+    extern struct key_driver_para tent600_key_scan_para;
+    err = tent600_key_init(&key_data);
+    if (err == 0) {
+        sys_s_hi_timer_add((void *)&tent600_key_scan_para, key_driver_scan, tent600_key_scan_para.scan_time); //注册按键扫描定时器
+    }
+#endif
+
     return 0;
 }
 

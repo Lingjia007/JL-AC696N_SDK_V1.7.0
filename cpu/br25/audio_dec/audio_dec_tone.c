@@ -6,6 +6,8 @@
 #include "clock_cfg.h"
 #include "audio_dec.h"
 
+#define AUDIO_DEC_TONE_AT_CODE_EVENT_CB		AT(.audio_dec_tone_event_callback)
+
 #define AUDIO_DEC_TONE_WAIT_USE_PRIO			0 // 采用优先级顺序播放方式
 
 extern struct audio_dac_hdl dac_hdl;
@@ -22,6 +24,13 @@ static int tone_dec_list_play(struct tone_dec_handle *dec, u8 next);
 
 //////////////////////////////////////////////////////////////////////////////
 
+/*----------------------------------------------------------------------------*/
+/**@brief    tone解码数据流推送stop
+   @param    *dec: 解码句柄
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
 static void tone_dec_stream_run_stop(struct audio_dec_app_hdl *dec)
 {
 #if AUDIO_DAC_MULTI_CHANNEL_ENABLE
@@ -42,11 +51,26 @@ static void tone_dec_stream_run_stop(struct audio_dec_app_hdl *dec)
 struct tone_dec_list_protect {
     struct audio_res_wait wait;
 };
+/*----------------------------------------------------------------------------*/
+/**@brief    tone链表播放保护用的临时解码资源等待
+   @param    *wait: 句柄
+   @param    event: 事件
+   @return   0：成功
+   @note
+*/
+/*----------------------------------------------------------------------------*/
 static int tone_dec_list_protect_res_handler(struct audio_res_wait *wait, int event)
 {
     y_printf("tone protect event:%d \n", event);
     return 0;
 }
+/*----------------------------------------------------------------------------*/
+/**@brief    tone链表播放保护用的临时解码释放
+   @param    *dec: 解码链表句柄
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
 static void tone_dec_list_protect_release(struct tone_dec_list_handle *dec_list)
 {
     if ((!dec_list) || (!dec_list->list_protect)) {
@@ -58,6 +82,13 @@ static void tone_dec_list_protect_release(struct tone_dec_list_handle *dec_list)
     free(dec_list->list_protect);
     dec_list->list_protect = NULL;
 }
+/*----------------------------------------------------------------------------*/
+/**@brief    tone链表播放保护用的临时解码处理
+   @param    *dec_list: 解码链表句柄
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
 static void tone_dec_list_protect_deal(struct tone_dec_list_handle *dec_list)
 {
     if ((!dec_list) || (!dec_list->preemption)) {
@@ -259,7 +290,8 @@ static void tone_dec_end_ctrl(struct tone_dec_handle *dec)
    @note
 */
 /*----------------------------------------------------------------------------*/
-static int tone_dec_file_app_evt_cb(void *priv, int event, int *param)
+AUDIO_DEC_TONE_AT_CODE_EVENT_CB
+static int tone_dec_file_app_evt_cb(void *priv, enum audio_dec_app_event event, int *param)
 {
     /* log_i("audio_dec_file_app_evt_cb, priv:0x%x, event:%d \n", priv, event); */
     int ret ;
@@ -297,6 +329,12 @@ static int tone_dec_file_app_evt_cb(void *priv, int event, int *param)
         if (dec->cur_list->stream_handler) {
             dec->cur_list->stream_handler(dec->cur_list->stream_priv, event, file_dec->dec);
         }
+
+#if SYS_DIGVOL_GROUP_EN
+        sys_digvol_group_ch_close("tone_tone");
+#endif // SYS_DIGVOL_GROUP_EN
+
+
         break;
     case AUDIO_DEC_APP_EVENT_START_OK:
         dec->cur_list->dec_ok_cnt++;
@@ -310,6 +348,7 @@ static int tone_dec_file_app_evt_cb(void *priv, int event, int *param)
     case AUDIO_DEC_APP_EVENT_STREAM_OPEN:
 
 #if SYS_DIGVOL_GROUP_EN
+
         audio_dig_vol_param temp_digvol_param = {
             .vol_start = get_max_sys_vol(),
             .vol_max =  get_max_sys_vol(),
@@ -325,15 +364,14 @@ static int tone_dec_file_app_evt_cb(void *priv, int event, int *param)
             (entries_hdl->entries_addr)[entries_hdl->entries_cnt++] = dvol_entry;
         }
 #endif // SYS_DIGVOL_GROUP_EN
+
         break;
     case AUDIO_DEC_APP_EVENT_STREAM_CLOSE:
 
-#if SYS_DIGVOL_GROUP_EN
-        sys_digvol_group_ch_close("tone_tone");
-#endif // SYS_DIGVOL_GROUP_EN
-
         break;
 
+    default :
+        break;
 
     }
     return 0;
@@ -348,7 +386,8 @@ static int tone_dec_file_app_evt_cb(void *priv, int event, int *param)
    @note
 */
 /*----------------------------------------------------------------------------*/
-static int tone_dec_sine_app_evt_cb(void *priv, int event, int *param)
+AUDIO_DEC_TONE_AT_CODE_EVENT_CB
+static int tone_dec_sine_app_evt_cb(void *priv, enum audio_dec_app_event event, int *param)
 {
     /* log_i("audio_dec_sine_app_evt_cb, priv:0x%x, event:%d \n", priv, event); */
     struct audio_dec_sine_app_hdl *sine_dec = priv;
@@ -387,6 +426,11 @@ static int tone_dec_sine_app_evt_cb(void *priv, int event, int *param)
         if (dec->cur_list->stream_handler) {
             dec->cur_list->stream_handler(dec->cur_list->stream_priv, event, sine_dec->dec);
         }
+#if SYS_DIGVOL_GROUP_EN
+        sys_digvol_group_ch_close("tone_tone");
+#endif // SYS_DIGVOL_GROUP_EN
+
+
         break;
     case AUDIO_DEC_APP_EVENT_START_OK:
         dec->cur_list->dec_ok_cnt++;
@@ -401,20 +445,31 @@ static int tone_dec_sine_app_evt_cb(void *priv, int event, int *param)
     case AUDIO_DEC_APP_EVENT_STREAM_OPEN:
 
 #if SYS_DIGVOL_GROUP_EN
+
+        audio_dig_vol_param temp_digvol_param = {
+            .vol_start = get_max_sys_vol(),
+            .vol_max =  get_max_sys_vol(),
+            .ch_total = 2,
+            .fade_en = 0,   //提示音不能淡入淡出
+            .fade_points_step = 5,
+            .fade_gain_step = 10,
+            .vol_list = NULL,
+        };
+
         if (dec->cur_list->stream_handler == NULL) {
-            dvol_entry = sys_digvol_group_ch_open("tone_tone", -1, NULL);
+            dvol_entry = sys_digvol_group_ch_open("tone_tone", -1, &temp_digvol_param);
             (entries_hdl->entries_addr)[entries_hdl->entries_cnt++] = dvol_entry;
         }
 #endif // SYS_DIGVOL_GROUP_EN
+
+
         break;
     case AUDIO_DEC_APP_EVENT_STREAM_CLOSE:
 
-#if SYS_DIGVOL_GROUP_EN
-        sys_digvol_group_ch_close("tone_tone");
-#endif // SYS_DIGVOL_GROUP_EN
-
         break;
 
+    default :
+        break;
 
     }
     return 0;

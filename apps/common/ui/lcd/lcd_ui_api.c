@@ -1,9 +1,11 @@
+#include "app_config.h"
 #include "includes.h"
 #include "ui/ui_api.h"
 #include "ui/ui.h"
 #include "typedef.h"
+#include "clock_cfg.h"
 
-#if (TCFG_UI_ENABLE &&TCFG_SPI_LCD_ENABLE )
+#if (TCFG_UI_ENABLE &&TCFG_SPI_LCD_ENABLE && (!TCFG_SIMPLE_LCD_ENABLE))
 
 #include "ui/ui_sys_param.h"
 #include "ui/res_config.h"
@@ -32,6 +34,7 @@ struct ui_server_env {
     int (*touch_event_call)(void);
     int touch_event_interval;
     u16 timer;
+    u8 shut_down_time;
 };
 
 int lcd_backlight_status();
@@ -41,6 +44,7 @@ void ui_backlight_close(void);
 int lcd_sleep_ctrl(u8 enter);
 
 static struct ui_server_env __ui_display = {0};
+static u8 lcd_bl_idle_flag = 0;
 
 int key_is_ui_takeover()
 {
@@ -116,16 +120,27 @@ int ui_show_main(int id)
 
     printf("[ui_show_main] id = 0x%x\n", id);
 
-    if (!strcmp(os_current_task(), UI_TASK_NAME)) {
-        ui_show(id);
-        return 0;
+    /* if (!strcmp(os_current_task(), UI_TASK_NAME)) { */
+    /*     ui_show(id); */
+    /*     return 0; */
+    /* } */
+    u8 need_pend = 0;
+    if (!(cpu_in_irq() || cpu_irq_disabled())) {
+        if (strcmp(os_current_task(), UI_TASK_NAME)) {
+            need_pend = 1;
+        }
     }
-    os_sem_create(&sem, 0);
     msg[0] = UI_MSG_SHOW;
     msg[1] = id;
-    msg[2] = (int)&sem;
+    msg[2] = 0;
+
+    if (need_pend) {
+        os_sem_create(&sem, 0);
+        msg[2] = (int)&sem;
+    }
+
     if (!post_ui_msg(msg, 3)) {
-        if (!(cpu_in_irq() || cpu_irq_disabled())) {
+        if (need_pend) {
             os_sem_pend(&sem, 0);
         }
     }
@@ -133,6 +148,7 @@ int ui_show_main(int id)
 
     if (!lcd_backlight_status()) {
         printf("backlight is close ... ui_show_main_now\n");
+        lcd_bl_idle_flag = 0;
         ui_auto_shut_down_enable();
         ui_touch_timer_start();
     }
@@ -155,19 +171,31 @@ int ui_hide_main(int id)
 
     static OS_SEM sem;// = zalloc(sizeof(OS_SEM));
     int msg[8];
-    if (!strcmp(os_current_task(), UI_TASK_NAME)) {
-        if (CURR_WINDOW_MAIN == id) {
-            id = ui_get_current_window_id();
+
+    u8 need_pend = 0;;
+    if (!(cpu_in_irq() || cpu_irq_disabled())) {
+        if (strcmp(os_current_task(), UI_TASK_NAME)) {
+            need_pend = 1;
         }
-        ui_hide(id);
-        return 0;
     }
-    os_sem_create(&sem, 0);
+    /* if (!strcmp(os_current_task(), UI_TASK_NAME)) { */
+    /*     if (CURR_WINDOW_MAIN == id) { */
+    /*         id = ui_get_current_window_id(); */
+    /*     } */
+    /*     ui_hide(id); */
+    /*     return 0; */
+    /* } */
     msg[0] = UI_MSG_HIDE;
     msg[1] = id;
-    msg[2] = (int)&sem;
+    msg[2] = 0;
+
+    if (need_pend) {
+        os_sem_create(&sem, 0);
+        msg[2] = (int)&sem;
+    }
+
     if (!post_ui_msg(msg, 3)) {
-        if (!(cpu_in_irq() || cpu_irq_disabled())) {
+        if (need_pend) {
             os_sem_pend(&sem, 0);
         }
     }
@@ -407,21 +435,30 @@ void ui_set_touch_event(int (*touch_event)(void), int interval)
 }
 
 
+
 void ui_auto_shut_down_enable(void);
 void ui_auto_shut_down_disable(void);
 static int ui_auto_shut_down_timer = 0;
+static u8 open_flag = 0;
 void ui_backlight_open(void)
 {
 
     u32 rets;//, reti;
     __asm__ volatile("%0 = rets":"=r"(rets));
 
+    lcd_bl_idle_flag = 0;
     if (!__ui_display.init) {
+        return;
+    }
+
+    if (open_flag) {
         return;
     }
 
     printf("__func__ %s %x\n", __func__, rets);
     if (!lcd_backlight_status()) {
+
+        open_flag = 1;
 
 
         /* UI_MSG_POST("ui_lp_cb:exit=%4", 1); */
@@ -442,6 +479,9 @@ void ui_backlight_close(void)
         return;
     }
 
+
+    open_flag = 0;
+
     if (lcd_backlight_status()) {
         /* UI_MSG_POST("ui_lp_cb:enter=%4", 0); */
         /* sys_key_event_disable();//关闭按键 */
@@ -451,8 +491,20 @@ void ui_backlight_close(void)
         ui_auto_shut_down_disable();
         ui_touch_timer_delete();
     }
+    lcd_bl_idle_flag = 1;
 }
 
+
+#if TCFG_UI_SHUT_DOWN_TIME
+void ui_set_shut_down_time(u8 time)
+{
+    __ui_display.shut_down_time = time;
+}
+int ui_get_shut_down_time()
+{
+    return  __ui_display.shut_down_time;
+}
+#endif
 
 void ui_auto_shut_down_enable(void)
 {
@@ -461,7 +513,14 @@ void ui_auto_shut_down_enable(void)
         return;
     }
     if (ui_auto_shut_down_timer == 0) {
-        ui_auto_shut_down_timer = sys_timeout_add(NULL, ui_backlight_close, TCFG_UI_SHUT_DOWN_TIME * 1000);
+        if (__ui_display.shut_down_time == 0) {
+            __ui_display.shut_down_time = 10;
+        }
+        if (__ui_display.shut_down_time > 20) {
+            __ui_display.shut_down_time = 20;
+        }
+        g_printf("ui shut down time:%d", __ui_display.shut_down_time);
+        ui_auto_shut_down_timer = sys_timeout_add(NULL, ui_backlight_close, __ui_display.shut_down_time * 1000);
     }
 #endif
 }
@@ -480,9 +539,23 @@ void ui_auto_shut_down_modify(void)
 {
 #if TCFG_UI_SHUT_DOWN_TIME
     if (ui_auto_shut_down_timer) {
-        sys_timer_modify(ui_auto_shut_down_timer, TCFG_UI_SHUT_DOWN_TIME * 1000);
+        sys_timer_modify(ui_auto_shut_down_timer, __ui_display.shut_down_time * 1000);
     }
 #endif
+}
+
+static u8 lcd_bl_idle_query(void)
+{
+    return lcd_bl_idle_flag;
+}
+REGISTER_LP_TARGET(lcd_backlight_lp_target) = {
+    .name = "lcd_backlight",
+    .is_idle = lcd_bl_idle_query,
+};
+
+__attribute__((weak)) void ui_sysinfo_init()
+{
+
 }
 
 static void ui_task(void *p)
@@ -494,6 +567,8 @@ static void ui_task(void *p)
     sys_param_init();
     /* struct ui_style style; */
     /* style.file = NULL; */
+    extern void ui_sysinfo_init();
+    ui_sysinfo_init();
 
     ui_framework_init(p);
     /* ret =  ui_set_style_file(&style); */
@@ -501,6 +576,7 @@ static void ui_task(void *p)
     /* printf("ui task fail!\n"); */
     /* return; */
     /* } */
+
     __ui_display.init = 1;
     os_sem_post(&(__ui_display.start_sem));
     struct touch_event *touch;
@@ -544,13 +620,19 @@ static void ui_task(void *p)
 
             break;
         case UI_MSG_SHOW:
-
             if (!lcd_backlight_status()) {
                 lcd_sleep_ctrl(0);//退出低功耗
             }
 
+            if (ui_id2type((msg[1])) == CTRL_TYPE_WINDOW && ui_get_current_window_id() > 0) {
+                printf("ui = %x show repeat.....\n", ui_get_current_window_id());
+                ui_hide(ui_get_current_window_id());
+            }
+
             ui_show(msg[1]);
-            os_sem_post((OS_SEM *)msg[2]);
+            if (msg[2]) {
+                os_sem_post((OS_SEM *)msg[2]);
+            }
             break;
         case UI_MSG_HIDE:
             if (CURR_WINDOW_MAIN == msg[1]) {
@@ -559,7 +641,9 @@ static void ui_task(void *p)
                 ui_hide(msg[1]);
             }
 
-            os_sem_post((OS_SEM *)msg[2]);
+            if (msg[2]) {
+                os_sem_post((OS_SEM *)msg[2]);
+            }
             break;
         case UI_TIME_TOUCH_RESUME:
             lcd_backlight_ctrl(true);
@@ -572,7 +656,7 @@ static void ui_task(void *p)
             break;
         case UI_TIME_TOUCH_SUPEND:
             if (__ui_display.timer) {
-                sys_timeout_del(__ui_display.timer);
+                sys_timer_del(__ui_display.timer);
                 __ui_display.timer = 0;
             }
             lcd_backlight_ctrl(false);
@@ -590,7 +674,7 @@ extern int ui_upgrade_file_check_valid();
 int lcd_ui_init(void *arg)
 {
     int err = 0;
-
+    clock_add_set(DEC_UI_CLK);
     printf("open_resouece_start...\n");
     if (ui_file_check_valid()) {
         printf("ui_file_check_valid fail!!!\n");

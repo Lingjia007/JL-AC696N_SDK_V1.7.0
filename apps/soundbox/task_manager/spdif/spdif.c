@@ -77,6 +77,8 @@ static void spdif_open(void)
 /*----------------------------------------------------------------------------*/
 static void spdif_app_init(void)
 {
+    extern void spdif_dec_init(void);
+    spdif_dec_init();
     ui_update_status(STATUS_SPDIF_MODE);
     clock_idle(SPDIF_IDLE_CLOCK);
     UI_SHOW_WINDOW(ID_WINDOW_SPDIF);

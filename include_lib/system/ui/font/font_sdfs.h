@@ -14,6 +14,7 @@ extern "C" {
 FILE *font_sd_fopen(const char *filename, void *arg);
 int font_sd_fread(FILE *fp, void *buf, u32 len);
 int font_sd_fseek(FILE *fp, u8 seek_mode, u32 offset);
+int font_sd_fclose(FILE *fp);
 
 #ifdef __cplusplus
 }

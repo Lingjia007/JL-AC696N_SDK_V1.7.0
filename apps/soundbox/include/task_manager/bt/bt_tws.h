@@ -67,13 +67,6 @@ enum {
     SYNC_CMD_BOX_ENTER_BT,
     SYNC_CMD_BOX_EXIT_BT,
     SYNC_CMD_BOX_INIT_EXIT_BT = 0x80 | SYNC_CMD_BOX_EXIT_BT,
-#if(USE_DMA_TONE || GMA_EN)
-    SYNC_CMD_CUT_TWS_TONE,     //断开对耳提示音
-    SYNC_CMD_START_SPEECH_TONE,//AI键提示音
-    SYNC_CMD_DMA_CONNECTED_ALL_FINISH_TONE,   //AI连接成功
-    SYNC_CMD_NEED_BT_TONE,     //需要连接蓝牙
-    SYNC_CMD_PLEASE_OPEN_XIAODU_TONE,//请打开小度
-#endif
 #if(RCSP_ADV_EN)
     SYNC_CMD_SYNC_ADV_SETTING,
     SYNC_CMD_ADV_COMMON_SETTING_SYNC,
@@ -166,6 +159,7 @@ void bt_tws_phone_page_timeout();
 void bt_tws_phone_connect_timeout();
 
 void bt_tws_phone_disconnected();
+void bt_and_tws_phone_disconnected();
 
 int bt_tws_sync_phone_num(void *priv);
 

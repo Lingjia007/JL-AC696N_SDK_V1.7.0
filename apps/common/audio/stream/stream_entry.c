@@ -16,11 +16,17 @@ static int stream_entry_data_handler(struct audio_stream_entry *entry,
         out->data_len = in->data_len;
         out->channel = in->channel;
         out->sample_rate = in->sample_rate;
+        if (hdl->data_callback) {
+            if (in->data_len - in->offset > 0) {
+                hdl->data_callback(hdl->data_priv, in);
+            }
+        }
+    } else {
+        if (hdl->data_callback) {
+            return hdl->data_callback(hdl->data_priv, in);
+        }
     }
 
-    if (hdl->data_callback) {
-        return hdl->data_callback(hdl->data_priv, in);
-    }
 
     return in->data_len;
 }

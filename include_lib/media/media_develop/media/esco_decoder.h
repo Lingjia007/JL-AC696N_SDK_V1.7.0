@@ -20,6 +20,7 @@ struct esco_decoder {
     u8 sync_step;
     u8 join_tws;
     u8 preempt_state;
+    volatile u8 wait_resume;
     u16 resume_tmr_id;
     u8 *frame;			// 帧数据
     u32 hash;			// 帧数据标签

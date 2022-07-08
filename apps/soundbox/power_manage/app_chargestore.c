@@ -102,7 +102,6 @@ extern void local_irq_disable();
 extern void cpu_reset();
 extern u32 dual_bank_update_exist_flag_get(void);
 extern u32 classic_update_task_exist_flag_get(void);
-extern void chargestore_api_set_timeout(u8 timeout);
 
 
 #if TCFG_CHARGESTORE_ENABLE || TCFG_TEST_BOX_ENABLE || TCFG_ANC_BOX_ENABLE

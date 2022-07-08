@@ -379,7 +379,7 @@ static int effect_tool_update(EFFECTS_ONLINE_PACKET *packet, uint16_t size)
     }
     int res = -EINVAL;
     if (__this->cb && __this->cb->cmd_func) {
-        res = __this->cb->cmd_func(__this->cb->priv, packet->data[0], packet->cmd, &packet->data[1], size - sizeof(int) - 1, 1);
+        res = __this->cb->cmd_func(__this->cb->priv, packet->data[0], packet->cmd, (u8 *)&packet->data[1], size - sizeof(int) - 1, 1);
     }
 
     return res;
@@ -391,7 +391,7 @@ static void effect_tool_callback(uint8_t *packet, uint16_t size)
     if (__this == NULL) {
         return ;
     }
-    ASSERT(((int)packet & 0x3) == 0, "buf %x size %d\n", packet, size);
+    ASSERT(((int)packet & 0x3) == 0, "buf %x size %d\n", (unsigned int)packet, size);
 
     res = effect_tool_update((EFFECTS_ONLINE_PACKET *)packet, size);
     if (res == 0) {

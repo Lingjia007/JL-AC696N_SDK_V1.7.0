@@ -31,9 +31,10 @@
 #define RTC_INFO_ATTR_RTC_ALRAM_STRUCTURE      (4)
 #define RTC_INFO_ATTR_RTC_ALRAM_DEFAULT_RING   (5)
 #define RTC_INFO_ATTR_RTC_ALRAM_RING_AUDITION  (6)
+#define RTC_INFO_ATTR_RTC_ALARM_EX			   (7)
 
 // 0是不停止
-#define SMARTBOX_ALARM_RING_MAX		50
+#define SMARTBOX_ALARM_RING_MAX		2
 
 #pragma pack(1)
 typedef struct __APP_ALARM__ {
@@ -61,6 +62,15 @@ typedef struct __APP_ALARM_RING_AUDITION__ {
     u32 ring_clust;
     u32 ring_timeout;
 } T_ALARM_APP_RING_AUDITION, *PT_ALARM_APP_RING_AUDITION;
+
+typedef struct __APP_ALARM_DATA_EX {
+    u8 len;
+    u8 index;
+    u8 count;
+    u8 interval;
+    u8 alarmTime;
+} T_ALARM_APP_DATA_EX, *PT_ALARM_APP_DATA_EX;
+
 #pragma pack()
 
 enum {
@@ -130,6 +140,13 @@ static u8 rtc_ringing_prev_mode = -1;
 static T_ALARM_APP_RING_AUDITION g_ring_audition = {
     .prev_app_mode = -1,
 };
+
+static u8 count = 0;
+static u8 flag = 0;
+static u8 count_flag = 0;
+static u16 smart_rtc_ex_timer = 0;
+static u16 smart_rtc_ex_timer1 = 0;
+static u8 alarm_ex_flag = 0;
 
 static u8 smart_rtc_get_alarm_info(PT_ALARM_APP p, u8 index)
 {
@@ -275,11 +292,27 @@ static u8 smart_rtc_alarm_deal(void *priv, u8 *p, u8 len)
             index = p[4 + i];
             m_func_alarm_dealte(index);
         }
+        if (smart_rtc_ex_timer) {
+            sys_timer_del(smart_rtc_ex_timer);
+            smart_rtc_ex_timer = 0;
+        }
+        if (smart_rtc_ex_timer1) {
+            sys_timer_del(smart_rtc_ex_timer1);
+            smart_rtc_ex_timer1 = 0;
+        }
         break;
     case E_ALARM_UNACTIVE:
         printf("E_ALARM_UNACTIVE\n");
         extern void alarm_stop(void);
         alarm_stop();
+        if (smart_rtc_ex_timer) {
+            sys_timer_del(smart_rtc_ex_timer);
+            smart_rtc_ex_timer = 0;
+        }
+        if (smart_rtc_ex_timer1) {
+            sys_timer_del(smart_rtc_ex_timer1);
+            smart_rtc_ex_timer1 = 0;
+        }
         smartbox_function_update(RTC_FUNCTION_MASK, BIT(RTC_INFO_ATTR_RTC_ALRAM_UNACTIVE));
         break;
     default:
@@ -391,6 +424,60 @@ bool rtc_func_set(void *priv, u8 *data, u16 len)
     return (E_SUCCESS == ret);
 }
 
+
+static bool smart_rtc_alarm_deal_ex(void *priv, u8 *data, u16 len)
+{
+    u8 *tmp_data = data;
+
+    T_ALARM_APP_DATA_EX tmp = {0};
+    tmp.len = tmp_data[0];
+    tmp.index = tmp_data[1];
+    tmp.count = tmp_data[2];
+    tmp.interval = tmp_data[3];
+    tmp.alarmTime = tmp_data[4];
+    printf("22222222222222222222222222222222222222222222222\n");
+    put_buf((u8 *)&tmp, sizeof(tmp));
+    syscfg_write(VM_ALARM_EX0 + tmp.index, &tmp, sizeof(tmp));
+    return 1;
+}
+
+bool rtc_func_set_ex(void *priv, u8 *data, u16 len)
+{
+    printf("rtc_ex info:\n");
+    put_buf(data, len);
+
+    return smart_rtc_alarm_deal_ex(priv, data, len);
+}
+
+u16 rtc_func_get_ex(void *priv, u8 *buf, u16 buf_size, u8 mask)
+{
+    u16 offset = 0;
+    u8 index = 0;
+    T_ALARM_APP_DATA_EX data = {0};
+    data.len = 0x04;
+    data.count |= 0x81;//可设置
+    data.interval |= 0x85;
+    data.alarmTime |= 0x85;
+    u16 size = sizeof(data);
+    printf("mask==%u", mask);
+    do {
+        if (mask & 0x01) {
+            if (sizeof(data) != syscfg_read(VM_ALARM_EX0 + index, &data, size)) {
+                printf("cccccccccccccccccccccccccccccccccccccccc");
+            }
+            data.index = index;
+            put_buf((u8 *)&data, sizeof(data));
+            memcpy(&buf[offset], (u8 *)&data, size);
+            offset = offset + size;
+        }
+        mask = mask >> 1;
+        index++;
+    } while (index < 5);
+    put_buf(buf, buf_size);
+
+    return offset;
+}
+
 static u8 smart_rtc_alarm_extra_data_get(u8 *p, u8 index, u8 is_conversion)
 {
     u8 offset = 0;
@@ -455,6 +542,9 @@ u32 rtc_func_get(void *priv, u8 *buf, u16 buf_size, u32 mask)
 
         for (index = 0; index < 5; index++) {
             ret = smart_rtc_get_alarm_info((PT_ALARM_APP)pTmp, index);
+            if (alarm_ex_flag) {
+                ((PT_ALARM_APP)pTmp)->sw = 1;
+            }
             if (0 == ret) {
                 pTmp += sizeof(T_ALARM_APP);
                 data_len += sizeof(T_ALARM_APP);
@@ -529,6 +619,12 @@ u32 rtc_func_get(void *priv, u8 *buf, u16 buf_size, u32 mask)
 
     }
 
+    if (mask & BIT(RTC_INFO_ATTR_RTC_ALARM_EX)) {
+        printf("RTC_INFO_ATTR_RTC_ALARM_EX\n");
+        u8 tmp[1] = {1};
+        offset += add_one_attr(buf, buf_size, offset, RTC_INFO_ATTR_RTC_ALARM_EX, tmp, 1);
+    }
+
     return offset;
 }
 
@@ -563,6 +659,66 @@ static void rtc_ring_stop_handle(void)
     }
 }
 
+u8 rtc_app_alarm_ring_play(u8 alarm_state);
+
+void smart_rtc_ex_deal1(void *priv)
+{
+    rtc_app_alarm_ring_play(1);
+}
+
+void smart_rtc_ex_deal(void *priv)
+{
+    rtc_ringing_prev_mode = 8;
+    smart_rtc_ex_timer1 = sys_timer_add(NULL, smart_rtc_ex_deal1, 500);
+    printf("ooooooooooooooooooooooooooooooooooooooooooooooooooooooo\n");
+}
+
+
+static void ring_play_ex(u8 index)
+{
+    T_ALARM_APP_DATA_EX data = {0};
+    data.len = 0x04;
+    data.count |= 0x80;//可设置
+    data.interval |= 0x80;
+    data.alarmTime |= 0x80;
+    u16 size = sizeof(data);
+    if (sizeof(data) != syscfg_read(VM_ALARM_EX0 + index, &data, size)) {
+        printf("read alarm error errrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n");
+        return;
+    }
+    put_buf((u8 *)&data, sizeof(data));
+    if (count_flag == 0) {
+        count = data.count & 0x0f;
+        count_flag = 1;
+    }
+    u8 interval = data.interval & 0x1f;
+    u8 alarmTime = data.alarmTime & 0x1f;
+    flag++;
+    if ((!(data.count & 0x0f)) || (!(data.interval & 0x1f)) || (!(data.alarmTime & 0x1f))) {
+        extern void alarm_stop(void);
+        alarm_stop();
+        return;
+    }
+    if (flag == alarmTime * 3) { //闹铃结束
+        flag = 0;
+        count--;
+        printf("count==================================================%d", count);
+        if (count) {
+            alarm_ex_flag = 1;
+            smart_rtc_ex_timer = sys_timeout_add(NULL, smart_rtc_ex_deal, interval * 60 * 50);
+        } else {
+            alarm_ex_flag = 0;
+            count_flag = 0;
+        }
+        extern void alarm_stop(void);
+        alarm_stop();
+        if (smart_rtc_ex_timer1) {
+            sys_timer_del(smart_rtc_ex_timer1);
+            smart_rtc_ex_timer1 = 0;
+        }
+    }
+}
+
 u8 rtc_app_alarm_ring_play(u8 alarm_state)
 {
     // 防止g_ring_audition成为临界资源，所以定义多一个局部变量
@@ -584,8 +740,8 @@ u8 rtc_app_alarm_ring_play(u8 alarm_state)
         if ((u32) - 1 == (--ringing_info.ring_timeout)) {
             ringing_info.ring_timeout = SMARTBOX_ALARM_RING_MAX;
         } else if (0 == ringing_info.ring_timeout) {
-            extern void alarm_stop(void);
-            alarm_stop();
+            ringing_info.ring_timeout = SMARTBOX_ALARM_RING_MAX;
+            ring_play_ex(index);
             return rtc_func_structure_flag;
         }
     }
@@ -631,6 +787,7 @@ u8 rtc_app_alarm_ring_play(u8 alarm_state)
             tone_play_with_callback_by_name(default_ringtone_table[ringing_info.ring_clust], 1, music_tone_play_end_callback, (void *)ringing_info.ring_clust);
         }
     }
+
     return rtc_func_structure_flag;
 }
 

@@ -13,11 +13,13 @@ includes += \
 	-I$(ROOT)/apps/common/third_party_profile/common/ \
 	-I$(ROOT)/apps/common/third_party_profile/jieli/ \
 	-I$(ROOT)/apps/common/third_party_profile/jieli/trans_data_demo/ \
+	-I$(ROOT)/apps/common/third_party_profile/jieli/online_db/ \
 	-I$(ROOT)/apps/common/third_party_profile/jieli/JL_rcsp/ \
     -I$(ROOT)/apps/common/third_party_profile/jieli/JL_rcsp/rcsp_updata/ \
     -I$(ROOT)/apps/common/third_party_profile/jieli/JL_rcsp/bt_trans_data/ \
     -I$(ROOT)/apps/common/third_party_profile/jieli/JL_rcsp/adv_rcsp_protocol/ \
     -I$(ROOT)/apps/common/third_party_profile/jieli/JL_rcsp/adv_app_setting/ \
+    -I$(ROOT)/apps/common/third_party_profile/interface \
     -I$(ROOT)/apps/common/dev_manager/ \
     -I$(ROOT)/apps/common/file_operate/ \
     -I$(ROOT)/apps/common/music/ \
@@ -31,10 +33,10 @@ includes += \
 	-I$(ROOT)/cpu/$(CPU)/audio_effect \
 	-I$(ROOT)/cpu/$(CPU)/audio_mic \
 	-I$(ROOT)/cpu/$(CPU)/localtws \
+	-I$(ROOT)/include_lib/btstack/ \
 
-#includes += \
-	-I$(ROOT)/apps/common/third_party_profile/tm_gma_protocol/ \
-	-I$(ROOT)/apps/common/third_party_profile/dma_deal/ \
+
+
 
 # LIBS = \
 --start-group \
@@ -69,9 +71,12 @@ objs += \
 	$(ROOT)/apps/common/key/key_driver.o \
 	$(ROOT)/apps/common/debug/debug_lite.o \
 	$(ROOT)/apps/common/update/update.o \
+	$(ROOT)/apps/common/update/update_tws_new.o \
 	$(ROOT)/apps/common/update/uart_update.o \
 	$(ROOT)/apps/common/update/uart_update_master.o \
     $(ROOT)/apps/common/update/norflash_update.o \
+    $(ROOT)/apps/common/update/testbox_update.o \
+    $(ROOT)/apps/common/update/norflash_ufw_update.o \
 	$(ROOT)/apps/common/audio/sine_make.o \
 	$(ROOT)/apps/common/audio/uartPcmSender.o \
 	$(ROOT)/apps/common/audio/audio_digital_vol.o \
@@ -82,12 +87,14 @@ objs += \
 	$(ROOT)/apps/common/device/gSensor/da230.o \
     $(ROOT)/apps/common/device/gSensor/SC7A20.o \
 	$(ROOT)/apps/common/device/gSensor/gSensor_manage.o \
-	$(ROOT)/apps/common/third_party_profile/ancs_client_demo/le_ancs_client.o \
 	$(ROOT)/apps/common/third_party_profile/jieli/trans_data_demo/spp_trans_data.o \
 	$(ROOT)/apps/common/third_party_profile/jieli/hid_user.o \
 	$(ROOT)/apps/common/third_party_profile/jieli/trans_data_demo/le_trans_data.o \
 	$(ROOT)/apps/common/third_party_profile/jieli/le_client_demo.o \
-    $(ROOT)/apps/common/third_party_profile/jieli/JL_rcsp/rcsp_updata/rcsp_adv_user_update.o \
+    $(ROOT)/apps/common/third_party_profile/jieli/multi_demo/le_multi_common.o \
+	$(ROOT)/apps/common/third_party_profile/jieli/multi_demo/le_multi_trans.o \
+	$(ROOT)/apps/common/third_party_profile/jieli/multi_demo/le_multi_client.o \
+	$(ROOT)/apps/common/third_party_profile/jieli/JL_rcsp/rcsp_updata/rcsp_adv_user_update.o \
 	$(ROOT)/apps/common/third_party_profile/jieli/JL_rcsp/adv_app_setting/adv_bt_name_setting.o \
 	$(ROOT)/apps/common/third_party_profile/jieli/JL_rcsp/adv_app_setting/adv_key_setting.o \
 	$(ROOT)/apps/common/third_party_profile/jieli/JL_rcsp/adv_app_setting/adv_led_setting.o \
@@ -98,6 +105,8 @@ objs += \
 	$(ROOT)/apps/common/third_party_profile/jieli/JL_rcsp/adv_rcsp_protocol/rcsp_adv_opt.o \
 	$(ROOT)/apps/common/third_party_profile/common/3th_profile_api.o \
 	$(ROOT)/apps/common/third_party_profile/common/custom_cfg.o \
+	$(ROOT)/apps/common/third_party_profile/jieli/online_db/spp_online_db.o \
+	$(ROOT)/apps/common/third_party_profile/jieli/online_db/online_db_deal.o \
 	$(ROOT)/apps/common/audio/decode/decode.o \
 	$(ROOT)/apps/common/audio/decode/audio_key_tone.o \
 	$(ROOT)/apps/$(APP_CASE)/app_main.o \
@@ -106,15 +115,10 @@ objs += \
 	$(ROOT)/apps/$(APP_CASE)/power_manage/app_chargestore.o \
 	$(ROOT)/apps/$(APP_CASE)/power_manage/app_power_manage.o \
 
-#objs += \
-	$(ROOT)/apps/common/third_party_profile/tm_gma_protocol/tm_frame_mg/tm_frame_mg.o \
-	$(ROOT)/apps/common/third_party_profile/tm_gma_protocol/tm_gma/tm_gma.o \
-	$(ROOT)/apps/common/third_party_profile/tm_gma_protocol/tm_gma_app/gma.o \
-	$(ROOT)/apps/common/third_party_profile/tm_gma_protocol/tm_gma_deal/tm_gma_deal.o \
-	$(ROOT)/apps/common/third_party_profile/tm_gma_protocol/tm_gma_hw_driver/tm_gma_hw_driver.o \
+objs += \
+	$(ROOT)/apps/common/third_party_profile/common/mic_rec.o \
 
-#objs += \
-	$(ROOT)/apps/common/third_party_profile/dma_deal/dma_deal.o \
+
 
 objs += \
 	$(ROOT)/apps/$(APP_CASE)/log_config/lib_btctrler_config.o \
@@ -132,11 +136,14 @@ objs += \
 # objs += \
 	$(ROOT)/apps/$(APP_CASE)/app_eq.o \
 
+include $(ROOT)/apps/common/third_party_profile/interface/Makefile
 include $(ROOT)/apps/$(APP_CASE)/soundcard/Makefile
 include $(ROOT)/apps/$(APP_CASE)/smartbox/Makefile
 include $(ROOT)/apps/$(APP_CASE)/ui/lcd/Makefile
+include $(ROOT)/apps/$(APP_CASE)/ui/lcd_simple/Makefile
 include $(ROOT)/apps/$(APP_CASE)/third_party_profile/Makefile
 include $(ROOT)/apps/$(APP_CASE)/ui/color_led/Makefile
+include $(ROOT)/apps/common/ui/lcd_simple/Makefile
 
 objs += \
 	$(ROOT)/apps/$(APP_CASE)/common/task_table.o \
@@ -174,6 +181,10 @@ objs += \
 	$(ROOT)/apps/common/device/fm_emitter/qn8007/qn8007.o \
 	$(ROOT)/apps/common/device/fm_emitter/qn8027/qn8027.o \
 	$(ROOT)/apps/common/device/fm_emitter/fm_emitter_manage.o \
+	$(ROOT)/apps/common/device/gps/atk1218_bd.o \
+	$(ROOT)/apps/common/device/bmp280/bmp280.o \
+	$(ROOT)/apps/common/device/max30102/max30102.o \
+	$(ROOT)/apps/common/device/max30102/algorithm.o \
 
 objs += \
 	$(ROOT)/apps/common/ui/led7/led7_ui_api.o \
@@ -228,6 +239,7 @@ objs += \
 	$(ROOT)/apps/$(APP_CASE)/user_api/app_record_api.o \
 	$(ROOT)/apps/$(APP_CASE)/user_api/app_special_play_api.o \
 	$(ROOT)/apps/$(APP_CASE)/user_api/app_status_api.o \
+	$(ROOT)/apps/$(APP_CASE)/user_api/product_info_api.o \
 
 objs += \
 	$(ROOT)/apps/$(APP_CASE)/font/fontinit.o \
@@ -243,7 +255,7 @@ objs += \
 	$(ROOT)/apps/$(APP_CASE)/task_manager/linein/linein_api.o \
 	$(ROOT)/apps/$(APP_CASE)/task_manager/record/record.o \
 	$(ROOT)/apps/$(APP_CASE)/task_manager/rtc/rtc.o \
-	$(ROOT)/apps/$(APP_CASE)/task_manager/rtc/rtc_simulate.o \
+	$(ROOT)/apps/$(APP_CASE)/task_manager/rtc/virtual_rtc.o \
 	$(ROOT)/apps/$(APP_CASE)/task_manager/rtc/alarm_api.o \
 	$(ROOT)/apps/$(APP_CASE)/task_manager/rtc/alarm_user.o \
 	$(ROOT)/apps/$(APP_CASE)/task_manager/spdif/spdif.o \
@@ -257,6 +269,7 @@ objs += \
 	$(ROOT)/apps/$(APP_CASE)/task_manager/bt/bt_tws.o \
 	$(ROOT)/apps/$(APP_CASE)/task_manager/bt/vol_sync.o \
 	$(ROOT)/apps/$(APP_CASE)/task_manager/bt/bt_emitter.o \
+	$(ROOT)/apps/$(APP_CASE)/task_manager/bt/bt_vartual_fast_connect.o \
 	$(ROOT)/apps/$(APP_CASE)/task_manager/idle/idle.o \
 	$(ROOT)/apps/$(APP_CASE)/task_manager/app_task_switch.o \
 	$(ROOT)/apps/$(APP_CASE)/task_manager/power_on/power_on.o \
@@ -271,6 +284,8 @@ objs += \
 	$(ROOT)/apps/common/iap/iAP_device.o \
 	$(ROOT)/apps/common/iap/iAP_iic.o \
 	$(ROOT)/apps/common/usb/host/apple_mfi.o \
+
+objs_ver += $(ROOT)/apps/$(APP_CASE)/sdk_version.o
 
 #endif
 

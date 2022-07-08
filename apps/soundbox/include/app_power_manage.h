@@ -4,9 +4,9 @@
 #include "typedef.h"
 #include "system/event.h"
 
-#define LOW_POWER_SHUTDOWN      330  //低电直接关机电压
-#define LOW_POWER_OFF_VAL   	350  //低电关机电压
-#define LOW_POWER_WARN_VAL   	360  //低电提醒电压
+#define LOW_POWER_SHUTDOWN      320  //低电直接关机电压
+#define LOW_POWER_OFF_VAL   	330  //低电关机电压
+#define LOW_POWER_WARN_VAL   	340  //低电提醒电压
 #define LOW_POWER_WARN_TIME   	(60 * 1000)  //低电提醒时间
 
 
@@ -36,6 +36,7 @@ bool vbat_is_low_power(void);
 void check_power_on_voltage(void);
 void app_reset_vddiom_lev(u8 lev);
 void vbat_timer_update(u32 msec);
+u8 get_tws_sibling_bat_persent(void);
 
 
 #endif

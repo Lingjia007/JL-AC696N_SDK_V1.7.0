@@ -9,8 +9,11 @@
 #include "app_power_manage.h"
 #include "asm/charge.h"
 #include "../ui_sys_param_api.h"
+#include "update/update.h"
+#include "dev_manager/dev_manager.h"
 
-#if TCFG_SPI_LCD_ENABLE
+
+#if (TCFG_UI_ENABLE&&(CONFIG_UI_STYLE == STYLE_JL_SOUNDBOX))
 
 #define STYLE_NAME  JL
 REGISTER_UI_STYLE(STYLE_NAME)
@@ -18,7 +21,7 @@ REGISTER_UI_STYLE(STYLE_NAME)
 extern int ui_hide_main(int id);
 extern int ui_show_main(int id);
 extern void key_ui_takeover(u8 on);
-
+extern u16 dev_update_check(char *logo);
 /************************************************************
                          电池控件事件
  ************************************************************/
@@ -187,12 +190,17 @@ REGISTER_UI_EVENT_HANDLER(SYSTEM_M_LAYOUT)
  .onkey = NULL,
   .ontouch = NULL,
 };
+static void system_update_timeout()
+{
+    ui_hide(SYSTEM_UPDATE);
+}
 
 static int system_menu_callback(void *ctr, struct element_key_event *e)
 {
     struct ui_grid *grid = (struct ui_grid *)ctr;
     printf("ui key %s %d\n", __FUNCTION__, e->value);
     int sel_item;
+    u16 update_status = 0;
     switch (e->value) {
     case KEY_OK:
         sel_item = ui_grid_cur_item(grid);
@@ -201,6 +209,27 @@ static int system_menu_callback(void *ctr, struct element_key_event *e)
         case 0:
             ui_show(SYS_MSG_LAYOUT);
             return TRUE;
+            break;
+        case 1:
+            set_sys_info_reset();//只重置了背光时间,背光亮度,以及自动关机时间
+            set_backlight_time(0);//重置之后需要再设置背光时间为0，避免按按键后在app_key_event中响应背光时间为0事件导致立即关背光
+            set_backlight_brightness(0);
+            ui_hide(SYSTEM_M_LAYOUT);
+            break;
+        case 2://分别去查找SD卡,U盘中是否有升级文件
+            if (dev_manager_online_check_by_logo("sd0", 0) && update_status != UPDATA_READY) {
+                update_status = dev_update_check("sd0");
+            }
+            if (dev_manager_online_check_by_logo("sd1", 0) && update_status != UPDATA_READY) {
+                update_status = dev_update_check("sd1");
+            }
+            if (dev_manager_online_check_by_logo("udisk0", 0) && update_status != UPDATA_READY) {
+                update_status = dev_update_check("udisk0");
+            }
+            if (update_status != UPDATA_READY) {
+                ui_show(SYSTEM_UPDATE);
+                sys_timeout_add(NULL, system_update_timeout, 2000);
+            }
             break;
         default:
             ui_hide(SYSTEM_M_LAYOUT);

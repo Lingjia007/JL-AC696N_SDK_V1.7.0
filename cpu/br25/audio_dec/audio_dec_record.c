@@ -43,7 +43,10 @@ void record_file_close(void)
 static void record_file_play_evt_handler(void *priv, int argc, int *argv)
 {
     /* printf("fun = %s\n", __FUNCTION__); */
-    record_file_close();
+    u8 event = (u8)argv[0];
+    if (event == AUDIO_DEC_EVENT_END) {
+        record_file_close();
+    }
 }
 
 /*----------------------------------------------------------------------------*/

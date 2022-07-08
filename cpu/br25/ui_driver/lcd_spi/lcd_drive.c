@@ -10,20 +10,27 @@
 #include "system/includes.h"
 #include "system/timer.h"
 #include "asm/spi.h"
+#include "clock_cfg.h"
+#include "asm/mcpwm.h"
 
 
-#if TCFG_SPI_LCD_ENABLE
 
+#if (TCFG_UI_ENABLE && (TCFG_SPI_LCD_ENABLE || TCFG_SIMPLE_LCD_ENABLE))
+
+#include "ui/ui_sys_param.h"
 
 /* 选择SPIx模块作为推屏通道，0、1、2 */
 /* 但SPI0通常作为外部falsh使用，一般不用SPI0 */
-#define SPI_MODULE_CHOOSE   0
+#define SPI_MODULE_CHOOSE   TCFG_TFT_LCD_DEV_SPI_HW_NUM
 
 /* 中断使能，一般推屏不需要 */
-#define SPI_INTERRUPT_ENABLE
+
+#ifndef LCD_SPI_INTERRUPT_ENABLE
+#define LCD_SPI_INTERRUPT_ENABLE 1
+#endif
 
 
-#ifdef SPI_INTERRUPT_ENABLE
+#if LCD_SPI_INTERRUPT_ENABLE
 #if SPI_MODULE_CHOOSE == 0
 #define IRQ_SPI_IDX     IRQ_SPI0_IDX
 #elif SPI_MODULE_CHOOSE == 1
@@ -41,16 +48,20 @@ void spi_clear_pending(spi_dev spi);
 u8 spi_get_pending(spi_dev spi);
 void spi_dma_set_addr_for_isr(spi_dev spi, void *buf, u32 len, u8 rw);;
 void spi_dma_wait_finish();
+void wdt_clear();
+static int __lcd_backlight_ctrl(u8 on);
 
 /* 屏幕驱动的接口 */
 extern struct spi_lcd_init dev_drive;
 struct lcd_spi_platform_data *spi_dat = NULL;
 static int spi_pnd = false;
+static u8  backlight_status = 0;
+static u8  lcd_sleep_in     = 0;
+static volatile u8 is_lcd_busy = 0;
 #define __this (&dev_drive)
 
-static u8 is_lcd_busy = 0;
 
-#ifdef SPI_INTERRUPT_ENABLE
+#if LCD_SPI_INTERRUPT_ENABLE
 /* SPI中断函数 */
 // 注：dma模式在发送数据时内部已经清理中断pnd
 __attribute__((interrupt("")))
@@ -89,7 +100,7 @@ static void spi_init(int spi_cfg)
     if (err < 0) {
         lcd_e("open spi falid\n");
     }
-#ifdef SPI_INTERRUPT_ENABLE
+#if LCD_SPI_INTERRUPT_ENABLE
     // 配置中断优先级，中断函数
     /* spi_set_ie(spi_cfg, 1); */
     request_irq(IRQ_SPI_IDX, 3, spi_isr, 0);
@@ -132,6 +143,11 @@ void lcd_bl_h()
     gpio_direction_output((u32)spi_dat->pin_bl, 1);
 }
 
+
+u8 lcd_bl_io()
+{
+    return spi_dat->pin_bl;
+}
 
 void spi_dma_wait_finish()
 {
@@ -294,15 +310,9 @@ static void lcd_dev_init(void *p)
 
 
     if (spi_dat->pin_reset != -1) {
-        gpio_set_die((u32)spi_dat->pin_reset, 1);
         gpio_direction_output((u32)spi_dat->pin_reset, 1);
     }
-
-    if (spi_dat->pin_cs != -1) {
-        gpio_set_die((u32)spi_dat->pin_cs, 1);
-        gpio_direction_output((u32)spi_dat->pin_cs, 1);
-    }
-
+    gpio_direction_output((u32)spi_dat->pin_cs, 1);
     gpio_direction_output((u32)spi_dat->pin_rs, 1);
 
     if (!__this->soft_spi) {
@@ -336,6 +346,7 @@ static int lcd_get_screen_info(struct lcd_info *info)
     info->interface = __this->interface;
     info->col_align = __this->column_addr_align;
     info->row_align = __this->row_addr_align;
+    info->bl_status = backlight_status;
     ASSERT(info->col_align, " = 0, lcd driver column address align error, default value is 1");
     ASSERT(info->row_align, " = 0, lcd driver row address align error, default value is 1");
 
@@ -355,30 +366,56 @@ static int lcd_buffer_free(u8 *buf)
     return 0;
 }
 
+static int lcd_set_draw_area(u16 xs, u16 xe, u16 ys, u16 ye)
+{
+    if ((is_lcd_busy == 0x11) || lcd_sleep_in) {
+        return 0;
+    }
+    is_lcd_busy = 1;
+    spi_set_ie(spi_dat->spi_cfg, 0);
+    spi_dma_wait_finish();
+    __this->SetDrawArea(xs, xe, ys, ye);
+    /* is_lcd_busy = 0; */
+    return 0;
+}
+
 static int lcd_draw(u8 *buf, u32 len, u8 wait)
 {
-    is_lcd_busy = 1;
+    if ((is_lcd_busy == 0x11) || lcd_sleep_in) {
+        return 0;
+    }
+    /* is_lcd_busy = 1; */
     /* int clk = clk_get("sys"); */
     /* if (clk != 192000000) { */
     /* clk_set("sys", 192000000L); */
     /* } */
-    __this->WriteMap(buf, len);
+
     if (wait) {
-        /* spi_dma_wait_finish(); */
+        __this->WriteMap(buf, len);
+#if LCD_SPI_INTERRUPT_ENABLE
         spi_set_ie(spi_dat->spi_cfg, 1);
+#else
+        is_lcd_busy = 0;
+#endif
     } else {
+        __this->WriteMap(buf, len);
         is_lcd_busy = 0;
     }
     return 0;
 }
 
-static int lcd_set_draw_area(u16 xs, u16 xe, u16 ys, u16 ye)
+static int lcd_draw_gage(u8 *buf, u8 page_star, u8 page_len)
 {
-    spi_set_ie(spi_dat->spi_cfg, 0);
-    spi_dma_wait_finish();
-    __this->SetDrawArea(xs, xe, ys, ye);
+    if ((is_lcd_busy == 0x11) || lcd_sleep_in) {
+        return 0;
+    }
+    __this->WritePAGE(buf, page_star, page_len);
+    is_lcd_busy = 0;
     return 0;
 }
+
+
+
 
 static int lcd_clear_screen(u16 color)
 {
@@ -404,6 +441,7 @@ static int lcd_clear_screen(u16 color)
             remain -= draw_line;
             y += draw_line;
         }
+        spi_dma_wait_finish();
     } else if (__this->color_format == LCD_COLOR_MONO) {
         __this->SetDrawArea(0, -1, 0, -1);
         memset(__this->dispbuf, 0x00, __this->lcd_width * __this->lcd_height / 8);
@@ -417,24 +455,84 @@ static int lcd_clear_screen(u16 color)
 
 int lcd_backlight_ctrl(u8 on)
 {
+    while (is_lcd_busy);
+
+    is_lcd_busy = 0x11;
+    __lcd_backlight_ctrl(on);
+    is_lcd_busy = 0;
+
+    return 0;
+}
+
+int lcd_sleep_ctrl(u8 enter)
+{
+    if ((!!enter) == lcd_sleep_in) {
+        return -1;
+    }
+    while (is_lcd_busy);
+    is_lcd_busy = 0x11;
+
+    if (enter) {
+        if (__this->EnterSleep) {
+            __this->EnterSleep();
+        }
+        lcd_sleep_in = true;
+    } else {
+        if (__this->ExitSleep) {
+            __this->ExitSleep();
+        }
+        clock_add_set(LCD_UI_CLK);
+        lcd_sleep_in = false;
+    }
+
+    is_lcd_busy = 0;
+    return 0;
+}
+
+static int __lcd_backlight_ctrl(u8 on)
+{
     static u8 first_power_on = true;
+
+    if (on) {
+#if (TCFG_SPI_LCD_ENABLE)
+        on = get_backlight_brightness() & 0xff;
+#else
+        on = 100;
+#endif
+    }
+
     if (first_power_on) {
+        backlight_status = true;
         lcd_clear_screen(0x0000);
+        backlight_status = false;
+        //os_time_dly(6);
         first_power_on = false;
     }
 
-    if (!(cpu_in_irq() || cpu_irq_disabled())) {
-
-        os_time_dly(6);
-    }
-
     if (__this->BackLightCtrl) {
-
-        __this->BackLightCtrl(on);
+        if (on) {
+            clock_add_set(LCD_UI_CLK);
+            if (__this->ExitSleep) {
+                __this->ExitSleep();
+            }
+            __this->BackLightCtrl(on);
+        } else {
+            __this->BackLightCtrl(false);
+            if (__this->EnterSleep) {
+                __this->EnterSleep();
+            }
+            clock_remove_set(LCD_UI_CLK);
+        }
+        lcd_sleep_in = !!!on;
+        backlight_status = on;
     }
-
 
     return 0;
+}
+
+int lcd_backlight_status()
+{
+    return backlight_status;
 }
 
 struct lcd_interface *lcd_get_hdl()
@@ -448,10 +546,37 @@ struct lcd_interface *lcd_get_hdl()
     return NULL;
 }
 
-
-int lcd_backlight_status()
+/*
+ * 注意，MCPWM的输出IO可以是固定的硬件IO或者是映射到任何一个IO，但由于映射到非硬件IO需要占用一个OUTPUT_CHANNEL,
+ * 因此建议设计是尽量使用带MCPWM输出的硬件IO。硬件IO一共有六组，分别是
+ * (IO_PORTA_00, IO_PORTA_01)
+ * (IO_PORTB_00, IO_PORTB_02)
+ * (IO_PORTB_04, IO_PORTB_06)
+ * (IO_PORTB_09, IO_PORTB_10)
+ * (IO_PORTA_09, IO_PORTA_10)
+ * (IO_PORTC_04, IO_PORTC_05)
+ * 上述五组分别对应ch0、ch1、ch2、ch3、ch4、ch5。使用对应硬件IO时，pwm_p_data.pwm_ch_num和pwm_p_data.pwm_timer_num需要改成对应的值，
+ * 详细请参考mcpwm.c中的mcpwm_test
+ */
+struct pwm_platform_data lcd_pwm_p_data;
+void lcd_mcpwm_init()
 {
-    return 1;
+    extern void mcpwm_init(struct pwm_platform_data * arg);
+    lcd_pwm_p_data.pwm_aligned_mode = pwm_edge_aligned;         //边沿对齐
+    lcd_pwm_p_data.frequency = 10000;                           //KHz
+
+    lcd_pwm_p_data.pwm_ch_num = pwm_ch0;                        //通道0
+    lcd_pwm_p_data.pwm_timer_num = pwm_timer0;                  //时基选择通道0
+    lcd_pwm_p_data.duty = 0;                                    //占空比50%
+    //hw
+    lcd_pwm_p_data.h_pin = -1;//IO_PORTA_00;                    //没有则填 -1。h_pin_output_ch_num无效，可不配置
+    lcd_pwm_p_data.l_pin = lcd_bl_io();//TCFG_BACKLIGHT_PWM_IO;               //硬件引脚，l_pin_output_ch_num无效，可不配置
+    //output_channel
+    /* pwm_p_data.h_pin_output_ch_num = 0;                      //output channel0 非硬件PWM_IO时需要打开*/
+    lcd_pwm_p_data.l_pin_output_ch_num = 1;                     //output channel1 非硬件PWM_IO时需要打开
+    lcd_pwm_p_data.complementary_en = 1;                        //两个引脚的波形, 1: 互补, 0: 同步;
+
+    mcpwm_init(&lcd_pwm_p_data);
 }
 
 
@@ -462,7 +587,9 @@ REGISTER_LCD_INTERFACE(lcd) = {
     .buffer_free = lcd_buffer_free,
     .draw = lcd_draw,
     .set_draw_area = lcd_set_draw_area,
-    .backlight_ctrl = lcd_backlight_ctrl,
+    .clear_screen = lcd_clear_screen,
+    .backlight_ctrl = __lcd_backlight_ctrl,
+    .draw_page = lcd_draw_gage,
 };
 
 static u8 lcd_idle_query(void)

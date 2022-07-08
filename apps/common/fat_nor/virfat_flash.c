@@ -236,7 +236,7 @@ static u32 virfat_flash_read(void *buf, u32 addr_sec, u32 len)
 
 static u32 virfat_flash_write(void *buf, u32 addr_sec, u32 len)
 {
-    /* r_printf("[w:%d],,", addr); */
+    /* r_printf("[w:%d],,", addr_sec); */
     u8 *buf_temp = (u8 *)malloc(4096);
     u32 wlen = 0;
     u32 real_addrsec = 0;
@@ -249,18 +249,20 @@ static u32 virfat_flash_write(void *buf, u32 addr_sec, u32 len)
     } else if (addr_sec < virfat_flash.dirbase) {
         real_addrsec = addr_sec - 4096 / 512;
         /* real_addrsec = addr_sec - virfat_flash.fatbase + 8 * 1024 * UNIT / 512; // 8KxUNIT为flash里面fat表实际位置。 */
-        dev_bulk_read(fd, buf_temp, 0, 4096);
-        dev_ioctl(fd, IOCTL_ERASE_SECTOR, 0);
-        memcpy(buf_temp + real_addrsec * 512, buf, len);
-        wlen = dev_bulk_write(fd, buf_temp, 0, 4096);
+        int real_fatbase = virfat_flash.fatbase * 512 - 4096;
+        dev_bulk_read(fd, buf_temp, real_fatbase, 4096);
+        dev_ioctl(fd, IOCTL_ERASE_SECTOR, real_fatbase);
+        memcpy(buf_temp + (addr_sec - virfat_flash.fatbase) * 512, buf, len);
+        wlen = dev_bulk_write(fd, buf_temp, real_fatbase, 4096);
         len = 4096;
     } else if (addr_sec < virfat_flash.database) {
         real_addrsec = addr_sec - 4096 / 512;
+        int real_dirbase = virfat_flash.dirbase * 512 - 4096;
         /* real_addrsec = addr_sec - virfat_flash.dirbase + 12 * 1024 * UNIT / 512; // 12KxUNIT为flash里面目录项实际位置。 */
-        dev_bulk_read(fd, buf_temp, 4 * 1024, 4096);
-        dev_ioctl(fd, IOCTL_ERASE_SECTOR, 4 * 1024);
-        memcpy(buf_temp + (real_addrsec * 512 - 4096), buf, len);
-        wlen = dev_bulk_write(fd, buf_temp, 4096, 4096);
+        dev_bulk_read(fd, buf_temp, real_dirbase, 4096);
+        dev_ioctl(fd, IOCTL_ERASE_SECTOR, real_dirbase);
+        memcpy(buf_temp + (addr_sec - virfat_flash.dirbase) * 512, buf, len);
+        wlen = dev_bulk_write(fd, buf_temp, real_dirbase, 4096);
         len = 4096;
     } else {
         real_addrsec = addr_sec - 4096 / 512;

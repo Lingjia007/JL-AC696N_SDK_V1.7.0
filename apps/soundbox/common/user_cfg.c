@@ -118,10 +118,23 @@ void bt_get_vm_mac_addr(u8 *addr)
     memcpy(addr, bt_mac_addr_for_testbox, 6);
 #endif
 }
-
+void bt_update_testbox_addr(u8 *addr)
+{
+    log_info("update textbox_addr");
+    put_buf(addr, 6);
+    memcpy(bt_mac_addr_for_testbox, addr, 6);
+}
 void bt_get_tws_local_addr(u8 *addr)
 {
     memcpy(addr, bt_cfg.tws_local_addr, 6);
+}
+
+const char *sdk_version_info_get(void)
+{
+    extern u32 __VERSION_BEGIN;
+    char *version_str = ((char *)&__VERSION_BEGIN) + 4;
+
+    return version_str;
 }
 
 const char *bt_get_local_name()
@@ -186,6 +199,7 @@ u8 get_tone_vol(void)
 #define USE_CONFIG_MIC_TYPE_SETTING          USE_CONFIG_BIN_FILE        //MIC类型设置
 #define USE_CONFIG_LOWPOWER_V_SETTING        USE_CONFIG_BIN_FILE        //低电提示设置
 #define USE_CONFIG_AUTO_OFF_SETTING          USE_CONFIG_BIN_FILE        //自动关机时间设置
+#define USE_CONFIG_COMBINE_VOL_SETTING       1					        //联合音量读配置
 
 
 __BANK_INIT_ENTRY
@@ -199,6 +213,11 @@ void cfg_file_parse(u8 idx)
     /*************************************************************************/
     /*                      CFG READ IN cfg_tools.bin                        */
     /*************************************************************************/
+
+    //-----------------------------CFG_COMBINE_VOL----------------------------------//
+#if (SYS_VOL_TYPE == VOL_TYPE_AD)
+    audio_combined_vol_init(USE_CONFIG_COMBINE_VOL_SETTING);
+#endif/*SYS_VOL_TYPE*/
 
     //-----------------------------CFG_BT_NAME--------------------------------------//
     ret = syscfg_read(CFG_BT_NAME, tmp, 32);
@@ -247,8 +266,10 @@ void cfg_file_parse(u8 idx)
         app_var.aec_mic_gain = aec.mic_again;
         app_var.aec_dac_gain = aec.dac_again;
 #if AEC_READ_CONFIG
+#ifdef CONFIG_MEDIA_ORIGIN_ENABLE
         aec_cfg_fill(&aec);
-#endif
+#endif/*CONFIG_MEDIA_ORIGIN_ENABLE*/
+#endif/*AEC_READ_CONFIG*/
     } else {
         app_var.aec_mic_gain = 6;
         app_var.aec_dac_gain = 22;
@@ -467,7 +488,6 @@ void cfg_file_parse(u8 idx)
         log_info(">>>init mac addr!!!\n");
     }
 #endif
-
 
     log_info("mac:");
     log_info_hexdump(mac_buf, sizeof(mac_buf));

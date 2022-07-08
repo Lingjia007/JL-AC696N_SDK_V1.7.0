@@ -19,7 +19,8 @@
 #endif
 
 
-#if TCFG_SPI_LCD_ENABLE
+
+#if (TCFG_UI_ENABLE&&(CONFIG_UI_STYLE == STYLE_JL_SOUNDBOX))
 
 #define STYLE_NAME  JL
 
@@ -27,7 +28,6 @@ extern int ui_hide_main(int id);
 extern int ui_show_main(int id);
 extern void key_ui_takeover(u8 on);
 extern void power_off_deal(struct sys_event *event, u8 step);
-
 extern const char *music_file_get_cur_name(int *len, int *is_unicode);
 
 typedef struct _MUSIC_UI_VAR {
@@ -35,6 +35,7 @@ typedef struct _MUSIC_UI_VAR {
     u8 menu: 1;
     u8 eq_mode: 3;
     u8 cycle_mode: 3;
+    u8 disp_lrc;
     int timer;
     int total_time;
     int file_total;
@@ -43,6 +44,8 @@ typedef struct _MUSIC_UI_VAR {
 
 
 static MUSIC_UI_VAR *__this = NULL;
+static u8 enter_music_mode = 0;
+static u16 disp_time = 0;
 
 static int music_start(const char *type, u32 arg)
 {
@@ -69,8 +72,10 @@ static int music_start(const char *type, u32 arg)
                 printf("is_unicode = %d\n", is_unicode);
                 put_buf(file_name, len);
                 if (is_unicode) {
+                    ui_text_set_text_by_id(LRC_TEXT_ID_SEC, "", 16, FONT_DEFAULT);
                     ui_text_set_textw_by_id(MUSIC_FILE, file_name, len, FONT_ENDIAN_SMALL, FONT_DEFAULT | FONT_SHOW_SCROLL);
                 } else {
+                    ui_text_set_text_by_id(LRC_TEXT_ID_SEC, "", 16, FONT_DEFAULT);
                     ui_text_set_text_by_id(MUSIC_FILE, file_name, len, FONT_DEFAULT);
                 }
 
@@ -93,7 +98,7 @@ static int music_start(const char *type, u32 arg)
     if (type && !strcmp(type, "filenum")) {
         num.type = TYPE_NUM;
         num.numbs =  1;
-        num.number[0] = arg;;
+        num.number[0] = arg;
         ui_number_update_by_id(MUSIC_CUR_NUM, &num);
         return 0;
     }
@@ -132,6 +137,7 @@ static int music_mode_onchange(void *ctr, enum element_change_event e, void *arg
     switch (e) {
     case ON_CHANGE_INIT:
         puts("\n***music_mode_onchange***\n");
+        enter_music_mode = 1;
         /* key_ui_takeover(1); */
         if (!__this) {
             __this = zalloc(sizeof(MUSIC_UI_VAR));
@@ -143,6 +149,7 @@ static int music_mode_onchange(void *ctr, enum element_change_event e, void *arg
         if (!__this->timer) {
             __this->timer = sys_timer_add(NULL, music_check_add, 500);
         }
+        disp_time = 0;
         break;
     case ON_CHANGE_RELEASE:
 
@@ -205,6 +212,7 @@ static int music_layout_onchange(void *ctr, enum element_change_event e, void *a
 static int music_layout_onkey(void *ctr, struct element_key_event *e)
 {
     printf("music_layout_onkey %d\n", e->value);
+    char *logo = music_player_get_dev_cur();
     switch (e->value) {
     case KEY_MENU:
         ui_show(MUSIC_MENU_LAYOUT);
@@ -249,7 +257,15 @@ REGISTER_UI_EVENT_HANDLER(MUSIC_LAYOUT)
   .ontouch = NULL,
 };
 
-
+void music_player_disp_status()
+{
+    if (__this) {
+        __this->disp_lrc = 1;
+        ui_hide(MUSIC_START);
+// ui_show(MUSIC_FILE);
+        //  ui_show(MUSIC_LYRICS);
+    }
+}
 /************************************************************
                          音乐模式的定时器
  ************************************************************/
@@ -257,6 +273,7 @@ static void music_check_add(void *ptr)
 {
     int sencond;
     struct utime time_r;
+    char *logo = music_player_get_dev_cur();
 
     if (!__this) {
         return;
@@ -277,7 +294,10 @@ static void music_check_add(void *ptr)
 
     if (true == file_dec_is_play()) {
         if (!__this->start) {
-            ui_highlight_element_by_id(MUSIC_START);
+            ui_pic_show_image_by_id(MUSIC_START, 0);
+            if (!disp_time) {
+                disp_time = sys_timeout_add(NULL, music_player_disp_status, 200);
+            }
             sencond = file_dec_get_total_time();
             time_r.hour = sencond / 60 / 60;
             time_r.min = sencond / 60 % 60;
@@ -300,25 +320,47 @@ static void music_check_add(void *ptr)
         time_r.min = sencond / 60 % 60;
         time_r.sec = sencond % 60;
         ui_time_update_by_id(MUSIC_CUR_TIME, &time_r);
+        if (__this->disp_lrc == 1) {
 #if (defined(TCFG_LRC_LYRICS_ENABLE) && (TCFG_LRC_LYRICS_ENABLE))
-        lrc_show_api(MUSIC_FILE, file_dec_get_cur_time(), 0);
+            if (lrc_show_api(MUSIC_FILE, file_dec_get_cur_time(), 0)) {
+                if (enter_music_mode == 1) {
+                    UI_MSG_POST("music_start:dev=%4:filenum=%4:total_filenum=%4", logo, music_player_get_file_cur(), music_player_get_file_total());
+                    enter_music_mode = 0;
+                }
+            } else {
+                if (enter_music_mode == 1) {
+                    UI_MSG_POST("music_start:show_lyric=%4:dev=%4:filenum=%4:total_filenum=%4", 0, logo, music_player_get_file_cur(), music_player_get_file_total());
+                    enter_music_mode = 0;
+                }
+            }
 #endif
-
+        }
     } else if (file_dec_is_pause()) {
         if (__this->start) {
-            ui_no_highlight_element_by_id(MUSIC_START);
+            if (disp_time) {
+                sys_timeout_del(disp_time);
+                disp_time = 0;
+                // ui_hide(MUSIC_FILE);
+                // ui_hide(MUSIC_LYRICS);
+                ui_pic_show_image_by_id(MUSIC_START, 1);
+            }
             __this->start = 0;
+            __this->disp_lrc = 0;
         }
     } else {
         if (__this->start) {
-            ui_no_highlight_element_by_id(MUSIC_START);
+            if (disp_time) {
+                sys_timeout_del(disp_time);
+                disp_time = 0;
+                // ui_hide(MUSIC_FILE);
+                // ui_hide(MUSIC_LYRICS);
+                ui_pic_show_image_by_id(MUSIC_START, 1);
+            }
             __this->start = 0;
+            __this->disp_lrc = 0;
         }
     }
-
 }
-
-
 
 /************************************************************
                          音乐模式的一些控件初始化事件
@@ -526,7 +568,7 @@ static const int cycle_mode_pic[] = {
     MUSIC_32,
     MUSIC_35,
     MUSIC_38,
-    MUSIC_42,
+    MUSIC_41,
 };
 
 
@@ -707,7 +749,7 @@ static int music_vol_layout_onkey(void *ctr, struct element_key_event *e)
     switch (e->value) {
     case KEY_MENU:
         break;
-    case KEY_DOWN:
+    case KEY_UP:
     case KEY_VOLUME_INC:
         app_audio_volume_up(1);
         vol = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);
@@ -716,7 +758,7 @@ static int music_vol_layout_onkey(void *ctr, struct element_key_event *e)
         num.number[0] = vol;
         ui_number_update_by_id(MUSIC_VOL_NUM, &num);
         break;
-    case KEY_UP:
+    case KEY_DOWN:
     case KEY_VOLUME_DEC:
         app_audio_volume_down(1);
         vol = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);

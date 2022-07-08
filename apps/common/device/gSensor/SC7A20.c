@@ -48,10 +48,10 @@ u8 SC7A20_Config(void)
 
     u8  ODR = 0x7f;                      //400HZ/6f 200HZ
     u8  HP  = 0x0c;                      //开启高通滤波
-    u8  click_int = 0x80;                //将Click中断映射到INT1
+    u8  click_int = 0x82;                //将Click中断映射到INT1 OVERRUN
     u8  range     = 0x90;                //4g量程
     u8  fifo_en   = 0x40;                //使能fifo
-    u8  fifo_mode = 0x80;                //Stream模式
+    u8  fifo_mode = 0x9d;                //Stream模式，0-29(WTM30个)
     u8  click_mode = 0x15;               //单击3轴触发
 
     Check_Flag = SC7A20_Check();
@@ -67,8 +67,10 @@ u8 SC7A20_Config(void)
         SL_MEMS_i2cWrite(SC7A20_W_ADDR, SC7A20_TIME_LIMIT, SC7A20_CLICK_WINDOWS);
         SL_MEMS_i2cWrite(SC7A20_W_ADDR, SC7A20_TIME_LATENCY, SC7A20_CLICK_LATENCY);
         SL_MEMS_i2cWrite(SC7A20_W_ADDR, SC7A20_CTRL_REG6, SC7A20_INT_LEVEL);
+        printf("check ok\n");
         return 0;
     } else {
+        printf("check fail\n");
         return -1;
     }
 }
@@ -226,7 +228,7 @@ char  SC7A20_Click_Alog(void)
         }
         sl_click_status = 1;
     }
-    SL_MEMS_i2cWrite(SC7A20_W_ADDR, SC7A20_CTRL_REG3, 0x80);
+    SL_MEMS_i2cWrite(SC7A20_W_ADDR, SC7A20_CTRL_REG3, 0x82);
     return click_status;
 }
 
@@ -281,6 +283,27 @@ void SC7A20_int_io_detect(u8 int_io_status)
     int_io_status_old = int_io_status;
 }
 
+void SC7A20_read_data(axis_info_t *sl_accel)
+{
+    u8 data[6];
+    u8 fifo_len = 0;
+    SL_MEMS_i2cRead(SC7A20_R_ADDR, SC7A20_SRC_REG, 1, &fifo_len);
+    if ((fifo_len & 0x40) == 0x40) {
+        fifo_len = 32;
+    } else {
+        fifo_len = fifo_len & 0x1f;
+    }
+    for (u8 i = 0; i < fifo_len; i++) {
+        SL_MEMS_i2cRead(SC7A20_R_ADDR, 0xA8, 6, data);
+        sl_accel[i].x = (short)((data[1] << 8) | data[0]);
+        sl_accel[i].x = sl_accel[i].x >> 4;
+        sl_accel[i].y = (short)((data[3] << 8) | data[2]);
+        sl_accel[i].y = sl_accel[i].y >> 4;
+        sl_accel[i].z = (short)((data[5] << 8) | data[4]);
+        sl_accel[i].z = sl_accel[i].z >> 4;
+        /* printf("group:%2d,sl_accel_x:%5d,  sl_accel_y:%5d,  sl_accel_z:%5d\n", i, sl_accel[i].x, sl_accel[i].y, sl_accel[i].z); */
+    }
+}
 void SC7A20_ctl(u8 cmd, void *arg)
 {
     switch (cmd) {
@@ -290,6 +313,9 @@ void SC7A20_ctl(u8 cmd, void *arg)
         break;
     case GSENSOR_INT_DET:
         SC7A20_int_io_detect(*(u8 *)arg);
+        break;
+    case READ_GSENSOR_DATA:
+        SC7A20_read_data((axis_info_t *)arg);
         break;
     default:
 

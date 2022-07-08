@@ -32,5 +32,7 @@ const char *tone_table[] = {
     [IDEX_TONE_RECORD] 			= TONE_RES_ROOT_PATH"tone/record.*",
     [IDEX_TONE_UDISK] 			= TONE_RES_ROOT_PATH"tone/udisk.*",
     [IDEX_TONE_SD] 				= TONE_RES_ROOT_PATH"tone/sd.*",
+    [IDEX_TONE_SPEECH_START]	= TONE_NORMAL,//TONE_RES_ROOT_PATH"tone/speech.*",
+
 };
 

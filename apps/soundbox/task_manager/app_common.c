@@ -291,8 +291,24 @@ int app_common_key_msg_deal(struct sys_event *event)
         }
 #endif/*RECORDER_MIX_EN*/
         break;
+
+    case KEY_TONE_PLAY:
+        extern void linein_tone_play(u8 index, u8 preemption);
+        //下面是叠加播放的
+        tone_play_by_path(TONE_NORMAL, 0);   //播放一段正弦波
+        /* tone_play_by_path(TONE_BT_CONN, 0); */  //播放一个文件提示音
+        /* linein_tone_play(IDEX_TONE_NORMAL,0);//模拟linein模式下提示音的时候用这个接口,播正弦波 */
+        /* linein_tone_play(IDEX_TONE_BT_CONN,0);//模拟linein模式下提示音的时候用这个接口 ,播提示音文件 */
+        //下面是打断播放的
+        /* tone_play_by_path(TONE_NORMAL, 1); */   //播放一段正弦波
+        /* tone_play_by_path(TONE_BT_CONN, 1); */  //播放一个文件提示音
+        /* linein_tone_play(IDEX_TONE_NORMAL,1);//模拟linein模式下播提示音的时候要用这个接口,播正弦波 */
+        /* linein_tone_play(IDEX_TONE_BT_CONN,1);//模拟linein模式下播提示音的时候要用这个接口,播提示音文件 */
+        break;
+
     default:
         ui_key_msg_post(key_event);
+        ui_simple_key_msg_post(key_event, key_value);
 #if (SOUNDCARD_ENABLE)
         soundcard_event_deal(event);
 #endif
@@ -303,6 +319,8 @@ int app_common_key_msg_deal(struct sys_event *event)
     extern int smartbox_common_key_event_deal(int key_event, int ret);
     ret = smartbox_common_key_event_deal(key_event, ret);
 #endif
+
+
     return ret;
 }
 

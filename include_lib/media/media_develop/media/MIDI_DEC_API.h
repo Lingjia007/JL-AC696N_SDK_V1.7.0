@@ -12,7 +12,7 @@ typedef struct _MIDI_CONFIG_PARM_ {
 
     unsigned int spi_pos;
     unsigned char sample_rate;//数字0~8,采样率对应48000，44100，32000，24000，22050，16000， 12000， 11025，8000
-    short player_t;//最大播放轨道0 - 18, 设置的超过18，会强制转为18
+    short player_t;//最大播放轨道0 - 18, 设置的超过18，会强制转为18 (支持多少个key同时发声)
 
     int(*fread)(void *file, void *buf, u32 len);
     int(*fseek)(void *file, u32 offset, int seek_mode);

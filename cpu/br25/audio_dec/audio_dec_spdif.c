@@ -30,7 +30,7 @@ struct s_spdif_decode {
     struct audio_mixer_ch mix_ch;
     u32 coding_type;
     struct audio_fmt fmt;
-    volatile  u16 pcm_sr;
+    volatile  u32 pcm_sr;
     cbuffer_t dec_cbuf;
     u8 dec_data_buf[SPDIF_DEC_DATA_BUF_LEN];
     u8 status;
@@ -41,7 +41,7 @@ void *spdif_eq_drc_open(u16 sample_rate, u8 ch_num);
 void spdif_eq_drc_close(struct audio_eq_drc *eq_drc);
 
 
-static void reset_pcm_sample_rate(u16 sr);
+static void reset_pcm_sample_rate(u32 sr);
 int spdif_dec_open(struct audio_fmt fmt);
 void spdif_dec_close(void);
 
@@ -125,6 +125,14 @@ int spdif_non_linear_packet(u16 *pkt, u16 pkt_len)
     }
     return 0;
 }
+void reset_data_buf(void)
+{
+    if (!spdif_dec_hdl) {
+        return;
+    }
+    cbuf_clear(&spdif_dec_hdl->dec_cbuf);
+}
+
 #define SAMPLE_RATE_TABLE_SIZE 14
 static u8 old_samplerate_index = 6;   /*位置记得要跟默认采样率对应*/
 u16 spdif_sample_rate_table[SAMPLE_RATE_TABLE_SIZE] = {
@@ -159,6 +167,7 @@ static u32 cal_samplerate(void)
     }
     if ((search_index != 0) && (old_samplerate_index != search_index)) {
         printf("\n\n spdif SET src param %d %d--- \n\n", spdif_sample_rate_table[search_index], tick_result);
+        reset_data_buf();
         reset_pcm_sample_rate(spdif_sample_rate_table[search_index] * 100);
         old_samplerate_index = search_index;
     }
@@ -187,11 +196,11 @@ static void spdif_isr_handler()
     }
 
     if (ERROR_VALUE) { // some error flag
-        if (ERROR_VALUE & (BIT(8) | BIT(9))) {
+        if (ERROR_VALUE & (BIT(8) | BIT(9))) {//块/帧错误
             memset(&spdif_slave_hdl.p_spdif_data_buf[0], 0x0, SPDIF_DATA_DAM_LEN * SPDIF_CHANNEL_NUMBER);
             memset(&spdif_slave_hdl.p_spdif_data_buf[1], 0x0, SPDIF_DATA_DAM_LEN * SPDIF_CHANNEL_NUMBER);
         }
-        if (JL_SS->CON & BIT(11)) {
+        if (JL_SS->CON & BIT(11)) {//电平长度接收错误
             //模块复位
             putchar('E');
             audio_spdif_slave_close(&spdif_slave_hdl);
@@ -377,11 +386,11 @@ int spdif_data_total(void *hdl)
     struct s_spdif_decode *spdif_hdl = (struct s_spdif_decode *)hdl;
     return spdif_hdl->dec_cbuf.total_len;
 }
-static void reset_pcm_sample_rate(u16 sr)
+static void reset_pcm_sample_rate(u32 sr)
 {
     spdif_dec_hdl->pcm_sr = sr;
 }
-static u16 get_pcm_sample_rate(void)
+static u32 get_pcm_sample_rate(void)
 {
     /* printf("[%d]",spdif_dec_hdl->pcm_sr); */
     return spdif_dec_hdl->pcm_sr;
@@ -456,8 +465,8 @@ int spdif_dec_start(void)
     audio_mode_main_dec_open(AUDIO_MODE_MAIN_STATE_DEC_SPDIF);
 
     audio_mixer_ch_open_head(&spdif_dec_hdl->mix_ch, &mixer);
-    audio_mixer_ch_set_no_wait(&spdif_dec_hdl->mix_ch, 1, 10); // 超时自动丢数
-    /* audio_mixer_ch_set_src(&spdif_dec_hdl->mix_ch, 1, 0); */
+    /* audio_mixer_ch_set_no_wait(&spdif_dec_hdl->mix_ch, 1, 10); // 超时自动丢数 */
+    audio_mixer_ch_set_src(&spdif_dec_hdl->mix_ch, 1, 0);
 #if 1
     struct audio_mixer_ch_sync_info info = {0};
     info.priv = spdif_dec_hdl;
@@ -606,14 +615,23 @@ void spdif_init(void)
     audio_spdif_slave_init(&spdif_slave_hdl);
     request_irq(IRQ_SPDIF_IDX, 2, spdif_isr_handler, 0);
     sys_timer_add(NULL, spdif_status_check, 250);
+    /* struct audio_fmt fmt; */
+    /* fmt.channel = 2; */
+    /* fmt.coding_type = 	AUDIO_CODING_PCM; */
+    /* fmt.sample_rate = SPDIF_DEFAULT_OUT_SAMPLE_RATE; */
+    /* spdif_dec_open(fmt); */
+#if (TCFG_APP_SPDIF_EN == 0)
+    spdif_dec_init();
+    _spdif_open();  //for test
+#endif
+}
+void spdif_dec_init(void)
+{
     struct audio_fmt fmt;
     fmt.channel = 2;
     fmt.coding_type = 	AUDIO_CODING_PCM;
     fmt.sample_rate = SPDIF_DEFAULT_OUT_SAMPLE_RATE;
     spdif_dec_open(fmt);
-#if (TCFG_APP_SPDIF_EN == 0)
-    _spdif_open();  //for test
-#endif
 }
 
 

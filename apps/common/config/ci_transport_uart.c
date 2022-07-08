@@ -80,7 +80,7 @@ void ci_data_rx_handler(u8 type)
 
     __this->rx_type = type;
     if (type == CI_UART && __this->udev) {
-        __this->data_length += __this->udev->read(&__this->pRxBuffer[__this->data_length], (UART_RX_SIZE - __this->data_length), 0);
+        __this->data_length += __this->udev->read(&__this->pRxBuffer[__this->data_length], (UART_RX_SIZE - __this->data_length), 0);//串口读取buf剩余空间的长度，实际长度比buf长，导致越界改写问题
     }
 
     /* log_info("Rx : %d", __this->data_length); */
@@ -310,5 +310,30 @@ const ci_transport_t *ci_transport_uart_instance(void)
     return &ci_transport_uart;
 }
 
+
+
 #endif
 
+#ifdef  CONFIG_AC608N
+//该函数在蓝牙库实现，608没有蓝牙库，在此重定义
+u16 crc_get_16bit(const void *src, u32 len)
+{
+    /* log_info(__func__); */
+    u8 *p = (u8 *)src;
+    u16 ret;
+    OS_SR_ALLOC();
+    //  vm_mutex_enter();
+    OS_ENTER_CRITICAL();
+    JL_CRC->REG = 0 ;
+
+    while (len--) {
+        JL_CRC->FIFO = *p++;
+    }
+    __asm__ volatile("csync");
+    ret = JL_CRC->REG;
+    OS_EXIT_CRITICAL();
+    //  vm_mutex_exit();
+    /* printf("CRC16 %02x\r\n", ret); */
+    return ret;
+}
+#endif

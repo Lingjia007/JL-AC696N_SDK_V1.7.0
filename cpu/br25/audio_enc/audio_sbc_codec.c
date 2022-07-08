@@ -12,9 +12,11 @@
 #include "media/pcm_decoder.h"
 #include "audio_dec.h"
 
-#define BT_USE_PCM_DEC         1   //多加一个解码，会多耗资源，时钟也会增加,用来解决完全切歌的时候出现杂音的问题
+#define SBC_AUDIO_OVERLAY		0	// sbc发射和audio空间互用
 
-#define  SBC_RESERVED_LAST_PCM  0  //淡入淡出功能，耗资源很小，可以解决正常速度切歌杂音，但是快速连续切歌会有杂音
+#define BT_USE_PCM_DEC         0   //多加一个解码，会多耗资源，时钟也会增加,用来解决完全切歌的时候出现杂音的问题
+
+#define  SBC_RESERVED_LAST_PCM  1  //淡入淡出功能，耗资源很小，可以解决正常速度切歌杂音，但是快速连续切歌会有杂音
 
 enum {
     SBC_RUN_STEP_NOR = 0,
@@ -51,6 +53,7 @@ struct sbc_enc_hdl {
     u8  pcm_frame[SBC_ENC_IN_SIZE];
     u8 frame_size;
     u8 backup_digital_vol;
+    u8 overlay;
 #if SBC_RESERVED_LAST_PCM
     u8 run_step;
     u8 run_cnt;
@@ -58,9 +61,9 @@ struct sbc_enc_hdl {
     OS_SEM run_sem;
 #endif
     cbuffer_t output_cbuf;
-    u8 out_cbuf_buf[SBC_ENC_OUT_CBUF_SIZE];
+    u8 *p_out_cbuf_buf;
     cbuffer_t pcm_in_cbuf;/*要注意要跟DAC的buf大小一致*/
-    u8 in_cbuf_buf[SBC_ENC_IN_CBUF_SIZE];
+    u8 *p_in_cbuf_buf;
 #if SBC_ENC_PACK_ENABLE
     u16 cp_type;
     u16 packet_head_sn;
@@ -619,7 +622,7 @@ static void adc_mic_output_handler(void *priv, s16 *data, int len)
 {
     u16 points = len >> 1;
     if (!(sbc_buf_flag & SBC_ENC_START)) {
-        return 0;
+        return;
     }
     if (sbc_enc) {
         //单变双
@@ -627,6 +630,7 @@ static void adc_mic_output_handler(void *priv, s16 *data, int len)
             temp_data[i * 2] = data[i];
             temp_data[i * 2 + 1] = data[i];
         }
+        putchar('m');
         audio_sbc_enc_write(temp_data, len * 2);
     }
 }
@@ -655,11 +659,24 @@ int audio_sbc_enc_open()
 #if SBC_RESERVED_LAST_PCM
         os_sem_create(&sbc_enc->run_sem, 0);
 #endif
+
+        u8 *cbuf_buf;
+#if SBC_AUDIO_OVERLAY
+        cbuf_buf = app_audio_alloc_use_buff(SBC_ENC_OUT_CBUF_SIZE + SBC_ENC_IN_CBUF_SIZE);
+        if (cbuf_buf) {
+            sbc_enc->overlay = 1;
+        } else
+#endif
+        {
+            cbuf_buf = malloc(SBC_ENC_OUT_CBUF_SIZE + SBC_ENC_IN_CBUF_SIZE);
+        }
+        sbc_enc->p_out_cbuf_buf = cbuf_buf;
+        sbc_enc->p_in_cbuf_buf = &cbuf_buf[SBC_ENC_OUT_CBUF_SIZE];
     }
     printf("init vol:%d \n", app_var.music_volume);
     /* sbc_enc->dvol = audio_digital_vol_open(app_var.music_volume, 30, 7); */
-    cbuf_init(&sbc_enc->output_cbuf, sbc_enc->out_cbuf_buf, SBC_ENC_OUT_CBUF_SIZE);
-    cbuf_init(&sbc_enc->pcm_in_cbuf, sbc_enc->in_cbuf_buf, SBC_ENC_IN_CBUF_SIZE);
+    cbuf_init(&sbc_enc->output_cbuf, sbc_enc->p_out_cbuf_buf, SBC_ENC_OUT_CBUF_SIZE);
+    cbuf_init(&sbc_enc->pcm_in_cbuf, sbc_enc->p_in_cbuf_buf, SBC_ENC_IN_CBUF_SIZE);
     os_sem_create(&sbc_enc->pcm_frame_sem, 0);
     audio_encoder_open(&sbc_enc->encoder, &sbc_enc_input, encode_task);
     audio_encoder_set_handler(&sbc_enc->encoder, &sbc_enc_handler);
@@ -746,6 +763,15 @@ int audio_sbc_enc_close()
     audio_adc_del_output_handler(&adc_hdl, &sbc_enc->adc_output);
 #endif
     audio_encoder_close(&sbc_enc->encoder);
+
+#if SBC_AUDIO_OVERLAY
+    if (sbc_enc->overlay) {
+        app_audio_release_use_buff(sbc_enc->p_out_cbuf_buf);
+    } else
+#endif
+    {
+        free(sbc_enc->p_out_cbuf_buf);
+    }
     free(sbc_enc);
     sbc_enc = NULL;
 
@@ -824,7 +850,13 @@ int a2dp_sbc_encoder_init(void *sbc_struct)
         //audio_sbc_enc_config(&sbc_param);
         audio_sbc_enc_open();
     } else {
+#if USER_SUPPORT_DUAL_A2DP_SOURCE
+        if (get_total_connect_dev() == 0) {   //当前有一台连接上了
+            audio_sbc_enc_close();
+        }
+#else
         audio_sbc_enc_close();
+#endif
     }
     return 0;
 }

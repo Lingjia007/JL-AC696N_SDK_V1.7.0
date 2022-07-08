@@ -8,6 +8,7 @@
 #include "spp_trans_data.h"
 #include "3th_profile_api.h"
 #include "spp_user.h"
+#include "bt_common.h"
 
 #if TRANS_DATA_EN
 
@@ -69,6 +70,11 @@ int trans_data_bt_state_tws_connected(int first_pair, u8 *comm_addr)
     }
 
     return 0;
+}
+
+void gma_app_bredr_handle_reg(void)
+{
+    spp_data_deal_handle_register(user_spp_data_handler);
 }
 
 int trans_data_bt_state_enter_soft_poweroff()

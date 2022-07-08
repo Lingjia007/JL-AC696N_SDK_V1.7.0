@@ -14,7 +14,6 @@ objs += \
 	  $(ROOT)/cpu/$(CPU)/chargebox_hw.o \
 	  $(ROOT)/cpu/$(CPU)/port_wkup.o \
       $(ROOT)/cpu/$(CPU)/adc_api.o \
-      $(ROOT)/cpu/$(CPU)/usb_key.o \
 
 
 ifeq ($(APP_CASE),earphone)
@@ -59,9 +58,25 @@ objs += \
 	  $(ROOT)/cpu/$(CPU)/iic_slave_test.o \
 	  $(ROOT)/cpu/$(CPU)/clock_manager.o \
 
+else ifeq ($(APP_CASE),adapter)
+objs += \
+      $(ROOT)/cpu/$(CPU)/overlay_code.o \
+	  $(ROOT)/cpu/$(CPU)/irflt.o \
+	  $(ROOT)/cpu/$(CPU)/plcnt.o \
+
+objs += \
+	  $(ROOT)/cpu/$(CPU)/uart_test.o \
+	  $(ROOT)/cpu/$(CPU)/uart_bt_product.o \
+	  $(ROOT)/cpu/$(CPU)/spi_test.o \
+	  $(ROOT)/cpu/$(CPU)/iic_eeprom_test.o \
+	  $(ROOT)/cpu/$(CPU)/iic_slave_test.o \
+	  $(ROOT)/cpu/$(CPU)/clock_manager.o \
 
 endif
 
+ifeq ($(APP_CASE),adapter)
+
+else
 include $(ROOT)/cpu/$(CPU)/ui_driver/Makefile
 include $(ROOT)/cpu/$(CPU)/audio_common/Makefile
 include $(ROOT)/cpu/$(CPU)/audio_dec/Makefile
@@ -69,7 +84,7 @@ include $(ROOT)/cpu/$(CPU)/audio_enc/Makefile
 include $(ROOT)/cpu/$(CPU)/audio_effect/Makefile
 include $(ROOT)/cpu/$(CPU)/localtws/Makefile
 include $(ROOT)/cpu/$(CPU)/audio_mic/Makefile
-
+endif
 
 ifeq ($(AUDIO_LITE_VERSION),y)
 #include $(ROOT)/cpu/$(CPU)/audio_common/Makefile

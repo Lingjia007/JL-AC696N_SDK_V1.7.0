@@ -196,6 +196,7 @@ int linein_stream_sample_rate(void *hdl)
         linein->audio_track = audio_local_sample_track_open(linein->channel_num, linein->sample_rate, 1000);
         local_irq_enable();
     }
+
     return linein->sample_rate;
 }
 
@@ -479,7 +480,7 @@ void recorder_encode_stop(void)
             os_time_dly(2);
         }
         printf("[%s], wait busy ok\n", __FUNCTION__);
-        pcm2file_enc_close(rec_hdl->file);
+        pcm2file_enc_close(&rec_hdl->file);
         recorder_encode_clock_remove(rec_hdl->coding_type);
         rec_hdl->file = NULL;
         sys_timeout_del(rec_hdl->cut_head_timer);
@@ -528,7 +529,7 @@ static void adc_output_to_enc(void *priv, s16 *data, int len)
     case ENCODE_SOURCE_LINE0_LR:
     case ENCODE_SOURCE_LINE1_LR:
     case ENCODE_SOURCE_LINE2_LR:
-        pcm2file_enc_write_pcm(rec_hdl->file, data, len);
+        pcm2file_enc_write_pcm(rec_hdl->file, data, len * adc_hdl.channel);
         break;
     default:
         break;
@@ -545,12 +546,13 @@ void record_cut_head_timeout(void *priv)
 
 u32 recorder_get_encoding_time()
 {
-    u32 time_sec = 0;
-    if (rec_hdl) {
-        time_sec = (timer_get_ms() - rec_hdl->start_sys_tick) / 1000;
-        /* printf("rec time sec = %d\n",time_sec); */
-    }
-    return time_sec;
+    return recorder_get_enc_time();
+//   u32 time_sec = 0;
+//   if (rec_hdl) {
+//	   time_sec = (timer_get_ms() - rec_hdl->start_sys_tick) / 1000;
+//	   /* printf("rec time sec = %d\n",time_sec); */
+//   }
+//    return time_sec;
 }
 
 ///检查录音是否正在进行
@@ -577,7 +579,7 @@ int recorder_encode_start(struct record_file_fmt *f)
         fmt.bit_rate    = RECORD_PLAYER_DEFULT_BITRATE;
     }
 #if TCFG_MIC_EFFECT_ENABLE
-    fmt.sample_rate = 16000;
+    fmt.sample_rate = MIC_EFFECT_SAMPLERATE;
 #endif
     afmt.coding_type = fmt.coding_type;
     afmt.channel = fmt.channel;
@@ -677,6 +679,17 @@ int recorder_encode_start(struct record_file_fmt *f)
     rec_hdl->busy = 0;
 
     return 0;
+}
+
+void recorder_encode_pp()
+{
+    struct pcm2file_enc_hdl *file_hdl = (struct pcm2file_enc_hdl *)rec_hdl->file;
+    if (rec_hdl) {
+        if (rec_hdl->status == 1) {
+            enc_change_status(rec_hdl->file);
+        }
+        printf("[%s] recorder pp\n", __FUNCTION__);
+    }
 }
 
 int recorder_userdata_to_enc(s16 *data, int len)

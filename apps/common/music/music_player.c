@@ -3,6 +3,7 @@
 #include "app_config.h"
 #include "audio_enc.h"
 #include "app_main.h"
+#include "vm.h"
 
 #define LOG_TAG_CONST       APP_MUSIC
 #define LOG_TAG             "[APP_MUSIC]"
@@ -16,6 +17,7 @@
 
 
 #define MUSIC_PLAYER_CYCLE_ALL_DEV_EN					1//FCYCLE_ALL循环模式是否使能所有设备循环
+#define MUSIC_PLAYER_PLAY_FOLDER_PREV_FIRST_FILE_EN     0//切换上一个文件夹，1：播放文件夹的第一首， 0：最后一首
 
 
 ///music player总控制句柄
@@ -91,7 +93,6 @@ static void music_player_mode_save_do(void *priv)
         save_mode_timer = 0;
         save_mode_cnt = 0;
         local_irq_enable();
-        log_info("MODE_SAVE\n");
         syscfg_write(CFG_MUSIC_MODE, &app_var.cycle_mode, 1);
         return;
     }
@@ -148,12 +149,16 @@ int music_player_end_deal(int parm)
     u16 magic = (u16)(parm >> 16);
     switch (event) {
     ///文件播放结束, 包括正常播放结束和读文件错误导致的结束, 如拔掉设备产生的错误结束
-    case AUDIO_PLAY_EVENT_END:
-        log_i("AUDIO_PLAY_EVENT_END\n");
+    case AUDIO_DEC_EVENT_END:
+        log_i("AUDIO_DEC_EVENT_END\n");
         if (read_err) {
             log_e("read err, magic err = %d, %d\n", magic, magic_cnt);
             if (magic == magic_cnt - 1) {
-                err = MUSIC_PLAYER_ERR_DEV_READ;///设备读错误
+                if (read_err == 1) {
+                    err = MUSIC_PLAYER_ERR_FILE_READ;///文件读错误
+                } else {
+                    err = MUSIC_PLAYER_ERR_DEV_READ;///设备读错误
+                }
             } else {
                 err = MUSIC_PLAYER_ERR_NULL;///序号已经对不上了， 不处理
             }
@@ -177,8 +182,8 @@ int music_player_end_deal(int parm)
         }
         break;
     ///解码器产生的错误, 文件损坏等
-    case AUDIO_PLAY_EVENT_ERR:
-        log_i("AUDIO_PLAY_EVENT_ERR\n");
+    case AUDIO_DEC_EVENT_ERR:
+        log_i("AUDIO_DEC_EVENT_ERR\n");
         err = music_player_play_auto_next();///文件播放过程出现的错误， 自动下一曲
         break;
     default:
@@ -186,6 +191,28 @@ int music_player_end_deal(int parm)
     }
     return err;
 }
+
+//*----------------------------------------------------------------------------*/
+/**@brief    music_player解码错误处理
+   @param	 event：err事件
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+int music_player_decode_err_deal(int event)
+{
+    int err = 0;
+    switch (event) {
+    case AUDIO_DEC_EVENT_ERR:
+        ///解码启动错误, 这里将错误码转换为music_player错误类型
+        err = MUSIC_PLAYER_ERR_DECODE_FAIL;
+        break;
+    default:
+        break;
+    }
+    return err;
+}
+
 //*----------------------------------------------------------------------------*/
 /**@brief    music_player播放结束事件回调
    @param
@@ -193,18 +220,30 @@ int music_player_end_deal(int parm)
    @note	非api层接口
 */
 /*----------------------------------------------------------------------------*/
-static void music_player_end_event_callback(void *priv, int argc, int *argv)
+static void music_player_decode_event_callback(void *priv, int argc, int *argv)
 {
     u8 event = (u8)argv[0];
-    u8 read_err = (u8)argv[1];
-    u16 magic = (u16)priv;
-    log_i("music_player_end_event_callback\n");
-    int parm = event | (read_err << 8) | (magic << 16);
-    if (__this->parm.cb && __this->parm.cb->end) {
-        __this->parm.cb->end(__this->priv, parm);
+    if (event == AUDIO_DEC_EVENT_END) {
+        u8 read_err = (u8)argv[1];
+        u16 magic = (u16)priv;
+        log_i("AUDIO_DEC_EVENT_END\n");
+        int parm = event | (read_err << 8) | (magic << 16);
+        if (__this->parm.cb && __this->parm.cb->end) {
+            __this->parm.cb->end(__this->priv, parm);
+        }
+    } else if (event == AUDIO_DEC_EVENT_START) {
+        log_i("AUDIO_DEC_EVENT_START\n");
+        if (__this->parm.cb && __this->parm.cb->start) {
+            __this->parm.cb->start(__this->priv, 0);
+        }
+    } else if (event == AUDIO_DEC_EVENT_ERR) {
+        log_i("AUDIO_DEC_EVENT_ERR\n");
+        if (__this->parm.cb && __this->parm.cb->err) {
+            __this->parm.cb->err(__this->priv, AUDIO_DEC_EVENT_ERR);
+        }
     }
-
 }
+
 //*----------------------------------------------------------------------------*/
 /**@brief    music_player解码器启动接口
    @param
@@ -227,7 +266,7 @@ int music_player_decode_start(FILE *file, struct audio_dec_breakpoint *dbp)
         log_i("\n");
     }
     int ret;
-    ret = file_dec_create((void *)magic_cnt, music_player_end_event_callback);
+    ret = file_dec_create((void *)magic_cnt, music_player_decode_event_callback);
     if (ret) {
         return MUSIC_PLAYER_ERR_NO_RAM;
     }
@@ -237,9 +276,9 @@ int music_player_decode_start(FILE *file, struct audio_dec_breakpoint *dbp)
         return MUSIC_PLAYER_ERR_DECODE_FAIL;
     }
 
-    if (__this->parm.cb && __this->parm.cb->start) {
-        __this->parm.cb->start(__this->priv, 0);
-    }
+    //if (__this->parm.cb && __this->parm.cb->start) {
+    //    __this->parm.cb->start(__this->priv, 0);
+    //}
 
     return MUSIC_PLAYER_SUCC;
 }
@@ -259,6 +298,9 @@ bool music_player_get_playing_breakpoint(struct __breakpoint *bp, u8 flag)
     if (__this == NULL || bp == NULL) {
         return false;
     }
+    int data_len = bp->dbp.data_len;
+    memset(bp, 0, sizeof(struct __breakpoint) + data_len);
+    bp->dbp.data_len = data_len;
     if (dev_manager_online_check(__this->dev, 1)) {
         if (file_dec_is_play() == true || file_dec_is_pause() == true) {
             if (__this->file) {
@@ -685,6 +727,8 @@ void music_player_stop(u8 fsn_release)
         dev_manager_scan_disk_release(__this->fsn);
         __this->fsn = NULL;
     }
+    //检查整理VM
+    vm_check_all(0);
 }
 //*----------------------------------------------------------------------------*/
 /**@brief    music_player快进
@@ -782,9 +826,10 @@ int music_player_delete_playing_file(void)
             log_info("[%s, %d] fail!!, replay cur file\n", __FUNCTION__, __LINE__);
         } else {
             log_info("[%s, %d] ok, play next file\n", __FUNCTION__, __LINE__);
+            __this->file = NULL;
+            __this->dev = NULL;//目的重新扫盘， 更新文件总数
+            return music_player_play_by_number(cur_dev, cur_file);
         }
-        __this->file = NULL;
-        return music_player_play_by_number(cur_dev, cur_file);
     }
     return MUSIC_PLAYER_ERR_NULL;
 }
@@ -1025,10 +1070,25 @@ int music_player_play_folder_prev(void)
         return MUSIC_PLAYER_ERR_FSCAN;
     }
     ///get file
-    __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_PREV_FOLDER_FILE, 0, __this->parm.scan_cb);///选择播放下一个文件夹
+    __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_PREV_FOLDER_FILE, 0, __this->parm.scan_cb);///选择播放上一个文件夹
     if (__this->file == NULL) {
         return MUSIC_PLAYER_ERR_FILE_NOFOUND;
     }
+#if (MUSIC_PLAYER_PLAY_FOLDER_PREV_FIRST_FILE_EN)
+    struct ffolder folder_info = {0};
+    if (fget_folder(__this->fsn, &folder_info)) {
+        log_e("folder info err!!\n");
+        return MUSIC_PLAYER_ERR_FILE_NOFOUND;
+    }
+
+    //先关掉文件
+    fclose(__this->file);
+    //播放文件夹第一首
+    __this->file = file_manager_select(__this->dev, __this->fsn, FSEL_BY_NUMBER, folder_info.fileStart, __this->parm.scan_cb);
+    if (__this->file == NULL) {
+        return MUSIC_PLAYER_ERR_FILE_NOFOUND;
+    }
+#endif
     ///start decoder
     int err = music_player_decode_start(__this->file, 0);
     if (err == MUSIC_PLAYER_SUCC) {

@@ -30,12 +30,8 @@ struct __dev {
 	struct list_head 	entry;
 	struct __dev_reg 	*parm;//设备参数
 	struct imount 		*fmnt;
-	struct imount 		*bs_fmnt;
 	volatile u8			valid:	1;//有效设备标记， 这里有效是指是否有可播放文件
 	volatile u32		active_stamp;///活动设备时间戳，通过时间戳记录当前最后活动设备
-#if (TCFG_LFN_EN)
-	u8 					lfn_buf[512];///设备长文件名缓存
-#endif
 };
 
 
@@ -76,18 +72,13 @@ int __dev_manager_add(char *logo, u8 need_mount)
 		os_mutex_pend(&__this->mutex, 0);
 		if(need_mount){
 			dev->fmnt = mount(p->name, p->storage_path, p->fs_type, 3, NULL);
-			if(dev->fmnt){
-				if(p->bs_storage_path){
-					dev->bs_fmnt = mount(p->name, p->bs_storage_path, p->fs_type, 3, NULL);
-				}
-			}
 		}
 		dev->parm = p;
 		dev->valid = (dev->fmnt ? 1 : 0);
 		dev->active_stamp = __dev_manager_get_time_stamp();//timer_get_ms();
 		list_add_tail(&dev->entry, &__this->list);
 		os_mutex_post(&__this->mutex);
-		printf("%s, %s add ok, dev->fmnt = %x, dev->bs_fmnt = %x, %d\n", __FUNCTION__, logo, (int)dev->fmnt, (int)dev->bs_fmnt, dev->active_stamp);
+		printf("%s, %s add ok, dev->fmnt = %x,  %d\n", __FUNCTION__, logo, (int)dev->fmnt, dev->active_stamp);
 		if(dev->fmnt == NULL){
 			return DEV_MANAGER_ADD_ERR_MOUNT_FAIL;
 		}
@@ -109,9 +100,6 @@ static int __dev_manager_del(char *logo)
 			///卸载文件系统
 			if(dev->fmnt){
 				unmount(dev->parm->storage_path);
-				if(dev->bs_fmnt && dev->parm->bs_storage_path){
-					unmount(dev->parm->bs_storage_path);
-				}
 			}
 			list_del(&dev->entry);
 			free(dev);
@@ -608,9 +596,6 @@ struct vfscan *dev_manager_scan_disk(struct __dev *dev, const char *path, const 
 			fsn = NULL;
 		} else {
 			fsn->cycle_mode = cycle_mode;
-#if (TCFG_LFN_EN)
-			fset_lfn_buf(fsn, dev->lfn_buf);
-#endif//TCFG_LFN_EN
 		}
 	}
 
@@ -804,47 +789,6 @@ char *dev_manager_get_root_path_by_logo(char *logo)
 	os_mutex_post(&__this->mutex);
 	return path;
 }
-//*----------------------------------------------------------------------------*/
-/**@brief   通过设备节点获取设备文件系统文件浏览根目录
-   @param
-   			dev：设备节点
-   @return  成功返回根目录，失败返回NULL
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-char *dev_manager_get_bs_root_path(struct __dev *dev)
-{
-	char *path = NULL;
-	os_mutex_pend(&__this->mutex, 0);
-	if (dev_manager_check(dev) == NULL) {
-		os_mutex_post(&__this->mutex);
-		return NULL;
-	}
-	path = dev->parm->bs_root_path;
-	os_mutex_post(&__this->mutex);
-	return path;
-}
-//*----------------------------------------------------------------------------*/
-/**@brief   通过逻辑盘符获取设备文件系统文件浏览根目录
-   @param
-   			logo：逻辑盘符，如：sd0/sd1/udisk0
-   @return  成功返回根目录，失败返回NULL
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-char *dev_manager_get_bs_root_path_by_logo(char *logo)
-{
-	char *path = NULL;
-	os_mutex_pend(&__this->mutex, 0);
-	struct __dev *dev = dev_manager_check_by_logo(logo);
-	if (dev == NULL) {
-		os_mutex_post(&__this->mutex);
-		return NULL;
-	}
-	path = dev->parm->bs_root_path;
-	os_mutex_post(&__this->mutex);
-	return path;
-}
 
 //*----------------------------------------------------------------------------*/
 /**@brief   通过设备节点获取设备mount信息
@@ -940,22 +884,15 @@ void dev_manager_list_check_mount(void)
 	struct __dev *dev;
 	os_mutex_pend(&__this->mutex, 0);
 	list_for_each_entry(dev, &__this->list, entry) {
-		if(dev->valid == 0){
-			if(dev->fmnt){
-				unmount(dev->parm->storage_path);
-				if(dev->bs_fmnt && dev->parm->bs_storage_path){
-					unmount(dev->parm->bs_storage_path);
-				}
-				dev->fmnt = NULL;
-				dev->bs_fmnt = NULL;
-			}
-		}
+
+        if(dev->fmnt){
+            unmount(dev->parm->storage_path);
+            dev->fmnt = NULL;
+        }
+
 		if(dev->fmnt == NULL){
 			struct __dev_reg *p = dev->parm;
 			dev->fmnt = mount(p->name, p->storage_path, p->fs_type, 3, NULL);
-			if(dev->fmnt && p->bs_storage_path){
-				dev->bs_fmnt = mount(p->name, p->bs_storage_path, p->fs_type, 3, NULL);
-			}
 			dev->valid = (dev->fmnt ? 1 : 0);
 		}
 	}
@@ -982,9 +919,6 @@ static int __dev_manager_mount(char *logo)
 	if(dev->fmnt == NULL){
 		struct __dev_reg *p = dev->parm;
 		dev->fmnt = mount(p->name, p->storage_path, p->fs_type, 3, NULL);
-		if(dev->fmnt && p->bs_storage_path){
-			dev->bs_fmnt = mount(p->name, p->bs_storage_path, p->fs_type, 3, NULL);
-		}
 		dev->valid = (dev->fmnt ? 1 : 0);
 	}
 	ret = (dev->valid ? 0 : -1);
@@ -1009,11 +943,7 @@ static int __dev_manager_unmount(char *logo)
 	}
 	if(dev->fmnt){
 		unmount(dev->parm->storage_path);
-		if(dev->bs_fmnt && dev->parm->bs_storage_path){
-			unmount(dev->parm->bs_storage_path);
-		}
 		dev->fmnt = NULL;
-		dev->bs_fmnt = NULL;
 	}
 	dev->valid = 0;
 	os_mutex_post(&__this->mutex);
@@ -1054,13 +984,14 @@ int dev_manager_mount(char *logo)
 /*----------------------------------------------------------------------------*/
 int dev_manager_unmount(char *logo)
 {
+	int err = 0;
 #if TCFG_RECORD_FOLDER_DEV_ENABLE
 	char rec_dev_logo[16] = {0};
 	sprintf(rec_dev_logo, "%s%s", logo, "_rec");
 	__dev_manager_unmount(rec_dev_logo);
 #endif
-	__dev_manager_unmount(logo);
-	return 0;
+	err = __dev_manager_unmount(logo);
+	return err;
 }
 
 
@@ -1103,6 +1034,7 @@ static void dev_manager_task(void *p)
 
 #if TCFG_VIRFAT_FLASH_ENABLE
 	dev_manager_add("virfat_flash");
+    dev_manager_set_valid_by_logo("virfat_flash", 0);///将设备设置为无效设备
 #endif
 
 #if FLASH_INSIDE_REC_ENABLE

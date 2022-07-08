@@ -11,39 +11,21 @@
 const u16 bt_key_ad_table[KEY_AD_NUM_MAX][KEY_EVENT_MAX] = {
     //单击             //长按          //hold         //抬起            //双击                //三击
     [0] = {
-#if TCFG_USER_TWS_ENABLE
-        KEY_CHANGE_MODE, KEY_POWEROFF,		KEY_POWEROFF_HOLD,	KEY_NULL,	    KEY_TWS_SEARCH_REMOVE_PAIR,			KEY_NULL
-#else
-        KEY_CHANGE_MODE, KEY_POWEROFF,		KEY_POWEROFF_HOLD,	KEY_NULL,	    KEY_NULL,			KEY_NULL
-#endif
+        KEY_CHANGE_MODE, KEY_POWEROFF, KEY_POWEROFF_HOLD,
     },
     [1] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
+        KEY_OK, KEY_MENU, KEY_MENU
     },
     [2] = {
-        KEY_OK,     	KEY_MENU,	KEY_NULL,			KEY_NULL,		KEY_CALL_LAST_NO,	KEY_NULL
+        KEY_DOWN, KEY_VOLUME_DEC, KEY_VOLUME_DEC,
     },
     [3] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
+        KEY_UP, KEY_VOLUME_INC, KEY_VOLUME_INC,
     },
     [4] = {
-        KEY_MUSIC_PREV,	KEY_VOL_DOWN,		KEY_VOL_DOWN,		KEY_NULL,		KEY_ENC_START,			KEY_NULL
+        KEY_F1, KEY_MODE,
     },
-    [5] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
-    },
-    [6] = {
-        KEY_MUSIC_NEXT,	KEY_VOL_UP,			KEY_VOL_UP,			KEY_NULL,		KEY_REVERB_OPEN,	KEY_NULL
-    },
-    [7] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
-    },
-    [8] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
-    },
-    [9] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
-    },
+
 };
 #endif
 
@@ -54,34 +36,19 @@ const u16 bt_key_ad_table[KEY_AD_NUM_MAX][KEY_EVENT_MAX] = {
 const u16 fm_key_ad_table[KEY_AD_NUM_MAX][KEY_EVENT_MAX] = {
     //单击             //长按          //hold         //抬起            //双击                //三击
     [0] = {
-        KEY_CHANGE_MODE, KEY_POWEROFF,		KEY_POWEROFF_HOLD,	KEY_NULL,		KEY_FM_SCAN_ALL_DOWN,			KEY_NULL
+        KEY_CHANGE_MODE, KEY_POWEROFF, KEY_POWEROFF_HOLD,
     },
     [1] = {
-        KEY_NULL,			KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL,				KEY_NULL
+        KEY_OK, KEY_MENU, KEY_MENU
     },
     [2] = {
-        KEY_OK,		KEY_MENU,		KEY_NULL,		KEY_NULL,		KEY_FM_SCAN_ALL_DOWN,	KEY_NULL
+        KEY_DOWN, KEY_VOLUME_DEC, KEY_VOLUME_DEC,
     },
     [3] = {
-        KEY_NULL,			KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL,				KEY_NULL
+        KEY_UP, KEY_VOLUME_INC, KEY_VOLUME_INC,
     },
     [4] = {
-        KEY_PREV, KEY_VOL_DOWN,	KEY_VOL_DOWN,	KEY_NULL,		KEY_ENC_START,				KEY_NULL
-    },
-    [5] = {
-        KEY_NEXT,			KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL,				KEY_NULL
-    },
-    [6] = {
-        KEY_FM_NEXT_STATION, KEY_VOL_UP,		KEY_VOL_UP,		KEY_NULL,		KEY_REVERB_OPEN,				KEY_NULL
-    },
-    [7] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
-    },
-    [8] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
-    },
-    [9] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
+        KEY_F1, KEY_MODE,
     },
 };
 #endif
@@ -93,35 +60,21 @@ const u16 fm_key_ad_table[KEY_AD_NUM_MAX][KEY_EVENT_MAX] = {
 const u16 linein_key_ad_table[KEY_AD_NUM_MAX][KEY_EVENT_MAX] = {
     //单击             //长按          //hold         //抬起            //双击                //三击
     [0] = {
-        KEY_CHANGE_MODE, KEY_POWEROFF,		KEY_POWEROFF_HOLD,	KEY_NULL,		KEY_NULL,			KEY_NULL
+        KEY_CHANGE_MODE, KEY_POWEROFF, KEY_POWEROFF_HOLD,
     },
     [1] = {
-        KEY_NULL,			KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL,				KEY_NULL
+        KEY_OK, KEY_MENU, KEY_MENU
     },
     [2] = {
-        KEY_MUSIC_PP,		KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL,				KEY_NULL
+        KEY_DOWN, KEY_VOLUME_DEC, KEY_VOLUME_DEC,
     },
     [3] = {
-        KEY_NULL,			KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL,				KEY_NULL
+        KEY_UP, KEY_VOLUME_INC, KEY_VOLUME_INC,
     },
     [4] = {
-        KEY_NULL,			KEY_VOL_DOWN,	KEY_VOL_DOWN,	KEY_NULL,		KEY_ENC_START,				KEY_NULL
+        KEY_F1, KEY_MODE,
     },
-    [5] = {
-        KEY_NULL,			KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL,				KEY_NULL
-    },
-    [6] = {
-        KEY_NULL,			KEY_VOL_UP,		KEY_VOL_UP,		KEY_NULL,		KEY_REVERB_OPEN,				KEY_NULL
-    },
-    [7] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
-    },
-    [8] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
-    },
-    [9] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
-    },
+
 };
 #endif
 
@@ -132,35 +85,21 @@ const u16 linein_key_ad_table[KEY_AD_NUM_MAX][KEY_EVENT_MAX] = {
 const u16 music_key_ad_table[KEY_AD_NUM_MAX][KEY_EVENT_MAX] = {
     //单击             //长按          //hold         //抬起            //双击                //三击
     [0] = {
-        KEY_CHANGE_MODE, KEY_POWEROFF,		KEY_POWEROFF_HOLD,	KEY_NULL,		KEY_NULL,			KEY_NULL
+        KEY_CHANGE_MODE, KEY_POWEROFF, KEY_POWEROFF_HOLD,
     },
     [1] = {
-        KEY_MUSIC_CHANGE_REPEAT,			KEY_NULL,				KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL
+        KEY_OK, KEY_MENU, KEY_MENU
     },
     [2] = {
-        KEY_OK,						KEY_MENU,	KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL
+        KEY_DOWN, KEY_VOLUME_DEC, KEY_VOLUME_DEC,
     },
     [3] = {
-        KEY_MUSIC_PLAYE_NEXT_FOLDER,		KEY_NULL,				KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL
+        KEY_UP, KEY_VOLUME_INC, KEY_VOLUME_INC,
     },
     [4] = {
-        KEY_DOWN,						KEY_VOL_DOWN,			KEY_VOL_DOWN,	KEY_NULL,		KEY_NULL,		KEY_NULL
+        KEY_F1, KEY_MODE,
     },
-    [5] = {
-        KEY_MUSIC_PLAYE_PREV_FOLDER,		KEY_NULL,				KEY_MUSIC_FR,	KEY_NULL,		KEY_NULL,		KEY_NULL
-    },
-    [6] = {
-        KEY_UP,						KEY_VOL_UP,				KEY_VOL_UP,		KEY_NULL,		KEY_REVERB_OPEN,		KEY_NULL
-    },
-    [7] = {
-        KEY_MUSIC_PLAYE_REC_FOLDER_SWITCH,	KEY_NULL,				KEY_MUSIC_FF,	KEY_NULL,		KEY_NULL,		KEY_NULL
-    },
-    [8] = {
-        KEY_NULL,							KEY_NULL,				KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL
-    },
-    [9] = {
-        KEY_NULL,							KEY_NULL,				KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL
-    },
+
 };
 #endif
 
@@ -171,35 +110,21 @@ const u16 music_key_ad_table[KEY_AD_NUM_MAX][KEY_EVENT_MAX] = {
 const u16 pc_key_ad_table[KEY_AD_NUM_MAX][KEY_EVENT_MAX] = {
     //单击             //长按          //hold         //抬起            //双击                //三击
     [0] = {
-        KEY_CHANGE_MODE, KEY_POWEROFF,		KEY_POWEROFF_HOLD,	KEY_NULL,		KEY_NULL,			KEY_NULL
+        KEY_CHANGE_MODE, KEY_POWEROFF, KEY_POWEROFF_HOLD,
     },
     [1] = {
-        KEY_NULL,			KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL,				KEY_NULL
+        KEY_OK, KEY_MENU,
     },
     [2] = {
-        KEY_MUSIC_PP,		KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL,				KEY_NULL
+        KEY_DOWN
     },
     [3] = {
-        KEY_NULL,			KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL,				KEY_NULL
+        KEY_UP
     },
     [4] = {
-        KEY_MUSIC_PREV,		KEY_VOL_DOWN,	KEY_VOL_DOWN,	KEY_NULL,		KEY_NULL,				KEY_NULL
+        KEY_F1, KEY_MODE,
     },
-    [5] = {
-        KEY_NULL,			KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL,				KEY_NULL
-    },
-    [6] = {
-        KEY_MUSIC_NEXT,		KEY_VOL_UP,		KEY_VOL_UP,		KEY_NULL,		KEY_REVERB_OPEN,		KEY_NULL
-    },
-    [7] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
-    },
-    [8] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
-    },
-    [9] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
-    },
+
 };
 #endif
 
@@ -210,34 +135,19 @@ const u16 pc_key_ad_table[KEY_AD_NUM_MAX][KEY_EVENT_MAX] = {
 const u16 record_key_ad_table[KEY_AD_NUM_MAX][KEY_EVENT_MAX] = {
     //单击             //长按          //hold         //抬起            //双击                //三击
     [0] = {
-        KEY_CHANGE_MODE, KEY_POWEROFF,		KEY_POWEROFF_HOLD,	KEY_NULL,		KEY_NULL,			KEY_NULL
+        KEY_CHANGE_MODE, KEY_POWEROFF,	KEY_POWEROFF_HOLD,
     },
     [1] = {
-        KEY_NULL,			KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL,				KEY_NULL
+        KEY_OK, KEY_MENU
     },
     [2] = {
-        KEY_MUSIC_PP,		KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL,				KEY_NULL
+        KEY_DOWN, KEY_VOLUME_DEC, KEY_VOLUME_DEC,
     },
     [3] = {
-        KEY_NULL,			KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL,				KEY_NULL
+        KEY_UP, KEY_VOLUME_INC, KEY_VOLUME_INC,
     },
     [4] = {
-        KEY_NULL,			KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_ENC_START,			KEY_NULL
-    },
-    [5] = {
-        KEY_NULL,			KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL,				KEY_NULL
-    },
-    [6] = {
-        KEY_NULL,			KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL,			KEY_NULL
-    },
-    [7] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
-    },
-    [8] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
-    },
-    [9] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
+        KEY_ENC, KEY_MODE,
     },
 };
 #endif
@@ -249,34 +159,19 @@ const u16 record_key_ad_table[KEY_AD_NUM_MAX][KEY_EVENT_MAX] = {
 const u16 rtc_key_ad_table[KEY_AD_NUM_MAX][KEY_EVENT_MAX] = {
     //单击             //长按          //hold         //抬起            //双击                //三击
     [0] = {
-        KEY_CHANGE_MODE, KEY_POWEROFF,		KEY_POWEROFF_HOLD,	KEY_NULL,		KEY_NULL,			KEY_NULL
+        KEY_CHANGE_MODE, KEY_POWEROFF, KEY_POWEROFF_HOLD,
     },
     [1] = {
-        KEY_NULL,			KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL,				KEY_NULL
+        KEY_OK, KEY_MENU
     },
     [2] = {
-        KEY_MUSIC_PP,		KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL,				KEY_NULL
+        KEY_DOWN, KEY_VOLUME_DEC, KEY_VOLUME_DEC,
     },
     [3] = {
-        KEY_NULL,			KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL,				KEY_NULL
+        KEY_UP, KEY_VOLUME_INC, KEY_VOLUME_INC,
     },
     [4] = {
-        KEY_RTC_DOWN,		KEY_RTC_DOWN,	KEY_RTC_DOWN,	KEY_NULL,		KEY_ENC_START,			KEY_NULL
-    },
-    [5] = {
-        KEY_NULL,			KEY_NULL,		KEY_NULL,		KEY_NULL,		KEY_NULL,				KEY_NULL
-    },
-    [6] = {
-        KEY_RTC_UP,			KEY_RTC_UP,		KEY_RTC_UP,		KEY_NULL,		KEY_ENC_START,			KEY_NULL
-    },
-    [7] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
-    },
-    [8] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
-    },
-    [9] = {
-        KEY_NULL,		KEY_NULL,			KEY_NULL,			KEY_NULL,		KEY_NULL,			KEY_NULL
+        KEY_F1, KEY_MODE,
     },
 };
 #endif

@@ -249,7 +249,7 @@ static void ota_finish_confirm(void *priv)
     log_info("ota_finish_confirm:%d\n", __this->ota_confirm);
     if (!__this->ota_confirm) {
         //ota tws confirm err,earse boot info
-        flash_update_clr_boot_info(CLEAR_APP_UPDATE_AREA);
+        flash_update_clr_boot_info(CLEAR_APP_UPDATE_BANK);
         /* ASSERT(0, "ota tws confirm err\n"); */
     }
     tws_ota_event_post(SYS_BT_OTA_EVENT_TYPE_STATUS, OTA_UPDATE_SUCC);
@@ -338,7 +338,7 @@ u16 tws_ota_updata_boot_info_over(void *priv)
     if (!__this->ota_confirm) {
         log_info("-------mz03");
         //ota tws confirm err,earse boot info
-        flash_update_clr_boot_info(CLEAR_APP_UPDATE_AREA);
+        flash_update_clr_boot_info(CLEAR_APP_UPDATE_BANK);
         /* ASSERT(0, "ota tws confirm err\n"); */
         return -1;
     }
@@ -533,7 +533,7 @@ u8 dual_bank_update_burn_boot_info_callback(u8 ret)
 
         if (!__this->ota_confirm) {
             //ota tws confirm err,earse boot info
-            flash_update_clr_boot_info(CLEAR_APP_UPDATE_AREA);
+            flash_update_clr_boot_info(CLEAR_APP_UPDATE_BANK);
             /* ASSERT(0, "ota tws confirm err\n"); */
             return 0;
         }

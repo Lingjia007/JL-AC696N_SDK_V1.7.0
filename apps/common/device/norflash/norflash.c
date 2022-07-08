@@ -154,10 +154,8 @@ static u32 flash_cache_addr;
 static u8 *flash_cache_buf = NULL; //缓存4K的数据，与flash里的数据一样。
 static u8 flash_cache_is_dirty;
 static u16 flash_cache_timer;
-static u32 flash_cache_counter;
 
-#define FLASH_CACHE_SYNC_T_INTERVAL     30
-#define FLASH_CACHE_SYNC_T_COUNTER      2
+#define FLASH_CACHE_SYNC_T_INTERVAL     60
 
 static int _check_0xff(u8 *buf, u32 len)
 {
@@ -312,7 +310,6 @@ int _norflash_open(void *arg)
         flash_cache_addr = 4096;//先给一个大于4096的数
         _norflash_read(0, flash_cache_buf, 4096, 1);
         flash_cache_addr = 0;
-        flash_cache_timer = sys_timer_add(0, _norflash_cache_sync_timer, FLASH_CACHE_SYNC_T_INTERVAL);
 #endif
         log_info("norflash open success !\n");
     }
@@ -338,11 +335,6 @@ int _norflash_close(void)
     }
     if (!_norflash.open_cnt) {
 #if FLASH_CACHE_ENABLE
-        if (flash_cache_timer) {
-            sys_timer_del(flash_cache_timer);
-            flash_cache_timer = 0;
-        }
-        flash_cache_counter = 0;
         if (flash_cache_is_dirty) {
             flash_cache_is_dirty = 0;
             _norflash_eraser(FLASH_SECTOR_ERASER, flash_cache_addr);
@@ -470,16 +462,16 @@ static void _norflash_cache_sync_timer(void *priv)
     int reg = 0;
     os_mutex_pend(&_norflash.mutex, 0);
     if (flash_cache_is_dirty) {
-        if (flash_cache_counter > 0) {
-            if (--flash_cache_counter == 0) {
-                flash_cache_is_dirty = 0;
-                reg = _norflash_eraser(FLASH_SECTOR_ERASER, flash_cache_addr);
-                if (reg) {
-                    goto __exit;
-                }
-                reg = _norflash_write_pages(flash_cache_addr, flash_cache_buf, 4096);
-            }
+        flash_cache_is_dirty = 0;
+        reg = _norflash_eraser(FLASH_SECTOR_ERASER, flash_cache_addr);
+        if (reg) {
+            goto __exit;
         }
+        reg = _norflash_write_pages(flash_cache_addr, flash_cache_buf, 4096);
+    }
+    if (flash_cache_timer) {
+        sys_timeout_del(flash_cache_timer);
+        flash_cache_timer = 0;
     }
 __exit:
     os_mutex_post(&_norflash.mutex);
@@ -521,7 +513,11 @@ int _norflash_write(u32 addr, void *buf, u32 len, u8 cache)
     memcpy(flash_cache_buf + (addr - align_addr), w_buf, align_len);
     if ((addr + align_len) % 4096) {
         flash_cache_is_dirty = 1;
-        flash_cache_counter = FLASH_CACHE_SYNC_T_COUNTER;
+        if (flash_cache_timer) {
+            sys_timer_re_run(flash_cache_timer);
+        } else {
+            flash_cache_timer = sys_timeout_add(0, _norflash_cache_sync_timer, FLASH_CACHE_SYNC_T_INTERVAL);
+        }
     } else {
         flash_cache_is_dirty = 0;
         reg = _norflash_eraser(FLASH_SECTOR_ERASER, align_addr);
@@ -543,7 +539,11 @@ int _norflash_write(u32 addr, void *buf, u32 len, u8 cache)
         memcpy(flash_cache_buf, w_buf, cnt);
         if ((addr + cnt) % 4096) {
             flash_cache_is_dirty = 1;
-            flash_cache_counter = FLASH_CACHE_SYNC_T_COUNTER;
+            if (flash_cache_timer) {
+                sys_timer_re_run(flash_cache_timer);
+            } else {
+                flash_cache_timer = sys_timeout_add(0, _norflash_cache_sync_timer, FLASH_CACHE_SYNC_T_INTERVAL);
+            }
         } else {
             flash_cache_is_dirty = 0;
             reg = _norflash_eraser(FLASH_SECTOR_ERASER, addr);
@@ -639,6 +639,13 @@ int _norflash_ioctl(u32 cmd, u32 arg, u32 unit, void *_part)
     case IOCTL_CMD_RESUME:
         break;
     case IOCTL_CMD_SUSPEND:
+        break;
+    case IOCTL_GET_PART_INFO:
+        u32 *info = (u32 *)arg;
+        u32 *start_addr = &info[0];
+        u32 *part_size = &info[1];
+        *start_addr = part->start_addr;
+        *part_size = part->size;
         break;
     default:
         reg = -EINVAL;

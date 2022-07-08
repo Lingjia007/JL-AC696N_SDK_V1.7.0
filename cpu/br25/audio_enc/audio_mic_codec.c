@@ -156,7 +156,7 @@ static void adc_mic_output_handler(void *priv, s16 *data, int len)
 
 
 extern struct audio_adc_hdl adc_hdl;
-int audio_mic_enc_open(int (*mic_output)(void *priv, void *buf, int len), u32 code_type)
+int audio_mic_enc_open(int (*mic_output)(void *priv, void *buf, int len), u32 code_type, u8 ai_type)
 {
     int err;
     struct audio_fmt fmt;
@@ -167,7 +167,7 @@ int audio_mic_enc_open(int (*mic_output)(void *priv, void *buf, int len), u32 co
         //   quality: MSB_2:(bit7_bit6)     format_mode    //0:百度_无头.                   1:酷狗_eng+range.
         //   quality:LMSB_2:(bit5_bit4)     low_complexity //0:高复杂度,高质量.兼容之前库.  1:低复杂度,低质量.
         //2. sample_rate         sample_rate=16k         ignore
-        fmt.quality = 0 /*| LOW_COMPLEX*/;
+        fmt.quality = 0 | ai_type /*| LOW_COMPLEX*/;
         fmt.sample_rate = 16000;
         fmt.coding_type = AUDIO_CODING_OPUS;
         break;
@@ -233,12 +233,6 @@ int audio_mic_enc_open(int (*mic_output)(void *priv, void *buf, int len), u32 co
 
     return 0;
 }
-
-void testtt()
-{
-    audio_mic_enc_open(NULL, AUDIO_CODING_SPEEX);
-}
-
 
 int audio_mic_enc_close()
 {

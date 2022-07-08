@@ -29,6 +29,10 @@
 static volatile u8 inside_ma;
 static int charge_timer;
 #endif
+#if TCFG_SHORT_PROTECT_ENABLE
+extern void short_det_wakeup_disable();
+extern void short_det_wakeup_enable();
+#endif
 static volatile u8 charge_en;
 
 /*------------------------------------------------------------------------------------*/
@@ -127,6 +131,11 @@ u8 chargebox_get_charge_en(void)
 /*------------------------------------------------------------------------------------*/
 void chargeIc_boost_ctrl(u8 en)
 {
+#if TCFG_SHORT_PROTECT_ENABLE
+    if (en == 0) {
+        short_det_wakeup_disable();
+    }
+#endif
     gpio_direction_output(TCFG_BOOST_CTRL_IO, en);
     log_debug("boost_ctrl:%s\n", en ? "open" : "close");
 #if TCFG_LDO_DET_ENABLE
@@ -137,6 +146,11 @@ void chargeIc_boost_ctrl(u8 en)
 #if TCFG_CURRENT_LIMIT_ENABLE
     //开升压时才去检测耳机充电电流
     ear_current_detect_enable(en);
+#endif
+#if TCFG_SHORT_PROTECT_ENABLE
+    if (en) {
+        short_det_wakeup_enable();
+    }
 #endif
 }
 

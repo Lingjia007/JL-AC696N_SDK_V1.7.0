@@ -20,6 +20,7 @@ enum {
     APP_PC_TASK       = 11,
     APP_SPDIF_TASK    = 12,
     APP_WATCH_UPDATE_TASK     = 13,
+    APP_SMARTBOX_ACTION_TASK  = 14,
     APP_TASK_MAX_INDEX,
 };
 
@@ -82,6 +83,7 @@ extern void app_idle_task();
 extern void app_poweroff_task();
 extern void app_poweron_task();
 extern void app_sleep_task();
+extern void app_smartbox_task(void);
 
 
 

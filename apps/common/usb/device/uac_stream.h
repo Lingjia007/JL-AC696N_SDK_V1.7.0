@@ -28,5 +28,4 @@ int uac_speaker_stream_sample_rate(void);
 int uac_speaker_read(void *priv, void *data, u32 len);
 u32 uac_speaker_get_alive();
 void uac_speaker_set_alive(u8 alive);
-
 #endif

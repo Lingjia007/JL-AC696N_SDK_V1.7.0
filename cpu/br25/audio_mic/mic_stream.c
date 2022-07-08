@@ -16,35 +16,21 @@
 #define MIC_STREAM_TASK_NAME				"mic_stream"
 
 
-struct __mic_stream {
-    struct adc_mic_ch mic_ch;
-    struct audio_adc_output_hdl adc_output;
-    struct __mic_stream_parm		*parm;
-    struct __mic_stream_io 			out;
-    OS_SEM 							sem;
-    volatile u8						busy:		1;
-        volatile u8						release:	1;
-        volatile u8						revert:		6;
-        s16 *adc_buf;
-        int adc_buf_len;
-    };
 
-    static struct __mic_stream *mic = NULL;
+static struct __mic_stream *mic = NULL;
 #define __this mic
 
 #define MIC_SIZEOF_ALIN(var,al)     ((((var)+(al)-1)/(al))*(al))
 
-    extern struct audio_dac_hdl dac_hdl;
-    extern struct audio_mixer mixer;
 
-    /*----------------------------------------------------------------------------*/
-    /**@brief    唤醒mic数据处理任务
-       @param
-       @return
-       @note
-    */
-    /*----------------------------------------------------------------------------*/
-    void mic_stream_adc_resume(void *priv)
+/*----------------------------------------------------------------------------*/
+/**@brief    唤醒mic数据处理任务
+  @param
+  @return
+  @note
+  */
+/*----------------------------------------------------------------------------*/
+void mic_stream_adc_resume(void *priv)
 {
     struct __mic_stream *stream = (struct __mic_stream *)priv;
     if (stream != NULL && (stream->release == 0)) {
@@ -191,6 +177,7 @@ bool mic_stream_start(struct __mic_stream  *stream)
             stream->adc_output.priv = stream;
             audio_mic_add_output(&stream->adc_output);
             audio_mic_start(&stream->mic_ch);
+            audio_mic_0dB_en(1);//关闭mic前置6dB增益，默认打开
             log_i("mic_stream_start ok 11\n");
             return true;
         }
@@ -213,7 +200,6 @@ void mic_stream_destroy(struct __mic_stream **hdl)
 
     struct __mic_stream *stream = *hdl;
     stream->release = 1;
-    audio_mic_close(&stream->mic_ch, &stream->adc_output);
 
     os_sem_set(&stream->sem, 0);
     os_sem_post(&stream->sem);
@@ -222,15 +208,11 @@ void mic_stream_destroy(struct __mic_stream **hdl)
         os_time_dly(5);
     }
 
+    audio_mic_close(&stream->mic_ch, &stream->adc_output);
     printf("%s wait busy ok!!!\n", __FUNCTION__);
 
     err = task_kill(MIC_STREAM_TASK_NAME);
     os_sem_del(&stream->sem, 0);
-
-#if 0
-    pcm_dec_close(stream);
-#endif
-    /* audio_dac_mix_ch_close(&dac_hdl); */
 
     local_irq_disable();
     free(*hdl);
@@ -238,10 +220,15 @@ void mic_stream_destroy(struct __mic_stream **hdl)
     __this = NULL;
     local_irq_enable();
 }
-
+/*----------------------------------------------------------------------------*/
+/**@brief    设置mic 增益
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
 void mic_stream_set_gain(struct __mic_stream  *stream, u8 gain)
 {
-
     if (stream) {
         audio_mic_set_gain(&stream->mic_ch, gain);
     }

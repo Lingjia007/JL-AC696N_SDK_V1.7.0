@@ -9,6 +9,7 @@
 #include "classic/hci_lmp.h"
 #include "app_config.h"
 #include "audio_common/audio_iis.h"
+#include "Resample_api.h"
 
 #ifndef CONFIG_LITE_AUDIO
 #include "aec_user.h"
@@ -20,14 +21,6 @@ __attribute__((weak))void audio_aec_inbuf(s16 *buf, u16 len)
 
 /* #include "encode/encode_write.h" */
 extern struct adc_platform_data adc_data;
-
-extern int sbc_encoder_init();
-extern int msbc_encoder_init();
-extern int cvsd_encoder_init();
-extern int mp3_encoder_init();
-extern int adpcm_encoder_init();
-extern int opus_encoder_preinit();
-extern int speex_encoder_preinit();
 
 struct audio_adc_hdl adc_hdl;
 struct esco_enc_hdl *esco_enc = NULL;
@@ -46,6 +39,8 @@ struct esco_enc_hdl {
     s16 output_frame[30];               //align 4Bytes
     int pcm_frame[60];                 //align 4Bytes
     s16 adc_buf[ESCO_ADC_BUFS_SIZE];    //align 4Bytes
+    RS_STUCT_API *mic_sw_src_api ;
+    u8 *mic_sw_src_buf;
 };
 
 static void adc_mic_output_handler(void *priv, s16 *data, int len)
@@ -59,7 +54,6 @@ static void adc_mic_output_handler(void *priv, s16 *data, int len)
 
 
 #if TCFG_IIS_INPUT_EN
-#include "Resample_api.h"
 #define IIS_MIC_SRC_DIFF_MAX        (50)
 #define IIS_MIC_BUF_SIZE    (2*1024)
 cbuffer_t *iis_mic_cbuf = NULL;
@@ -165,16 +159,83 @@ static int iis_mic_output_read(s16 *buf, u16 len)
 
 #endif // TCFG_IIS_INPUT_EN
 
+#if	TCFG_MIC_EFFECT_ENABLE
+unsigned int jl_sr_table[] = {
+    7616,
+    10500,
+    11424,
+    15232,
+    21000,
+    22848,
+    30464,
+    42000,
+    45696,
+};
+
+unsigned int normal_sr_table[] = {
+    8000,
+    11025,
+    12000,
+    16000,
+    22050,
+    24000,
+    32000,
+    44100,
+    48000,
+};
+static u8 get_sample_rate_index(u32 sr)
+{
+    u8 i;
+    for (i = 0; i < ARRAY_SIZE(normal_sr_table); i++) {
+        if (normal_sr_table[i] == sr) {
+            return i;
+        }
+    }
+    return i - 1;
+}
+int mic_sw_src_init(u16 out_sr)
+{
+    if (!esco_enc) {
+        printf(" mic  is not open !\n");
+        return -1;
+    }
+    esco_enc->mic_sw_src_api = get_rsfast_context();
+    esco_enc->mic_sw_src_buf = malloc(esco_enc->mic_sw_src_api->need_buf());
+
+    ASSERT(esco_enc->mic_sw_src_buf);
+    RS_PARA_STRUCT rs_para_obj;
+    rs_para_obj.nch = 1;
+    /* rs_para_obj.new_insample = MIC_EFFECT_SAMPLERATE; */
+    /* rs_para_obj.new_outsample = out_sr; */
+    rs_para_obj.new_insample = jl_sr_table[get_sample_rate_index(MIC_EFFECT_SAMPLERATE)];
+    rs_para_obj.new_outsample = jl_sr_table[get_sample_rate_index(out_sr)];
+    esco_enc->mic_sw_src_api->open(esco_enc->mic_sw_src_buf, &rs_para_obj);
+    return 0;
+}
+
+int mic_sw_src_uninit(void)
+{
+    if (!esco_enc) {
+        return 0;
+    }
+    if (esco_enc->mic_sw_src_buf) {
+        free(esco_enc->mic_sw_src_buf);
+        esco_enc->mic_sw_src_buf = NULL;
+    }
+    return 0;
+}
+
+#endif //TCFG_MIC_EFFECT_ENABLE
+
 static void adc_mic_output_handler_downsr(void *priv, s16 *data, int len)
 {
     //printf("buf:%x,data:%x,len:%d",esco_enc->adc_buf,data,len);
     u16 i;
-    s16 temp_buf[128];
-    for (i = 0; i < len / 4; i++) {
-        temp_buf[i] = data[i * 2];
-
+    s16 temp_buf[160];
+    if (esco_enc && esco_enc->mic_sw_src_buf) {
+        int wlen = esco_enc->mic_sw_src_api->run(esco_enc->mic_sw_src_buf, data, len / 2, temp_buf);
+        audio_aec_inbuf(temp_buf, wlen << 1);
     }
-    audio_aec_inbuf(temp_buf, len / 2);
 }
 
 __attribute__((weak)) int audio_aec_output_read(s16 *buf, u16 len)
@@ -186,7 +247,7 @@ void esco_enc_resume(void)
 {
     if (esco_enc) {
         //os_sem_post(&esco_enc->pcm_frame_sem);
-        audio_encoder_resume(esco_enc);
+        audio_encoder_resume(&esco_enc->encoder);
     }
 }
 
@@ -264,7 +325,7 @@ const static struct audio_enc_handler esco_enc_handler = {
     .enc_output = esco_enc_output_handler,
 };
 
-static void esco_enc_event_handler(struct audio_decoder *decoder, int argc, int *argv)
+static void esco_enc_event_handler(struct audio_encoder *encoder, int argc, int *argv)
 {
     printf("esco_enc_event_handler:0x%x,%d\n", argv[0], argv[0]);
     switch (argv[0]) {
@@ -348,6 +409,8 @@ int esco_enc_open(u32 coding_type, u8 frame_len)
 
 #if	TCFG_MIC_EFFECT_ENABLE
     if (fmt.sample_rate != MIC_EFFECT_SAMPLERATE) {
+        /* esco_enc->mic_sw_src_api = get_rsfast_context(); */
+        mic_sw_src_init(fmt.sample_rate);
         esco_enc->adc_output.handler = adc_mic_output_handler_downsr;
     } else {
         esco_enc->adc_output.handler = adc_mic_output_handler;
@@ -397,6 +460,10 @@ void esco_enc_close()
     audio_adc_del_output_handler(&adc_hdl, &esco_enc->adc_output);
 #else
     audio_mic_close(&esco_enc->mic_ch, &esco_enc->adc_output);
+#if	TCFG_MIC_EFFECT_ENABLE
+    mic_sw_src_uninit();
+#endif //TCFG_MIC_EFFECT_ENABLE
+
     audio_encoder_close(&esco_enc->encoder);
 #endif
 #endif // TCFG_IIS_INPUT_EN
@@ -465,7 +532,7 @@ void audio_encoder_task_close(void)
 /**************************mic ladc 接口***************************************************/
 #define MIC_ADC_BUF_NUM        2
 #if TCFG_MIC_EFFECT_ENABLE
-#define MIC_ADC_IRQ_POINTS     64 //不能随便更改
+#define MIC_ADC_IRQ_POINTS    ((MIC_EFFECT_SAMPLERATE/1000)*4)  //不能随便更改
 #else
 #define MIC_ADC_IRQ_POINTS     256
 #endif
@@ -567,33 +634,11 @@ void audio_mic_set_gain(struct adc_mic_ch *mic, u8 gain)
 /*****************************************************************************/
 
 //////////////////////////////////////////////////////////////////////////////
-int g726_encoder_init();
 int audio_enc_init()
 {
     printf("audio_enc_init\n");
 
-#if TCFG_ENC_CVSD_ENABLE
-    cvsd_encoder_init();
-#endif
-#if TCFG_ENC_MSBC_ENABLE
-    msbc_encoder_init();
-#endif
-#if TCFG_ENC_MP3_ENABLE
-    mp3_encoder_init();
-#endif
-#if TCFG_ENC_ADPCM_ENABLE
-    adpcm_encoder_init();
-#endif
-#if TCFG_ENC_OPUS_ENABLE
-    opus_encoder_preinit();
-#endif
-#if TCFG_ENC_SPEEX_ENABLE
-    speex_encoder_preinit();
-#endif
     audio_adc_init(&adc_hdl, &adc_data);
-#if TCFG_ENC_SBC_ENABLE
-    sbc_encoder_init();
-#endif
     return 0;
 }
 

@@ -7,7 +7,11 @@
 #define ESCO_DUMP_PACKET_DEFAULT	  0
 #define ESCO_DUMP_PACKET_CALL		  120 /*0~0xFF*/
 
-#define BACKGROUND_GOBACK             1   //后台链接是否跳回蓝牙 1：跳回
+#if(TCFG_UI_ENABLE && TCFG_SPI_LCD_ENABLE)//点阵屏断开蓝牙连接时可选择不跳回蓝牙模式
+#define BACKGROUND_GOBACK             0   //后台链接是否跳回蓝牙 1：跳回
+#else
+#define BACKGROUND_GOBACK   		  1
+#endif
 
 #define TIMEOUT_CONN_TIME             60 //超时断开之后回连的时间s
 #define POWERON_AUTO_CONN_TIME        12  //开机去回连的时间
@@ -33,7 +37,8 @@ struct app_bt_opr {
     u8 exiting : 1;	// 1-正在退出蓝牙模式
     u8 wait_exit : 1;	// 1-等退出蓝牙模式
     u8 a2dp_decoder_type: 3;	// 从后台返回时记录解码格式用
-    u8 cmd_flag ;	// 1-由于蓝牙命令切回蓝牙模式
+    u8 close_bt_hw_in_background : 2 ;	// 1-处于后台模式时关闭整个蓝牙，重新进入蓝牙再初始化
+    u8 cmd_flag : 6 ;	// 1-由于蓝牙命令切回蓝牙模式
     u8 init_start ;	//蓝牙协议栈初始化开始 ,但未初始化不一定已经完成，要判断initok完成的标志
     u8 ignore_discon_tone;	// 1-退出蓝牙模式， 不响应discon提示音
     u8 sbc_packet_valid_cnt;	// 有效sbc包计数
@@ -143,6 +148,7 @@ void bt_status_phone_menufactuer(struct bt_event *bt);
 void bt_status_voice_recognition(struct bt_event *bt);
 void bt_status_avrcp_income_opid(struct bt_event *bt);
 void bt_status_disconnect_background(struct bt_event *bt);
+void bt_status_connect_background(struct bt_event *bt);
 
 
 u8 bt_hci_event_filter(struct bt_event *bt);

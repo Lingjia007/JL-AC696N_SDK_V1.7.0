@@ -18,7 +18,8 @@
 
 
 
-#if TCFG_SPI_LCD_ENABLE
+
+#if (TCFG_UI_ENABLE&&(CONFIG_UI_STYLE == STYLE_JL_SOUNDBOX))
 
 #define STYLE_NAME  JL//必须要
 
@@ -30,11 +31,13 @@ extern void key_ui_takeover(u8 on);
 //文件浏览部分
 
 #define TEXT_NAME_LEN (128)
+#define TEXT_SHORT_NAME_LEN (13)//8.3+1
 #define TEXT_PAGE     (4)
 struct text_name_t {
     u16 len;
     u8  unicode;
     u8 fname[TEXT_NAME_LEN];
+    u8 fsname[TEXT_SHORT_NAME_LEN];
     int index;
 };
 
@@ -106,7 +109,7 @@ static int file_select_enter(int from_index)
         if (!from_index) {
             __this->fs = fscan_exitdir(__this->fs);
         } else {
-            __this->fs = fscan_enterdir(__this->fs, __this->text_list[i].fname);
+            __this->fs = fscan_enterdir(__this->fs, __this->text_list[i].fsname);
         }
 
         if (!__this->fs) {
@@ -135,6 +138,7 @@ static int file_list_flush(int from_index)
     int one_page_num = sizeof(TEXT_FNAME_ID) / sizeof(TEXT_FNAME_ID[0]);
     int i = 0;
     int end_index = from_index + one_page_num;
+    char *name_buf = NULL;
 
     for (i = 0; i < sizeof(TEXT_FNAME_ID) / sizeof(TEXT_FNAME_ID[0]); i++) {
         memset(__this->text_list[i].fname, 0, TEXT_NAME_LEN);
@@ -145,6 +149,7 @@ __find:
     i = from_index % one_page_num;
     if (from_index == 0) {
         sprintf(__this->text_list[i].fname, "%s", "..");
+        sprintf(__this->text_list[i].fsname, "%s", "..");
         __this->attr[i].attr = F_ATTR_DIR;
         __this->text_list[i].unicode = 0;
         __this->text_list[i].len = strlen(__this->text_list[i].fname);
@@ -153,10 +158,24 @@ __find:
     }
 
     if (f) {
-        __this->text_list[i].len = fget_name(f, __this->text_list[i].fname, TEXT_NAME_LEN);
-        __this->text_list[i].unicode = fget_name_type(__this->text_list[i].fname, __this->text_list[i].len);
+        name_buf = malloc(TEXT_NAME_LEN);
+        __this->text_list[i].len = fget_name(f, name_buf, TEXT_NAME_LEN);
+        if (name_buf[0] == '\\' && name_buf[1] == 'U') {
+            __this->text_list[i].len   -= 2;
+            __this->text_list[i].unicode = 1;
+            memcpy(__this->text_list[i].fname, name_buf + 2, TEXT_NAME_LEN - 2);
+        } else {
+            __this->text_list[i].unicode = 0;
+            memcpy(__this->text_list[i].fname, name_buf, TEXT_NAME_LEN);
+        }
+        free(name_buf);
+        name_buf = NULL;
+        printf("\n--func=%s, line=%d\n", __FUNCTION__, __LINE__);
         printf("flush [%d]=%s\n", i, __this->text_list[i].fname);
         fget_attrs(f, &__this->attr[i]);
+        if (__this->attr[i].attr == F_ATTR_DIR) { //判断是不是文件夹文件属性,文件夹需要获取短文件名
+            fget_name(f, __this->text_list[i].fsname, TEXT_SHORT_NAME_LEN);
+        }
         fclose(f);
         f = NULL;
     }

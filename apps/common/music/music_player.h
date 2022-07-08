@@ -23,6 +23,7 @@ enum {
     MUSIC_PLAYER_ERR_FSCAN,				///设备扫描失败
     MUSIC_PLAYER_ERR_FILE_NOFOUND,		///没有找到文件
     MUSIC_PLAYER_ERR_RECORD_DEV,		///录音文件夹操作错误
+    MUSIC_PLAYER_ERR_FILE_READ,			///文件读错误
 };
 
 ///断点信息结构体
@@ -40,6 +41,8 @@ struct __player_cb {
     void (*start)(void *priv, int parm);
     ///解码结束回调
     void (*end)(void *priv, int parm);
+    ///解码错误回调
+    void (*err)(void *priv, int parm);
 };
 
 ///参数设置结构体
@@ -55,6 +58,8 @@ bool music_player_creat(void *priv, struct __player_parm *parm);
 void music_player_destroy(void);
 //music_player播放结束处理
 int music_player_end_deal(int parm);
+//music_player播放器解码错误处理
+int music_player_decode_err_deal(int event);
 //music_player解码器启动接口
 int music_player_decode_start(FILE *file, struct audio_dec_breakpoint *dbp);
 //music_player获取当前播放设备断点信息

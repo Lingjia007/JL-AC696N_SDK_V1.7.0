@@ -46,10 +46,6 @@ struct linein_dec_hdl {
 
 struct linein_dec_hdl *linein_dec = NULL;	// linein解码句柄
 
-#if TCFG_LINEIN_REC_EN
-static u32 linein_enc_magic = 0;			// linein录音id标记
-#endif
-
 //////////////////////////////////////////////////////////////////////////////
 void *linein_eq_drc_open(u16 sample_rate, u8 ch_num);
 void linein_eq_drc_close(struct audio_eq_drc *eq_drc);
@@ -108,21 +104,6 @@ static void linein_dec_event_handler(struct audio_decoder *decoder, int argc, in
     }
 }
 
-/*----------------------------------------------------------------------------*/
-/**@brief    linein同步跟随着变化
-   @param    in_rate: 跟随输入采样率
-   @param    out_rate: 跟随输出采样率
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-void audio_linein_set_src_by_dac_sync(int in_rate, int out_rate)
-{
-    struct linein_dec_hdl *dec = linein_dec;
-    if (dec && dec->start && (dec->pcm_dec.dec_no_out_sound == 0)) {
-        audio_buf_sync_follow_rate(&dec->mix_ch.sync, in_rate, out_rate);
-    }
-}
-
 
 /*----------------------------------------------------------------------------*/
 /**@brief    linein解码数据输出
@@ -144,9 +125,6 @@ static int linein_dec_data_handler(struct audio_stream_entry *entry,
         return 0;
     }
     audio_stream_run(&decoder->entry, in);
-#if TCFG_LINEIN_REC_EN
-    pcm2file_enc_write_pcm(dec->enc, in->data, decoder->process_len);
-#endif
     return decoder->process_len;
 }
 
@@ -177,6 +155,13 @@ static void linein_dec_resume(void)
     }
 }
 
+/*----------------------------------------------------------------------------*/
+/**@brief    计算linein输入采样率
+   @param
+   @return   采样率
+   @note
+*/
+/*----------------------------------------------------------------------------*/
 static int audio_linein_input_sample_rate(void *priv)
 {
     struct linein_dec_hdl *dec = (struct linein_dec_hdl *)priv;
@@ -239,10 +224,13 @@ int linein_dec_start()
 
 #if TCFG_PCM_ENC2TWS_ENABLE
     {
-        // localtws
+        // localtws使用sbc等编码转发
         struct audio_fmt enc_f;
         memcpy(&enc_f, &dec->pcm_dec.decoder.fmt, sizeof(struct audio_fmt));
         enc_f.coding_type = AUDIO_CODING_SBC;
+        if (dec->pcm_dec.ch_num == 2) { // 如果是双声道数据，localtws在解码时才变成对应声道
+            enc_f.channel = 2;
+        }
         int ret = localtws_enc_api_open(&enc_f, LOCALTWS_ENC_FLAG_STREAM);
         if (ret == true) {
             dec->pcm_dec.dec_no_out_sound = 1;
@@ -250,6 +238,14 @@ int linein_dec_start()
             p_mixer = &g_localtws.mixer;
             // 关闭资源等待。最终会在localtws解码处等待
             audio_decoder_task_del_wait(&decode_task, &dec->wait);
+            if (dec->pcm_dec.output_ch_num != enc_f.channel) {
+                dec->pcm_dec.output_ch_num = dec->pcm_dec.decoder.fmt.channel = enc_f.channel;
+                if (enc_f.channel == 2) {
+                    dec->pcm_dec.output_ch_type = AUDIO_CH_LR;
+                } else {
+                    dec->pcm_dec.output_ch_type = AUDIO_CH_DIFF;
+                }
+            }
         }
     }
 #endif
@@ -281,11 +277,14 @@ int linein_dec_start()
 
 
     entries[entry_cnt++] = &dec->mix_ch.entry;
+    // 创建数据流，把所有节点连接起来
     dec->stream = audio_stream_open(dec, linein_dec_out_stream_resume);
     audio_stream_add_list(dec->stream, entries, entry_cnt);
 
+    // 设置音频输出音量
     audio_output_set_start_volume(APP_AUDIO_STATE_MUSIC);
 
+    // 开始解码
     dec->start = 1;
     err = audio_decoder_start(&dec->pcm_dec.decoder);
     if (err) {
@@ -336,9 +335,6 @@ static void __linein_dec_close(void)
     if (linein_dec && linein_dec->start) {
         linein_dec->start = 0;
 
-#if TCFG_LINEIN_REC_EN
-        linein_pcm_enc_stop();
-#endif
         pcm_decoder_close(&linein_dec->pcm_dec);
         linein_sample_close(linein_dec->linein);
         linein_dec->linein = NULL;
@@ -356,6 +352,7 @@ static void __linein_dec_close(void)
 #endif // SYS_DIGVOL_GROUP_EN
 
 
+        // 先关闭各个节点，最后才close数据流
         if (linein_dec->stream) {
             audio_stream_close(linein_dec->stream);
             linein_dec->stream = NULL;
@@ -509,90 +506,6 @@ int linein_dec_push_restart(void)
     os_taskq_post_type(os_current_task(), Q_CALLBACK, ARRAY_SIZE(argv), argv);
     return true;
 }
-
-
-/***********************linein pcm enc******************************/
-#if TCFG_LINEIN_REC_EN
-
-/*----------------------------------------------------------------------------*/
-/**@brief    linein录音事件处理
-   @param    *decoder: 编码器句柄
-   @param    argc: 参数个数
-   @param    *argv: 参数
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-static void linein_pcm_enc_event_handler(struct audio_encoder *encoder, int argc, int *argv)
-{
-    log_i("linein_pcm_enc_event_handler, argv[]:%d, %d ", argv[0], argv[1]);
-    linein_pcm_enc_stop();
-}
-
-/*----------------------------------------------------------------------------*/
-/**@brief    linein录音停止
-   @param
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-void linein_pcm_enc_stop(void)
-{
-    void *ptr;
-    if (linein_dec && linein_dec->enc) {
-        ptr = linein_dec->enc;
-        linein_dec->enc = NULL;
-        linein_enc_magic++;
-        pcm2file_enc_close(ptr);
-    }
-}
-
-/*----------------------------------------------------------------------------*/
-/**@brief    linein录音开始
-   @param
-   @return   0：成功
-   @return   非0：失败
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-int linein_pcm_enc_start(void)
-{
-    void *ptr;
-    if (!linein_dec) {
-        return -1;
-    }
-    linein_pcm_enc_stop();
-    struct audio_fmt fmt = {0};
-    fmt.coding_type = AUDIO_CODING_MP3;
-    /* fmt.coding_type = AUDIO_CODING_WAV; */
-    fmt.bit_rate = 128;
-    fmt.channel = linein_dec->fmt.channel;
-    fmt.sample_rate = linein_dec->fmt.sample_rate;
-    linein_dec->enc = pcm2file_enc_open(&fmt, dev_manager_find_active(0));
-    if (!linein_dec->enc) {
-        return -1;
-    }
-    pcm2file_enc_set_evt_handler(linein_dec->enc, linein_pcm_enc_event_handler, linein_enc_magic);
-    pcm2file_enc_start(linein_dec->enc);
-    return 0;
-}
-
-/*----------------------------------------------------------------------------*/
-/**@brief    检测linein是否在录音
-   @param
-   @return   true：正录音
-   @return   false：不在
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-bool linein_pcm_enc_check()
-{
-    if (linein_dec && linein_dec->enc) {
-        return true;
-    }
-    return false;
-}
-#endif /*TCFG_LINEIN_REC_EN*/
 
 /*----------------------------------------------------------------------------*/
 /**@brief    linein模式 eq drc 打开

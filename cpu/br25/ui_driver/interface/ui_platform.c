@@ -5,8 +5,13 @@
 #include "ascii.h"
 #include "font/font_textout.h"
 #include "res/rle.h"
+#include "res/resfile.h"
+#include "ui/res_config.h"
 #include "app_config.h"
 #include "dev_manager.h"
+#include "app_task.h"
+#include "smartbox/smartbox_task.h"
+#include "fs/fs.h"
 
 #if TCFG_SPI_LCD_ENABLE
 
@@ -80,15 +85,26 @@ struct ui_file_head {
 };
 
 
+struct ui_load_info ui_load_info_table[] = {
+    {-1, NULL, NULL},
+};
+
+
+
 static u32 ui_rotate = false;
 static u32 ui_hori_mirror = false;
 static u32 ui_vert_mirror = false;
 static int malloc_cnt = 0;
 static FILE *ui_file = NULL;
+static FILE *ui_file1 = NULL;
+static FILE *ui_file2 = NULL;
+static int ui_file_len = 0;
 
 static int open_resource_file();
+void select_strfile(u8 index);
+void select_resfile(u8 index);
 
-static /* const */ struct ui_platform_api br23_platform_api;
+static const struct ui_platform_api br23_platform_api;
 
 struct ui_priv {
     struct ui_platform_api *api;
@@ -96,7 +112,7 @@ struct ui_priv {
     int window_offset;
     struct lcd_info info;
 };
-static struct ui_priv priv;
+static struct ui_priv priv ALIGNED(4);
 #define __this (&priv)
 
 #ifdef UI_BUF_CALC
@@ -230,7 +246,7 @@ void __font_pix_copy(struct draw_context *dc, int format, struct fb_map_user *ma
 }
 
 
-static int image_str_size_check(int page_num, const char *txt, int *width, int *height)
+static int image_str_size_check(struct draw_context *dc, int page_num, const char *txt, int *width, int *height)
 {
 
     u16 id = ((u8)txt[1] << 8) | (u8)txt[0];
@@ -239,7 +255,8 @@ static int image_str_size_check(int page_num, const char *txt, int *width, int *
     int w = 0, h = 0;
 
     while (id != 0x00ff) {
-        if (open_image_by_id(&file, id, page_num) != 0) {
+        select_resfile(dc->prj);
+        if (open_image_by_id(NULL, &file, id, page_num) != 0) {
             return -EFAULT;
         }
         w += file.width;
@@ -258,8 +275,8 @@ void platform_putchar(struct font_info *info, u8 *pixel, u16 width, u16 height, 
                     (struct fb_map_user *)info->disp.map,
                     pixel,
                     (struct rect *)info->disp.rect,
-                    x,
-                    y,
+                    (s16)x,
+                    (s16)y,
                     height,
                     width,
                     info->disp.color);
@@ -585,15 +602,39 @@ u32 __attribute__((weak)) set_retry_cnt()
 }
 
 AT_UI_RAM
-static void *br23_load_widget_info(void *_head, u8 page)
+static void *br23_load_widget_info(void *__head, u8 page)
 {
-    struct ui_file_head head;
-    static union ui_control_info info = {0};
+    struct ui_file_head head ALIGNED(4);
+    static union ui_control_info info ALIGNED(4) = {0};
     static const int rotate[] = {0, 90, 180, 270};
-    static u8 curr_page = 0;
+    static int last_page = -1;
+    int head_len;
+    int retry = 10;
+    u32 offset;
+    u32 _head = ((u32)__head) & 0xffff;
 
-    if (page != (u8) - 1) {
-        curr_page = page;
+
+    ui_file = ui_file1;
+
+
+    if (!_head) {
+        struct ui_style style = {0};
+
+
+        int load_style = 1;
+        last_page = page;
+
+        if (load_style && platform_api->load_style) {
+            if (platform_api->load_style(&style)) {
+                return NULL;
+            }
+            load_style = 0;
+        }
+        if (!ui_file) {
+            return NULL;
+        }
+
+        /* last_page = page; */
         res_fseek(ui_file, 0, SEEK_SET);
         res_fread(ui_file, &head, sizeof(struct ui_file_head));
         ui_rotate = rotate[head.rotate];
@@ -612,89 +653,191 @@ static void *br23_load_widget_info(void *_head, u8 page)
             ui_vert_mirror = false;
             break;
         }
-
-        res_fseek(ui_file, sizeof(struct ui_file_head) + sizeof(struct window_head)*curr_page, SEEK_SET);
-        res_fread(ui_file, &__this->window_offset, sizeof(__this->window_offset));
+        if (page != (u8) - 1) {
+            res_fseek(ui_file, sizeof(struct ui_file_head) + sizeof(struct window_head)*page, SEEK_SET);
+            res_fread(ui_file, &__this->window_offset, sizeof(__this->window_offset));
+        }
     }
-    res_fseek(ui_file, __this->window_offset + (u32)_head, SEEK_SET);
 
+    ASSERT((u32)_head <= ui_file_len, ",_head invalid! _head : 0x%x ui_file_len : 0x%x\n", (u32)_head, ui_file_len);
+
+    if ((u32)_head > ui_file_len) {
+        return NULL;
+    }
+
+    if ((u32)__head >= 0x10000) {
+        page = ((u32)__head >> 22) & 0x7f;
+        res_fseek(ui_file, sizeof(struct ui_file_head) + sizeof(struct window_head)*page, SEEK_SET);
+        res_fread(ui_file, &offset, sizeof(__this->window_offset));
+    } else {
+        offset = __this->window_offset;
+    }
+
+    res_fseek(ui_file, offset + (u32)_head, SEEK_SET);
     if ((u32)_head == 0) {
         res_fread(ui_file, &info, sizeof(struct window_info));
     } else {
         res_fread(ui_file, &info.head, sizeof(struct ui_ctrl_info_head));
-        res_fread(ui_file, &((u8 *)&info)[sizeof(struct ui_ctrl_info_head)], info.head.len - sizeof(struct ui_ctrl_info_head));
+        head_len = info.head.len - sizeof(struct ui_ctrl_info_head);
+        if ((head_len > 0) && (head_len <= sizeof(union ui_control_info))) {
+            res_fread(ui_file, &((u8 *)&info)[sizeof(struct ui_ctrl_info_head)], head_len);
+        }
     }
 
     return &info;
 }
 
 AT_UI_RAM
-static void *br23_load_css(void *_css)
+static void *br23_load_css(u8 page, void *_css)
 {
-    static struct element_css1 css = {0};
+    u32 rets;
+    __asm__ volatile("%0 = rets":"=r"(rets));
 
-    res_fseek(ui_file, __this->window_offset + (u32)_css, SEEK_SET);
+
+    static struct element_css1 css ALIGNED(4) = {0};
+    u32 offset;
+
+
+    /* printf(" >>>>>>>>%s %d %x %x\n",__FUNCTION__,__LINE__,((u32)_css) >> 29,rets); */
+    ui_file = ui_file1;
+
+    /* printf(" >>>>>>>>%s %d file = %x\n",__FUNCTION__,__LINE__,ui_file); */
+
+    if ((u32)_css >= 0x10000) {
+        /* offset = ((u32)_css) >> 16; */
+        page = ((u32)_css >> 22) & 0x7f;
+        res_fseek(ui_file, sizeof(struct ui_file_head) + sizeof(struct window_head)*page, SEEK_SET);
+        res_fread(ui_file, &offset, sizeof(offset));
+    } else {
+        res_fseek(ui_file, sizeof(struct ui_file_head) + sizeof(struct window_head)*page, SEEK_SET);
+        res_fread(ui_file, &offset, sizeof(offset));
+        /* offset = __this->window_offset; */
+    }
+    ASSERT((u32)_css <= ui_file_len, ", _css invalid! _css : 0x%x , ui_file_len : 0x%x\n", _css, ui_file_len);
+
+
+    res_fseek(ui_file, offset/* __this->window_offset */ + ((u32)_css & 0xffff), SEEK_SET);
     res_fread(ui_file, &css, sizeof(struct element_css1));
 
     return &css;
 }
 
 AT_UI_RAM
-static void *br23_load_image_list(void *_list)
+static void *br23_load_image_list(u8 page, void *_list)
 {
-    u16 image[16];
-    static struct ui_image_list_t list = {0};
+    u16 image[32] ALIGNED(4);
+    static struct ui_image_list_t list ALIGNED(4) = {0};
+    int retry = 10;
+    u32 offset;
 
-    memset(&list, 0x00, sizeof(struct ui_image_list));
-    /* ASSERT((u32)_list); */
+    /* printf(" >>>>>>>>%s %d %x\n",__FUNCTION__,__LINE__,(int)_list >> 29); */
+
+    ui_file = ui_file1;
+    if ((u32)_list >= 0x10000) {
+        /* offset = ((u32)_list) >> 16; */
+        page = ((u32)_list >> 22) & 0x7f;
+        res_fseek(ui_file, sizeof(struct ui_file_head) + sizeof(struct window_head)*page, SEEK_SET);
+        res_fread(ui_file, &offset, sizeof(__this->window_offset));
+    } else {
+        /* offset = __this->window_offset; */
+        res_fseek(ui_file, sizeof(struct ui_file_head) + sizeof(struct window_head)*page, SEEK_SET);
+        res_fread(ui_file, &offset, sizeof(offset));
+    }
+
     if ((u32)_list == 0) {
         return NULL;
     }
 
-    res_fseek(ui_file, __this->window_offset + (u32)_list, SEEK_SET);
-    res_fread(ui_file, &list.num, sizeof(list.num));
-    if (list.num == 0) {
-        return NULL;
-    }
-    res_fread(ui_file, image, list.num * sizeof(list.image[0]));
-    memcpy(list.image, image, list.num * sizeof(list.image[0]));
+    ASSERT((u32)_list <= ui_file_len, ", _list invalid! _list : 0x%x, ui_file_len : 0x%x\n", (u32)_list, ui_file_len);
+
+    do {
+        memset(&list, 0x00, sizeof(struct ui_image_list));
+
+
+        res_fseek(ui_file, offset/* __this->window_offset */ + ((u32)_list & 0xffff), SEEK_SET);
+        res_fread(ui_file, &list.num, sizeof(list.num));
+        if (list.num == 0) {
+            printf("list.num : %d\n", list.num);
+            return NULL;
+        }
+        if (list.num < 32) {
+            res_fread(ui_file, image, list.num * sizeof(list.image[0]));
+            memcpy(list.image, image, list.num * sizeof(list.image[0]));
+        } else {
+            printf("list.num = %d\n", list.num);
+            printf("load_image_list error,retry %d!\n", retry);
+            if (retry == 0) {
+                return NULL;
+            }
+        }
+    } while (retry--);
 
     return &list;
 }
 
 
 AT_UI_RAM
-static void *br23_load_text_list(void *__list)
+static void *br23_load_text_list(u8 page, void *__list)
 {
-    u8 buf[4 * 2];
-    static struct ui_text_list_t _list = {0};
+    u8 buf[16 * 2] ALIGNED(4);
+    static struct ui_text_list_t _list ALIGNED(4) = {0};
     struct ui_text_list_t *list;
+    int retry = 10;
     int i;
+    u32 offset;
+
+
+
+    /* printf(" >>>>>>>>%s %d %x\n",__FUNCTION__,__LINE__,(u32)__list >> 29); */
+    ui_file = ui_file1;
+
+
+    if (!ui_file) {
+        return NULL;
+    }
+
+
+    if ((u32)__list >= 0x10000) {
+        /* offset = ((u32)__list) >> 16; */
+        page = ((u32)__list >> 22) & 0x7f;
+        res_fseek(ui_file, sizeof(struct ui_file_head) + sizeof(struct window_head)*page, SEEK_SET);
+        res_fread(ui_file, &offset, sizeof(__this->window_offset));
+    } else {
+        /* offset = __this->window_offset; */
+        res_fseek(ui_file, sizeof(struct ui_file_head) + sizeof(struct window_head)*page, SEEK_SET);
+        res_fread(ui_file, &offset, sizeof(offset));
+    }
+
+    if ((u32)__list == 0) {
+        return NULL;
+    }
+
+    ASSERT((u32)__list <= ui_file_len, ", __list invalid! _list : 0x%x, ui_file_len : 0x%x\n", (u32)__list, ui_file_len);
 
     list = &_list;
-    memset(list, 0x00, sizeof(struct ui_text_list_t));
-    if ((u32)__list == 0) {
-        return list;
-    }
+    do {
+        memset(list, 0x00, sizeof(struct ui_text_list_t));
 
-    res_fseek(ui_file, __this->window_offset + (u32)__list, SEEK_SET);
-    res_fread(ui_file, &list->num, sizeof(list->num));
-    if (list->num == 0) {
-        return list;
-    }
-    ASSERT(list->num <= 4);
-    res_fread(ui_file, buf, list->num * 2);
-    for (i = 0; i < list->num; i++) {
-#if 1
-        ASSERT(buf[2 * i] < 0x100);
-        list->str[i] = buf[2 * i];
-#else
-        u16 id;
-        res_fread(ui_file, &id, sizeof(id));
-        ASSERT(id < 0x100);
-        list->str[i] = id & 0xff;
-#endif
-    }
+
+        res_fseek(ui_file, offset/* __this->window_offset */ + ((u32)__list & 0xffff), SEEK_SET);
+        res_fread(ui_file, &list->num, sizeof(list->num));
+        if (list->num == 0) {
+            return NULL;
+        }
+        if (list->num <= 16) {
+            res_fread(ui_file, buf, list->num * 2);
+            for (i = 0; i < list->num; i++) {
+                ASSERT(buf[2 * i] < 0x100);
+                list->str[i] = buf[2 * i];
+            }
+        } else {
+            printf("list->num = %d\n", list->num);
+            printf("load_text_list error, retry %d!\n", retry);
+            if (retry == 0) {
+                return NULL;
+            }
+        }
+    } while (retry--);
     return list;
 }
 
@@ -706,8 +849,8 @@ static void *br23_load_window(int id)
     int i;
     u32 *ptr;
     u16 *ptr_table;
-    struct ui_file_head head;
-    struct window_head window;
+    struct ui_file_head head ALIGNED(4);
+    struct window_head window ALIGNED(4);
     int len = sizeof(struct ui_file_head);
     int retry;
     static const int rotate[] = {0, 90, 180, 270};
@@ -809,9 +952,6 @@ static void br23_unload_window(void *ui)
     }
 }
 
-#define EXTERN_PATH "storage/nor_ui/C/res/"
-#define INTERN_PATH "mnt/sdfile/res/"
-#define RES_PATH   INTERN_PATH
 
 static int br23_load_style(struct ui_style *style)
 {
@@ -828,8 +968,9 @@ static int br23_load_style(struct ui_style *style)
         return 0;
     }
 
-    if (ui_file) {
-        fclose(ui_file);
+    if (ui_file1) {
+        fclose(ui_file1);
+        ui_file1 = NULL;
     }
 
     if (style->file == NULL) {
@@ -844,12 +985,12 @@ static int br23_load_style(struct ui_style *style)
             printf("open mnt/spiflash/res fail!\n");
             return -EFAULT;
         }
-        ui_file = fselect(fs, FSEL_FIRST_FILE, 0);
-        if (!ui_file) {
+        ui_file1 = fselect(fs, FSEL_FIRST_FILE, 0);
+        if (!ui_file1) {
             fscan_release(fs);
             return -ENOENT;
         }
-        len = fget_name(ui_file, (u8 *)name, 16);
+        len = fget_name(ui_file1, (u8 *)name, 16);
         if (len) {
             style_name[len - 4] = 0;
             memcpy(style_name, name, len - 4);
@@ -858,11 +999,11 @@ static int br23_load_style(struct ui_style *style)
 
         fscan_release(fs);
 #else
-        printf("open sty file.\n");
-        ui_file = res_fopen(RES_PATH"JL.sty", "r");
-        if (!ui_file) {
+        ui_file1 = res_fopen(RES_PATH"JL.sty", "r");
+        if (!ui_file1) {
             return -ENOENT;
         }
+        ui_file_len = res_flen(ui_file1);
         len = 6;
         strcpy(style_name, "JL.sty");
         if (len) {
@@ -872,29 +1013,41 @@ static int br23_load_style(struct ui_style *style)
 #endif
     } else {
         cur_style = 1;
-        ui_file = res_fopen(style->file, "r");
-        if (!ui_file) {
+        ui_file1 = res_fopen(style->file, "r");
+        printf("open stylefile %s\n", style->file);
+        if (!ui_file1) {
             return -EINVAL;
         }
+
+
+        /* if (!ui_file2) { */
+        /*     ui_file2 = fopen(RES_PATH"sidebar/sidebar.sty", "r"); */
+        /* } */
+
+        ui_file = ui_file1;
+
+        ui_file_len = 0xffffffff;//res_flen(ui_file1);
         for (i = 0; style->file[i] != '.'; i++) {
             name[i] = style->file[i];
         }
         name[i++] = '.';
-        name[i++] = 'p';
-        name[i++] = 'i';
-        name[i++] = 'c';
+        name[i++] = 'r';
+        name[i++] = 'e';
+        name[i++] = 's';
         name[i] = '\0';
         open_resfile(name);
+        printf("open resfile %s\n", name);
 
         name[--i] = 'r';
         name[--i] = 't';
         name[--i] = 's';
         open_str_file(name);
-
+        printf("open strfile %s\n", name);
         name[i++] = 'a';
         name[i++] = 's';
         name[i++] = 'i';
-        font_ascii_init(name);
+        font_ascii_init(RES_PATH"font/ascii.res");
+        printf("open asciifile %s\n", name);
 
         for (i = strlen(style->file) - 5; i >= 0; i--) {
             if (style->file[i] == '/') {
@@ -921,7 +1074,8 @@ static int br23_load_style(struct ui_style *style)
 __err2:
     close_resfile();
 __err1:
-    fclose(ui_file);
+    fclose(ui_file1);
+    ui_file1 = NULL;
 
     return err;
 }
@@ -934,8 +1088,13 @@ static int br23_open_draw_context(struct draw_context *dc)
         u32 len;
         __this->lcd->buffer_malloc(&buf, &len);
         dc->buf0 = buf;
+#if UI_USED_DOUBLE_BUFFER
         dc->buf1 = &buf[len / 2];
         dc->len  = len / 2;
+#else
+        dc->buf1 = NULL;
+        dc->len  = len;
+#endif
         dc->buf  = dc->buf0;
         /* __this->lcd->buffer_malloc(&dc->buf, &dc->len); */
     }
@@ -977,11 +1136,13 @@ static int br23_open_draw_context(struct draw_context *dc)
 
 static int br23_get_draw_context(struct draw_context *dc)
 {
-    /* if (dc->buf == dc->buf0) { */
-    /* dc->buf = dc->buf1; */
-    /* } else { */
-    dc->buf = dc->buf0;
-    /* } */
+#if UI_USED_DOUBLE_BUFFER
+    if (dc->buf == dc->buf0) {
+        dc->buf = dc->buf1;
+    } else {
+        dc->buf = dc->buf0;
+    }
+#endif
 
     dc->disp.left  = dc->need_draw.left;
     dc->disp.width = dc->need_draw.width;
@@ -1075,6 +1236,7 @@ static int br23_fill_rect(struct draw_context *dc, u32 acolor)
 
     if (dc->data_format == DC_DATA_FORMAT_MONO) {
         color = (color == UI_RGB565(BGC_MONO_SET)) ? 0xffff : 0x55aa;
+
         for (h = 0; h < dc->draw.height; h++) {
             for (w = 0; w < dc->draw.width; w++) {
                 if (platform_api->draw_point) {
@@ -1239,24 +1401,26 @@ static int br23_draw_rect(struct draw_context *dc, struct css_border *border)
 
 __attribute__((always_inline_when_const_args))
 AT_UI_RAM
-static u16 get_mixed_pixel(u16 backcolor, u16 color, u8 alpha)
+static u16 get_mixed_pixel(u16 backcolor, u16 forecolor, u8 alpha)
 {
     u16 mixed_color;
     u8 r0, g0, b0;
     u8 r1, g1, b1;
     u8 r2, g2, b2;
 
-    if (alpha == 0) {
-        return backcolor;
+    if (alpha == 255) {
+        return (forecolor >> 8) | (forecolor & 0xff) << 8;
+    } else if (alpha == 0) {
+        return (backcolor >> 8) | (backcolor & 0xff) << 8;
     }
 
     r0 = ((backcolor >> 11) & 0x1f) << 3;
     g0 = ((backcolor >> 5) & 0x3f) << 2;
     b0 = ((backcolor >> 0) & 0x1f) << 3;
 
-    r1 = ((color >> 11) & 0x1f) << 3;
-    g1 = ((color >> 5) & 0x3f) << 2;
-    b1 = ((color >> 0) & 0x1f) << 3;
+    r1 = ((forecolor >> 11) & 0x1f) << 3;
+    g1 = ((forecolor >> 5) & 0x3f) << 2;
+    b1 = ((forecolor >> 0) & 0x1f) << 3;
 
     r2 = (alpha * r1 + (255 - alpha) * r0) / 255;
     g2 = (alpha * g1 + (255 - alpha) * g0) / 255;
@@ -1275,7 +1439,8 @@ static int br23_read_image_info(struct draw_context *dc, u32 id, u8 page, struct
         return -1;
     }
 
-    int err = open_image_by_id(&file, id, dc->page);
+    select_resfile(dc->prj);
+    int err = open_image_by_id(NULL, &file, id, dc->page);
     if (err) {
         return -EFAULT;
     }
@@ -1301,7 +1466,9 @@ int line_update(u8 *mask, u16 y, u16 width)
 }
 
 
-AT(.ui_ram)
+/* AT_UI_RAM */
+void select_resfile(u8 index);
+void select_strfile(u8 index);
 static int br23_draw_image(struct draw_context *dc, u32 src, u8 quadrant, u8 *mask)
 {
     u8 *pixelbuf;
@@ -1314,8 +1481,21 @@ static int br23_draw_image(struct draw_context *dc, u32 src, u8 quadrant, u8 *ma
     struct image_file file;
     int h, hh, w;
     int buf_offset;
+    int id;
+    int page;
+    FILE *fp;
 
-    if (((u16) - 1 == src) || ((u32) - 1 == src)) {
+    if (dc->preview.file) {
+        fp = dc->preview.file;
+        id = dc->preview.id;
+        page = dc->preview.page;
+    } else {
+        fp = NULL;
+        id = src;
+        page = dc->page;
+    }
+
+    if (((u16) - 1 == id) || ((u32) - 1 == id)) {
         return -1;
     }
 
@@ -1327,7 +1507,14 @@ static int br23_draw_image(struct draw_context *dc, u32 src, u8 quadrant, u8 *ma
     /* UI_PRINTF("image draw %d, %d, %d, %d\n", dc->draw.left, dc->draw.top, dc->draw.width, dc->draw.height); */
     /* UI_PRINTF("image rect %d, %d, %d, %d\n", dc->rect.left, dc->rect.top, dc->rect.width, dc->rect.height); */
 
-    int err = open_image_by_id(&file, src, dc->page);
+    select_resfile(dc->prj);
+
+    if (dc->draw_img.en) {
+        id = dc->draw_img.id;
+        page = dc->draw_img.page;
+    }
+
+    int err = open_image_by_id(fp, &file, id, page);
     if (err) {
         return -EFAULT;
     }
@@ -1342,41 +1529,29 @@ static int br23_draw_image(struct draw_context *dc, u32 src, u8 quadrant, u8 *ma
         x += dc->rect.width - file.width;
     }
 
-    int temp_pixelbuf_len = dc->width * 2 * dc->lines + 0x40 - 8;
-    int temp_alphabuf_len = dc->width * dc->lines + 0x40 - 8;
+    int temp_pixelbuf_len;
+    int temp_alphabuf_len;
     int align;
 
-    if (dc->data_format == DC_DATA_FORMAT_OSD16) {
-        buf_offset = 0;
-        pixelbuf = &dc->fbuf[buf_offset];//2 bytes * line
-        buf_offset += dc->width * 2;
-        buf_offset = (buf_offset + 3) / 4 * 4;
-        alphabuf = &dc->fbuf[buf_offset];//1 bytes * line
-        buf_offset += dc->width;
-        buf_offset = (buf_offset + 3) / 4 * 4;
-        temp_pixelbuf = &dc->fbuf[buf_offset];
-        buf_offset += temp_pixelbuf_len;
-        buf_offset = (buf_offset + 3) / 4 * 4;
-        temp_alphabuf = &dc->fbuf[buf_offset];
-    } else if (dc->data_format == DC_DATA_FORMAT_MONO) {
-        pixelbuf = dc->fbuf;
+    if (dc->draw_img.en) {
+        disp.left   = dc->draw_img.x;
+        disp.top    = dc->draw_img.y;
     } else {
-        ASSERT(0);
+        disp.left   = x;
+        disp.top    = y;
     }
-
-    disp.left   = x;
-    disp.top    = y;
     disp.width  = file.width;
     disp.height = file.height;
 
     if (dc->data_format == DC_DATA_FORMAT_MONO) {
+        pixelbuf = dc->fbuf;
         if (get_rect_cover(&draw_r, &disp, &r)) {
             int _offset = -1;
             for (h = 0; h < r.height; h++) {
                 if (file.compress == 0) {
                     int offset = (r.top + h - disp.top) / 8 * file.width + (r.left - disp.left);
                     if (_offset != offset) {
-                        if (br23_read_image_data(&file, pixelbuf, r.width, offset) != r.width) {
+                        if (br23_read_image_data(fp, &file, pixelbuf, r.width, offset) != r.width) {
                             return -EFAULT;
                         }
                         _offset = offset;
@@ -1398,7 +1573,34 @@ static int br23_draw_image(struct draw_context *dc, u32 src, u8 quadrant, u8 *ma
     } else if (dc->data_format == DC_DATA_FORMAT_OSD16) {
         if (get_rect_cover(&draw_r, &disp, &r)) {
             u32 alpha_addr = 0;
-            br23_read_image_data(&file, &alpha_addr, sizeof(alpha_addr), 0);
+            br23_read_image_data(fp, &file, &alpha_addr, sizeof(alpha_addr), 0);
+
+            if (alpha_addr) {
+                temp_pixelbuf_len = dc->width * 2 * dc->lines + 0x40 - 8;
+                temp_alphabuf_len = dc->width * dc->lines + 0x40 - 8;
+
+                buf_offset = 0;
+                pixelbuf = &dc->fbuf[buf_offset];//2 bytes * line
+                buf_offset += dc->width * 2;
+                buf_offset = (buf_offset + 3) / 4 * 4;
+                alphabuf = &dc->fbuf[buf_offset];//1 bytes * line
+                buf_offset += dc->width;
+                buf_offset = (buf_offset + 3) / 4 * 4;
+                temp_pixelbuf = &dc->fbuf[buf_offset];
+                buf_offset += temp_pixelbuf_len;
+                buf_offset = (buf_offset + 3) / 4 * 4;
+                temp_alphabuf = &dc->fbuf[buf_offset];
+
+            } else {
+                /* temp_pixelbuf_len = dc->width * 3 * dc->lines + 0x80; */
+                temp_pixelbuf_len = dc->fbuf_len - dc->width * 2;
+
+                buf_offset = 0;
+                pixelbuf = &dc->fbuf[buf_offset];//2 bytes * line
+                buf_offset += dc->width * 2;
+                buf_offset = (buf_offset + 3) / 4 * 4;
+                temp_pixelbuf = &dc->fbuf[buf_offset];
+            }
 
             for (h = 0; h < r.height;) {
                 int rh = r.top + h - disp.top;
@@ -1408,9 +1610,9 @@ static int br23_draw_image(struct draw_context *dc, u32 src, u8 quadrant, u8 *ma
                 if (quadrant == 0) {
                     ;
                 } else if (quadrant == 1) {
-                    vh = file.height - rh - 1;
+                    vh = file.height - (r.top - disp.top + r.height - h);
                 } else if (quadrant == 2) {
-                    vh = file.height - rh - 1;
+                    vh = file.height - (r.top - disp.top + r.height - h);
                     vw = file.width - rw - r.width;
                 } else {
                     vw = file.width - rw - r.width;
@@ -1422,16 +1624,34 @@ static int br23_draw_image(struct draw_context *dc, u32 src, u8 quadrant, u8 *ma
                 struct rle_line *alpha_line;
                 u8 *ptemp;
                 u8 *alpha_ptemp;
+                int lines;
 
                 if (file.compress == 0) {
+                    int remain = (r.height - h) > (file.height - vh) ? (file.height - vh) : (r.height - h);
                     int offset = 4 + vh * file.width * 2 + vw * 2;
-                    if (br23_read_image_data(&file, pixelbuf, r.width * 2, offset) != r.width * 2) {
+
+                    br23_read_image_data(fp, &file, &alpha_addr, sizeof(alpha_addr), 0);
+                    if (!alpha_addr) {
+                        lines = dc->fbuf_len / file.width / 2;
+                    } else {
+                        lines = dc->fbuf_len / file.width / 3;
+                    }
+                    lines = (lines > remain) ? remain : lines;
+                    pixelbuf = dc->fbuf;
+                    alphabuf = &dc->fbuf[(lines * file.width * 2 + 3) / 4 * 4];
+
+                    int remain_bytes = 4 + file.width * 2 * file.height - offset;
+                    int read_bytes = remain_bytes > (file.width * 2 * lines) ? file.width * 2 * lines : remain_bytes;
+                    if (br23_read_image_data(fp, &file, pixelbuf, read_bytes, offset) != read_bytes) {
                         return -EFAULT;
                     }
-                    br23_read_image_data(&file, &alpha_addr, sizeof(alpha_addr), 0);
                     if (alpha_addr) {
                         offset = alpha_addr + vh * file.width + vw;
-                        br23_read_image_data(&file, alphabuf, r.width, offset);
+                        int remain_bytes = alpha_addr + file.width * file.height - offset;
+                        int read_bytes = remain_bytes > (file.width * lines) ? file.width * lines : remain_bytes;
+                        if (br23_read_image_data(fp, &file, alphabuf, read_bytes, offset) != read_bytes) {
+                            return -EFAULT;
+                        }
                     }
                 } else if (file.compress == 1) {
                     int remain = (r.height - h) > (file.height - vh) ? (file.height - vh) : (r.height - h);
@@ -1441,7 +1661,7 @@ static int br23_draw_image(struct draw_context *dc, u32 src, u8 quadrant, u8 *ma
                     ptemp = &temp_pixelbuf[headlen];
                     memset(line, 0x00, sizeof(struct rle_line));
 
-                    br23_read_image_data(&file, ptemp, sizeof(struct rle_header)*remain, 4 + vh * sizeof(struct rle_header));
+                    br23_read_image_data(fp, &file, ptemp, sizeof(struct rle_header)*remain, 4 + vh * sizeof(struct rle_header));
 
                     int i;
                     struct rle_header *rle = (struct rle_header *)ptemp;
@@ -1458,16 +1678,13 @@ static int br23_draw_image(struct draw_context *dc, u32 src, u8 quadrant, u8 *ma
                         }
                         total_len += rle[i].len;
                         line->num ++;
-                        if ((quadrant == 1) || (quadrant == 2)) {
-                            break;
-                        }
                     }
-                    br23_read_image_data(&file, ptemp, total_len, 4 + line->addr);
+                    br23_read_image_data(fp, &file, ptemp, total_len, 4 + line->addr);
 
                     if (alpha_addr) {
                         int headlen = sizeof(struct rle_header) + (line->num * 2 + 3) / 4 * 4;
                         alpha_ptemp = &temp_alphabuf[headlen];
-                        br23_read_image_data(&file, alpha_ptemp, sizeof(struct rle_header)*line->num, alpha_addr + vh * sizeof(struct rle_header));
+                        br23_read_image_data(fp, &file, alpha_ptemp, sizeof(struct rle_header)*line->num, alpha_addr + vh * sizeof(struct rle_header));
 
                         struct rle_header *rle = (struct rle_header *)alpha_ptemp;
                         alpha_line = (struct rle_line *)temp_alphabuf;
@@ -1487,7 +1704,7 @@ static int br23_draw_image(struct draw_context *dc, u32 src, u8 quadrant, u8 *ma
                             alpha_line->num ++;
                         }
 
-                        br23_read_image_data(&file, alpha_ptemp, total_len, alpha_addr + alpha_line->addr);
+                        br23_read_image_data(fp, &file, alpha_ptemp, total_len, alpha_addr + alpha_line->addr);
                     }
                 } else {
                     ASSERT(0, "the compress mode not support!");
@@ -1497,7 +1714,7 @@ static int br23_draw_image(struct draw_context *dc, u32 src, u8 quadrant, u8 *ma
                 u8 *p1 = alpha_ptemp;
                 int line_num;
                 if (file.compress == 0) {
-                    line_num = 1;
+                    line_num = lines;
                 } else {
                     if (alpha_addr) {
                         line_num = (line->num > alpha_line->num) ? alpha_line->num : line->num;
@@ -1506,13 +1723,26 @@ static int br23_draw_image(struct draw_context *dc, u32 src, u8 quadrant, u8 *ma
                     }
                 }
 
-                for (hh = 0; hh < line_num; hh++, h++) {
+                int hs;
+                int he;
+                int hstep;
+
+                he = h + line_num;
+                if ((quadrant == 1) || (quadrant == 2)) {
+                    hs = r.height - h  - 1;
+                    hstep = -1;
+                } else {
+                    hs = h;
+                    hstep = 1;
+                }
+
+                for (hh = 0, h = hs; hh < line_num; hh++, h += hstep) {
                     if (file.compress == 1) {
                         if (line_update(mask, r.top + h - dc->disp.top, dc->disp.width)) {
-                            Rle_Decode(p0, line->len[hh], pixelbuf, file.width * 2, vw * 2, r.width * 2);
+                            Rle_Decode(p0, line->len[hh], pixelbuf, file.width * 2, vw * 2, r.width * 2, 2);
                             p0 += line->len[hh];
                             if (alpha_addr) {
-                                Rle_Decode(p1, alpha_line->len[hh], alphabuf, file.width, vw, r.width);
+                                Rle_Decode(p1, alpha_line->len[hh], alphabuf, file.width, vw, r.width, 1);
                                 p1 += alpha_line->len[hh];
                             }
                         } else {
@@ -1526,13 +1756,16 @@ static int br23_draw_image(struct draw_context *dc, u32 src, u8 quadrant, u8 *ma
                     u16 *pixelbuf16 = (u16 *)pixelbuf;
 
                     if (!alpha_addr) {
-                        u16 x0 = r.left + 0/* vww */;
+                        u16 x0 = r.left;
                         u16 y0 = r.top + h;
                         int offset = (y0 - dc->disp.top) * dc->disp.width + (x0 - dc->disp.left);
                         /* if ((offset * 2 + 1) < dc->len) { */
                         /* pdisp[offset] = pixel; */
                         /* } */
                         memcpy(&pdisp[offset], pixelbuf16, r.width * 2);
+                        if (file.compress == 0) {
+                            pixelbuf += file.width * 2;
+                        }
                         continue;
                     }
 
@@ -1541,7 +1774,7 @@ static int br23_draw_image(struct draw_context *dc, u32 src, u8 quadrant, u8 *ma
                         u8  alpha = alpha_addr ? alphabuf[w] : 255;
 
                         pixel = color = pixelbuf16[w];
-                        if (color) {
+                        if (alpha) {
                             if (platform_api->draw_point) {
                                 int vww = w;
                                 if ((quadrant == 2) || (quadrant == 3)) {
@@ -1552,7 +1785,7 @@ static int br23_draw_image(struct draw_context *dc, u32 src, u8 quadrant, u8 *ma
 
                                 if (alpha < 255) {
                                     u16 backcolor = platform_api->read_point(dc, x0, y0);
-                                    pixel = get_mixed_pixel(backcolor >> 8 | (backcolor & 0xff) << 8, color>>8 | (color & 0xff) << 8, alpha);
+                                    pixel = get_mixed_pixel((backcolor >> 8) | (backcolor & 0xff) << 8, (color >> 8) | (color & 0xff) << 8, alpha);
                                 }
 
                                 if (mask) {
@@ -1579,12 +1812,62 @@ static int br23_draw_image(struct draw_context *dc, u32 src, u8 quadrant, u8 *ma
                             }
                         }
                     }
+
+                    if (file.compress == 0) {
+                        pixelbuf += file.width * 2;
+                        alphabuf += file.width;
+                    }
                 }
+                h = he;
             }
         }
     }
 
     return 0;
+}
+
+
+int get_multi_string_width(struct draw_context *dc, u8 *str, int *str_width, int *str_height)
+{
+    struct image_file file;
+    u8 *p = str;
+    int width = 0;
+    while (*p != 0) {
+        select_strfile(dc->prj);
+        if (open_string_pic(&file, *p)) {
+            return -EINVAL;
+        }
+        width += file.width;
+        p++;
+    }
+    *str_width = width;
+    *str_height = file.height;
+
+    return 0;
+}
+
+struct font_info *text_font_init(u8 init)
+{
+    static struct font_info *info = NULL;
+    static int language = 0;
+
+    if (init) {
+        if (!info || (language != ui_language_get())) {
+            language = ui_language_get();
+            if (info) {
+                font_close(info);
+            }
+            info = font_open(NULL, language);
+            ASSERT(info, "font_open fail!");
+        }
+    } else {
+        if (info) {
+            font_close(info);
+            info = NULL;
+        }
+    }
+
+    return info;
 }
 
 static int br23_show_text(struct draw_context *dc, struct ui_text_attrs *text)
@@ -1606,15 +1889,9 @@ static int br23_show_text(struct draw_context *dc, struct ui_text_attrs *text)
     draw_r.height = dc->draw.height;
 
     if (text->format && !strcmp(text->format, "text")) {
-        static struct font_info *info = NULL;
-        static int language = 0;
-        if (!info || (language != ui_language_get())) {
-            language = ui_language_get();
-            info = font_open(NULL, language);
-            ASSERT(info, "font_open fail!");
-        }
+        struct font_info *info = text_font_init(true);
 
-        if (info && (FT_ERROR_NONE == (info->sta & (~FT_ERROR_NOTABFILE)))) {
+        if (info && (FT_ERROR_NONE == (info->sta & (~(FT_ERROR_NOTABFILE | FT_ERROR_NOPIXFILE))))) {
             info->disp.map    = 0;
             info->disp.rect   = &draw_r;
             info->disp.format = dc->data_format;
@@ -1676,13 +1953,19 @@ static int br23_show_text(struct draw_context *dc, struct ui_text_attrs *text)
                 } else if (dc->align == UI_ALIGN_RIGHT) {
                     x += (dc->rect.width - width);
                 }
+
+                if (dc->draw_img.en) {//指定坐标刷新
+                    x = dc->draw_img.x;
+                    y = dc->draw_img.y;
+                }
+
                 info->x = x;
                 info->y = y;
                 int len = font_textout(info, (u8 *)(text->str + roll * text->offset * 2), text->strlen - roll * text->offset * 2, x, y);
                 ASSERT(len <= 255);
                 text->displen = len;
             } else if (text->encode == FONT_ENCODE_UNICODE) {
-                if (FT_ERROR_NONE == (info->sta & FT_ERROR_NOTABFILE)) {
+                if (FT_ERROR_NONE == (info->sta & ~(FT_ERROR_NOTABFILE | FT_ERROR_NOPIXFILE))) {
                     if (text->endian == FONT_ENDIAN_BIG) {
                         info->bigendian = true;
                     } else {
@@ -1721,6 +2004,11 @@ static int br23_show_text(struct draw_context *dc, struct ui_text_attrs *text)
                         x += (dc->rect.width - width);
                     }
 
+                    if (dc->draw_img.en) {//指定坐标刷新
+                        x = dc->draw_img.x;
+                        y = dc->draw_img.y;
+                    }
+
                     info->x = x;
                     info->y = y;
                     int len = font_textout_unicode(info, (u8 *)(text->str + roll * text->offset * 2), text->strlen - roll * text->offset * 2, x, y);
@@ -1753,6 +2041,11 @@ static int br23_show_text(struct draw_context *dc, struct ui_text_attrs *text)
                     x += (dc->rect.width - width);
                 }
 
+                if (dc->draw_img.en) {//指定坐标刷新
+                    x = dc->draw_img.x;
+                    y = dc->draw_img.y;
+                }
+
                 info->x = x;
                 info->y = y;
                 int len = font_textout_utf8(info, (u8 *)text->str, text->strlen, x, y);
@@ -1776,6 +2069,11 @@ static int br23_show_text(struct draw_context *dc, struct ui_text_attrs *text)
         } else if (dc->align == UI_ALIGN_RIGHT) {
             w_sum = font_ascii_width_check(text->str);
             x += (dc->rect.width - w_sum);
+        }
+
+        if (dc->draw_img.en) {//指定坐标刷新
+            x = dc->draw_img.x;
+            y = dc->draw_img.y;
         }
 
         if ((dc->data_format == DC_DATA_FORMAT_MONO) && (text->color == UI_RGB565(TEXT_MONO_INV))) {
@@ -1813,6 +2111,7 @@ static int br23_show_text(struct draw_context *dc, struct ui_text_attrs *text)
             return 0;
         }
 
+        select_strfile(dc->prj);
         if (open_string_pic(&file, id)) {
             return 0;
         }
@@ -1827,6 +2126,11 @@ static int br23_show_text(struct draw_context *dc, struct ui_text_attrs *text)
         pixbuf = dc->fbuf;
         if (!pixbuf) {
             return -ENOMEM;
+        }
+
+        if (dc->draw_img.en) {
+            x = dc->draw_img.x;
+            y = dc->draw_img.y;
         }
 
         disp.left   = x;
@@ -1862,6 +2166,80 @@ static int br23_show_text(struct draw_context *dc, struct ui_text_attrs *text)
                 __font_pix_copy(dc, dc->data_format, 0, pixbuf, &r, x, y + h / 8 * 8, 8, file.width, color);
             }
         }
+    } else if (text->format && !strcmp(text->format, "mulstr")) {
+        u16 id = (u8)text->str[0];
+        u8 *pixbuf;
+        int w;
+        int h;
+        u8 *p = text->str;
+        select_strfile(dc->prj);
+
+        if (get_multi_string_width(dc, text->str, &w, &h)) {
+            return -EINVAL;
+        }
+
+        y += (dc->rect.height / 2 - h / 2);
+        if (dc->align == UI_ALIGN_CENTER) {
+            x += (dc->rect.width / 2 - w / 2);
+        } else if (dc->align == UI_ALIGN_RIGHT) {
+            x += (dc->rect.width - w);
+        }
+
+        while (*p != 0) {
+            id = *p;
+
+            if (id == 0xffff) {
+                return 0;
+            }
+
+            select_strfile(dc->prj);
+            if (open_string_pic(&file, id)) {
+                return 0;
+            }
+
+
+            pixbuf = dc->fbuf;
+            if (!pixbuf) {
+                return -ENOMEM;
+            }
+
+            disp.left   = x;
+            disp.top    = y;
+            disp.width  = file.width;
+            disp.height = file.height;
+
+            if (get_rect_cover(&draw_r, &disp, &r)) {
+                if ((dc->data_format == DC_DATA_FORMAT_MONO) && (text->color == UI_RGB565(TEXT_MONO_INV))) {
+                    if (__this->api->fill_rect) {
+                        __this->api->fill_rect(dc, UI_RGB565(BGC_MONO_SET));
+                    }
+                }
+                for (h = 0; h < file.height; h += 8) {
+                    if (file.compress == 0) {
+                        int offset = (h / 8) * file.width;
+                        if (br23_read_str_data(&file, pixbuf, file.width, offset) != file.width) {
+                            return -EFAULT;
+                        }
+                    } else {
+                        ASSERT(0, "the compress mode not support!");
+                    }
+                    int color;
+                    if (dc->data_format == DC_DATA_FORMAT_OSD16) {
+                        color  = text->color;
+                    } else if (dc->data_format == DC_DATA_FORMAT_MONO) {
+                        if (text->color == UI_RGB565(TEXT_MONO_INV)) {
+                            color = 0x55aa;//清显示
+                        } else {
+                            color = (text->color != UI_RGB565(TEXT_MONO_CLR)) ? (text->color ? text->color : 0xffff) : 0x55aa;
+                        }
+                    }
+                    __font_pix_copy(dc, dc->data_format, 0, pixbuf, &r, x, y + h / 8 * 8, 8, file.width, color);
+                }
+            }
+            x += file.width;
+            p++;
+        }
+
     } else if (text->format && !strcmp(text->format, "image")) {
         u8 *pixelbuf;
         u8 *temp_pixelbuf;
@@ -1873,7 +2251,7 @@ static int br23_show_text(struct draw_context *dc, struct ui_text_attrs *text)
         int ww, hh;
 
 
-        if (image_str_size_check(dc->page, text->str, &ww, &hh) != 0) {
+        if (image_str_size_check(dc, dc->page, text->str, &ww, &hh) != 0) {
             return -EFAULT;
         }
         if (dc->align == UI_ALIGN_CENTER) {
@@ -1883,7 +2261,8 @@ static int br23_show_text(struct draw_context *dc, struct ui_text_attrs *text)
         }
         y += (dc->rect.height / 2 - hh / 2);
         while ((id != 0x00ff) && (id != 0xffff)) {
-            if (open_image_by_id(&file, id, dc->page) != 0) {
+            select_resfile(dc->prj);
+            if (open_image_by_id(NULL, &file, id, dc->page) != 0) {
                 return -EFAULT;
             }
 
@@ -1900,7 +2279,7 @@ static int br23_show_text(struct draw_context *dc, struct ui_text_attrs *text)
                         if (file.compress == 0) {
                             int offset = (r.top + h - disp.top) / 8 * file.width + (r.left - disp.left);
                             if (_offset != offset) {
-                                if (br23_read_image_data(&file, pixelbuf, r.width, offset) != r.width) {
+                                if (br23_read_image_data(NULL, &file, pixelbuf, r.width, offset) != r.width) {
                                     return -EFAULT;
                                 }
                                 _offset = offset;
@@ -1954,13 +2333,13 @@ static int br23_show_text(struct draw_context *dc, struct ui_text_attrs *text)
 
                         if (file.compress == 0) {
                             int offset = 4 + vh * file.width * 2 + vw * 2;
-                            if (br23_read_image_data(&file, pixelbuf, r.width * 2, offset) != r.width * 2) {
+                            if (br23_read_image_data(NULL, &file, pixelbuf, r.width * 2, offset) != r.width * 2) {
                                 return -EFAULT;
                             }
-                            br23_read_image_data(&file, &alpha_addr, sizeof(alpha_addr), 0);
+                            br23_read_image_data(NULL, &file, &alpha_addr, sizeof(alpha_addr), 0);
                             if (alpha_addr) {
                                 offset = alpha_addr + vh * file.width + vw;
-                                br23_read_image_data(&file, alphabuf, r.width, offset);
+                                br23_read_image_data(NULL, &file, alphabuf, r.width, offset);
                             }
                         } else if (file.compress == 1) {
                             int remain = (r.height - h) > (file.height - vh) ? (file.height - vh) : (r.height - h);
@@ -1970,7 +2349,8 @@ static int br23_show_text(struct draw_context *dc, struct ui_text_attrs *text)
                             ptemp = &temp_pixelbuf[headlen];
                             memset(line, 0x00, sizeof(struct rle_line));
 
-                            br23_read_image_data(&file, ptemp, sizeof(struct rle_header)*remain, 4 + vh * sizeof(struct rle_header));
+                            int rle_header_len = sizeof(struct rle_header) * remain;
+                            br23_read_image_data(NULL, &file, ptemp, rle_header_len, 4 + vh * sizeof(struct rle_header));
 
                             int i;
                             struct rle_header *rle = (struct rle_header *)ptemp;
@@ -1989,13 +2369,13 @@ static int br23_show_text(struct draw_context *dc, struct ui_text_attrs *text)
                                 line->num ++;
                             }
 
-                            br23_read_image_data(&file, ptemp, total_len, 4 + line->addr);
+                            br23_read_image_data(NULL, &file, ptemp, total_len, 4 + line->addr);
 
-                            br23_read_image_data(&file, &alpha_addr, sizeof(alpha_addr), 0);
+                            br23_read_image_data(NULL, &file, &alpha_addr, sizeof(alpha_addr), 0);
                             if (alpha_addr) {
                                 int headlen = sizeof(struct rle_header) + (line->num * 2 + 3) / 4 * 4;
                                 alpha_ptemp = &temp_alphabuf[headlen];
-                                br23_read_image_data(&file, alpha_ptemp, sizeof(struct rle_header)*line->num, alpha_addr + vh * sizeof(struct rle_header));
+                                br23_read_image_data(NULL, &file, alpha_ptemp, sizeof(struct rle_header)*line->num, alpha_addr + vh * sizeof(struct rle_header));
 
                                 struct rle_header *rle = (struct rle_header *)alpha_ptemp;
                                 alpha_line = (struct rle_line *)temp_alphabuf;
@@ -2015,7 +2395,7 @@ static int br23_show_text(struct draw_context *dc, struct ui_text_attrs *text)
                                     alpha_line->num ++;
                                 }
 
-                                br23_read_image_data(&file, alpha_ptemp, total_len, alpha_addr + alpha_line->addr);
+                                br23_read_image_data(NULL, &file, alpha_ptemp, total_len, alpha_addr + alpha_line->addr);
                             }
                         } else {
                             ASSERT(0, "the compress mode not support!");
@@ -2032,9 +2412,9 @@ static int br23_show_text(struct draw_context *dc, struct ui_text_attrs *text)
 
                         for (hh = 0; hh < line_num; hh++, h++) {
                             if (file.compress == 1) {
-                                Rle_Decode(p0, line->len[hh], pixelbuf, file.width * 2, vw * 2, r.width * 2);
+                                Rle_Decode(p0, line->len[hh], pixelbuf, file.width * 2, vw * 2, r.width * 2, 2);
                                 p0 += line->len[hh];
-                                Rle_Decode(p1, alpha_line->len[hh], alphabuf, file.width, vw, r.width);
+                                Rle_Decode(p1, alpha_line->len[hh], alphabuf, file.width, vw, r.width, 1);
                                 p1 += alpha_line->len[hh];
                             }
                             u16 *pdisp = (u16 *)dc->buf;
@@ -2044,7 +2424,7 @@ static int br23_show_text(struct draw_context *dc, struct ui_text_attrs *text)
                                 u8  alpha = alpha_addr ? alphabuf[w] : 255;
 
                                 pixel = color = pixelbuf16[w];
-                                if (color) {
+                                if (alpha) {
                                     if (platform_api->draw_point) {
                                         int vww = w;
                                         u16 x0 = r.left + vww;
@@ -2052,7 +2432,7 @@ static int br23_show_text(struct draw_context *dc, struct ui_text_attrs *text)
 
                                         if (alpha < 255) {
                                             u16 backcolor = platform_api->read_point(dc, x0, y0);
-                                            pixel = get_mixed_pixel(backcolor >> 8 | (backcolor & 0xff) << 8, color>>8 | (color & 0xff) << 8, alpha);
+                                            pixel = get_mixed_pixel((backcolor >> 8) | (backcolor & 0xff) << 8, (color >> 8) | (color & 0xff) << 8, alpha);
                                         }
 
                                         int offset = (y0 - dc->disp.top) * dc->disp.width + (x0 - dc->disp.left);
@@ -2074,6 +2454,41 @@ static int br23_show_text(struct draw_context *dc, struct ui_text_attrs *text)
 
     return 0;
 }
+
+
+#include "ui/ui_circle.h"
+void ui_draw_circle(struct draw_context *dc, int center_x, int center_y,
+                    int radius_small, int radius_big, int angle_begin,
+                    int angle_end, int color, int percent)
+{
+    struct circle_info info;
+    info.center_x = center_x;
+    info.center_y = center_y;
+    info.radius_big = radius_big;
+    info.radius_small = radius_small;
+    info.angle_begin = angle_begin;
+    info.angle_end = angle_end;
+    info.left = dc->draw.left;
+    info.top = dc->draw.top;
+    info.width = dc->draw.width;
+    info.height = dc->draw.height;
+
+    info.x = 0;
+    info.y = 0;
+    info.disp_x = dc->disp.left;
+    info.disp_y = dc->disp.top;
+
+    info.color = color;
+    info.bitmap_width = dc->disp.width;
+    info.bitmap_height = dc->disp.height;
+    info.bitmap_pitch = dc->disp.width * 2;
+    info.bitmap = dc->buf;
+    info.bitmap_size = dc->len;
+    info.bitmap_depth = 16;
+
+    draw_circle_by_percent(&info, percent);
+}
+
 AT_UI_RAM
 u32 br23_read_point(struct draw_context *dc, u16 x, u16 y)
 {
@@ -2139,7 +2554,163 @@ int br23_close_device(int fd)
     return 0;
 }
 
-static /* const */ struct ui_platform_api br23_platform_api = {
+int ui_fill_rect(struct draw_context *dc, int left, int top, int width, int height, u32 acolor)
+{
+    int i;
+    int w, h;
+    u16 color = acolor & 0xffff;
+
+    if (!dc->buf) {
+        return 0;
+    }
+
+    struct rect rect;
+    rect.left = left;
+    rect.top = top;
+    rect.width = width;
+    rect.height = height;
+
+    struct rect cover;
+    if (!get_rect_cover(&dc->draw, &rect, &cover)) {
+        return 0;
+    }
+
+    if (dc->data_format == DC_DATA_FORMAT_MONO) {
+        color = (color == UI_RGB565(BGC_MONO_SET)) ? 0xffff : 0x55aa;
+        for (h = 0; h < cover.height; h++) {
+            for (w = 0; w < cover.width; w++) {
+                if (platform_api->draw_point) {
+                    platform_api->draw_point(dc, cover.left + w, cover.top + h, color);
+                }
+            }
+        }
+    } else {
+#if 0
+        for (h = 0; h < cover.height; h++) {
+            for (w = 0; w < cover.width; w++) {
+                if (platform_api->draw_point) {
+                    platform_api->draw_point(dc, cover.left + w, cover.top + h, color);
+                }
+            }
+        }
+#else
+        u16 color16 = (color >> 8) | ((color & 0xff) << 8);
+        u32 color32 = (color16 << 16) | color16;
+
+        h = 0;
+        u32 *p32 = (u32 *)&dc->buf[(cover.top + h - dc->disp.top) * dc->disp.width * 2 + (cover.left - dc->disp.left) * 2];
+        u32 *_p32 = p32;
+        u32 len = cover.width * 2;
+        if ((u32)p32 % 4) {
+            u16 *p16 = (u16 *)p32;
+            *p16++ = color16;
+            p32 = (u32 *)p16;
+            len -= 2;
+            ASSERT((u32)p32 % 4 == 0);
+        }
+
+        u32 count = len / 4;
+        while (count--) {
+            *p32++ = color32;
+        }
+        count = (len % 4) / 2;
+        u16 *p16 = (u16 *)p32;
+        while (count--) {
+            *p16++ = color16;
+        }
+
+        for (h = 1; h < cover.height; h++) {
+            u32 *__p32 = (u32 *)&dc->buf[(cover.top + h - dc->disp.top) * dc->disp.width * 2 + (cover.left - dc->disp.left) * 2];
+            memcpy(__p32, _p32, cover.width * 2);
+        }
+#endif
+    }
+
+    return 0;
+}
+
+int ui_draw_image(struct draw_context *dc, int page, int id, int x, int y)
+{
+    dc->draw_img.en = true;
+    dc->draw_img.x = x;
+    dc->draw_img.y = y;
+    dc->draw_img.id = id;
+    dc->draw_img.page = page;
+    return br23_draw_image(dc, id, 0, NULL);
+}
+
+
+int ui_draw_ascii(struct draw_context *dc, char *str, int strlen, int x, int y, int color)
+{
+    struct ui_text_attrs text = {0};
+    text.str = str;
+    text.format = "ascii";
+    text.color = color;
+    text.strlen = strlen;
+    text.flags = FONT_DEFAULT;
+
+    dc->draw_img.en = true;
+    dc->draw_img.x = x;
+    dc->draw_img.y = y;
+
+    return br23_show_text(dc, &text);
+}
+
+int ui_draw_text(struct draw_context *dc, int encode, int endian, char *str, int strlen, int x, int y, int color)
+{
+    struct ui_text_attrs text = {0};
+    text.str = str;
+    text.format = "text";
+    text.color = color;
+    text.strlen = strlen;
+    text.encode = encode;
+    text.endian = endian;
+    text.flags = FONT_DEFAULT;
+
+    dc->draw_img.en = true;
+    dc->draw_img.x = x;
+    dc->draw_img.y = y;
+
+    return br23_show_text(dc, &text);
+}
+
+int ui_draw_strpic(struct draw_context *dc, int id, int x, int y, int color)
+{
+    struct ui_text_attrs text = {0};
+    u8  strbuf;
+
+    strbuf = id;
+    text.str = &strbuf;
+    text.format = "strpic";
+    text.color = color;
+    text.strlen = 0;
+    text.encode = 0;
+    text.endian = 0;
+    text.flags = 0;
+
+    dc->draw_img.en = true;
+    dc->draw_img.x = x;
+    dc->draw_img.y = y;
+
+    return br23_show_text(dc, &text);
+}
+
+int ui_draw_set_pixel(struct draw_context *dc, int x, int y, int pixel)
+{
+    return platform_api->draw_point(dc, x, y, pixel);
+}
+
+u32 ui_draw_get_pixel(struct draw_context *dc, int x, int y)
+{
+    return platform_api->read_point(dc, x, y);
+}
+
+u16 ui_draw_get_mixed_pixel(u16 backcolor, u16 forecolor, u8 alpha)
+{
+    return get_mixed_pixel(backcolor, forecolor, alpha);
+}
+
+static const struct ui_platform_api br23_platform_api = {
     .malloc             = br23_malloc,
     .free               = br23_free,
 
@@ -2195,11 +2766,11 @@ static int open_resource_file()
 
     printf("open_resouece_file...\n");
 
-    ret = open_resfile(RES_PATH"menu.res");
+    ret = open_resfile(RES_PATH"JL.res");
     if (ret) {
         return -EINVAL;
     }
-    ret = open_str_file(RES_PATH"str.res");
+    ret = open_str_file(RES_PATH"JL.str");
     if (ret) {
         return -EINVAL;
     }
@@ -2245,6 +2816,7 @@ int ui_platform_init(void *lcd)
     ASSERT(__this->lcd->buffer_free);
     ASSERT(__this->lcd->draw);
     ASSERT(__this->lcd->set_draw_area);
+    ASSERT(__this->lcd->backlight_ctrl);
 
     if (__this->lcd->init) {
         __this->lcd->init(lcd);
@@ -2298,4 +2870,27 @@ int ui_style_file_version_compare(int version)
 }
 
 
+
+
+
+
+int ui_upgrade_file_check_valid()
+{
+#if UI_UPGRADE_RES_ENABLE
+    //简单实现
+    //假设升级界面必须存在，调用了该接口证明资源不完整
+    //需要进行升级
+    smartbox_eflash_flag_set(1);//这个标志的清理需要注意
+    return 0;
 #endif
+    return -ENOENT;
+}
+
+int ui_file_check_valid()
+{
+    return 0;
+}
+
+
+#endif
+

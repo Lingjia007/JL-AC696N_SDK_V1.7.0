@@ -38,6 +38,12 @@
 		*(.wtg_dec_const)
 		*(.wtg_dec_sparse_code)
 		*(.wtg_dec_sparse_const)
+		*(.wtgv2_code)
+		*(.wtgv2_const)
+		*(.wtgv2dec_code)
+		*(.wtgv2dec_const)
+		*(.wtgv2dec_str)
+		*(.wtg_decv2_sparse_code)
         *(.bfilt_code)
         . = ALIGN(4);
 #ifndef CONFIG_MP3_WMA_LIB_SPECIAL
@@ -202,6 +208,10 @@
 		*(.audio_dec_app_const)
 		*(.audio_dec_app_sync_code)
 		*(.audio_dec_app_sync_const)
+		*(.audio_dec_app_event_callback)
+		*(.audio_dec_app_dec_run)
+		*(.audio_dec_app_normal_run)
+		*(.audio_dec_tone_event_callback)
 		*(.audio_dig_vol_code)
 		*(.audio_dig_vol_const)
 		*(.audio_echo_reverb_code)
@@ -403,6 +413,10 @@
 		*(.audio_codec_code_frame_file)	// 解码读流数据
 
 		*(.buf_sync_code_nor_run)		// buf_sync采样率实时调整处理
+
+		*(.resample_fastcal_const)
+		*(.resample_fastcal_code)
+		*(.resample_fastcal_sparse_code)
 
         . = ALIGN(4);
 

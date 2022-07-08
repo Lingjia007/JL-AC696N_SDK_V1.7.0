@@ -76,7 +76,9 @@ CFLAGS := \
 	-fallow-pointer-null \
 	-fprefer-gnu-section \
 	-Wno-shift-negative-value \
+	-Wundef \
 	-fms-extensions \
+	-w \
 
 
 # C++额外的编译参数
@@ -111,12 +113,14 @@ DEFINES := \
 	-DVM_ITEM_MAX_NUM=256 \
 	-DCONFIG_TWS_ENABLE \
 	-DCONFIG_SOUNDBOX_CASE_ENABLE \
+	-DCONFIG_LITE_AEC_ENABLE=0 \
 	-DAUDIO_REC_POOL_NUM=1 \
 	-DAUDIO_DEC_POOL_NUM=3 \
 	-DAUDIO_LOCAL_DEC_USE_MALLOC \
 	-DCONFIG_TONE_LOCK_BY_BT_TIME \
 	-DCONFIG_LMP_CONN_SUSPEND_ENABLE \
 	-DCONFIG_BTCTRLER_TASK_DEL_ENABLE \
+	-DCONFIG_LINK_DISTURB_SCAN_ENABLE=0 \
 	-DCONFIG_UPDATA_ENABLE \
 	-DCONFIG_OTA_UPDATA_ENABLE \
 	-DCONFIG_ITEM_FORMAT_VM \
@@ -128,10 +132,6 @@ DEFINES := \
 	-DCONFIG_MEDIA_DEVELOP_ENABLE \
 	-D__GCC_PI32V2__ \
 	-DCONFIG_NEW_ECC_ENABLE \
-	-DUSB_SLAVE_SUPPORT_MSD \
-	-DUSB_SLAVE_SUPPORT_HID \
-	-DUSB_SLAVE_SUPPORT_AUDIO \
-	-DUSB_HOST_SUPPORT_MSD \
 
 
 DEFINES += $(EXT_CFLAGS) # 额外的一些定义
@@ -171,11 +171,13 @@ INCLUDES := \
 	-Iapps/common/third_party_profile/common \
 	-Iapps/common/third_party_profile/jieli \
 	-Iapps/common/third_party_profile/jieli/trans_data_demo \
+	-Iapps/common/third_party_profile/jieli/online_db \
 	-Iapps/common/third_party_profile/jieli/JL_rcsp \
 	-Iapps/common/third_party_profile/jieli/JL_rcsp/rcsp_updata \
 	-Iapps/common/third_party_profile/jieli/JL_rcsp/bt_trans_data \
 	-Iapps/common/third_party_profile/jieli/JL_rcsp/adv_rcsp_protocol \
 	-Iapps/common/third_party_profile/jieli/JL_rcsp/adv_app_setting \
+	-Iapps/common/third_party_profile/interface \
 	-Iapps/common/dev_manager \
 	-Iapps/common/file_operate \
 	-Iapps/common/music \
@@ -188,6 +190,7 @@ INCLUDES := \
 	-Icpu/br25/audio_enc \
 	-Icpu/br25/audio_effect \
 	-Icpu/br25/localtws \
+	-Iinclude_lib/btstack \
 	-Iapps/common/usb \
 	-Iapps/common/usb/device \
 	-Iapps/common/usb/host \
@@ -198,6 +201,7 @@ INCLUDES := \
 	-Iapps/soundbox/smartbox/smartbox_setting/smartbox_misc_setting \
 	-Iapps/soundbox/smartbox/smartbox_setting_opt \
 	-Iapps/soundbox/smartbox/smartbox_update \
+	-Iapps/soundbox/smartbox/file_transfer \
 	-Iapps/soundbox/include/ui/color_led \
 	-I$(SYS_INC_DIR) \
 
@@ -231,6 +235,7 @@ c_SRC_FILES := \
 	apps/common/dev_manager/dev_manager.c \
 	apps/common/dev_manager/dev_reg.c \
 	apps/common/dev_manager/dev_update.c \
+	apps/common/device/bmp280/bmp280.c \
 	apps/common/device/detection.c \
 	apps/common/device/fm/bk1080/Bk1080.c \
 	apps/common/device/fm/fm_inside/fm_inside.c \
@@ -245,6 +250,9 @@ c_SRC_FILES := \
 	apps/common/device/gSensor/SC7A20.c \
 	apps/common/device/gSensor/da230.c \
 	apps/common/device/gSensor/gSensor_manage.c \
+	apps/common/device/gps/atk1218_bd.c \
+	apps/common/device/max30102/algorithm.c \
+	apps/common/device/max30102/max30102.c \
 	apps/common/device/nandflash/nandflash.c \
 	apps/common/device/norflash/norflash.c \
 	apps/common/fat_nor/nor_fs.c \
@@ -272,9 +280,16 @@ c_SRC_FILES := \
 	apps/common/music/music_player.c \
 	apps/common/rec_nor/nor_interface.c \
 	apps/common/rec_nor/nor_rec_fs.c \
-	apps/common/third_party_profile/ancs_client_demo/le_ancs_client.c \
 	apps/common/third_party_profile/common/3th_profile_api.c \
 	apps/common/third_party_profile/common/custom_cfg.c \
+	apps/common/third_party_profile/common/mic_rec.c \
+	apps/common/third_party_profile/interface/app_protocol_api.c \
+	apps/common/third_party_profile/interface/app_protocol_common.c \
+	apps/common/third_party_profile/interface/app_protocol_dma.c \
+	apps/common/third_party_profile/interface/app_protocol_gma.c \
+	apps/common/third_party_profile/interface/app_protocol_mma.c \
+	apps/common/third_party_profile/interface/app_protocol_ota.c \
+	apps/common/third_party_profile/interface/app_protocol_tme.c \
 	apps/common/third_party_profile/jieli/JL_rcsp/adv_app_setting/adv_bt_name_setting.c \
 	apps/common/third_party_profile/jieli/JL_rcsp/adv_app_setting/adv_key_setting.c \
 	apps/common/third_party_profile/jieli/JL_rcsp/adv_app_setting/adv_led_setting.c \
@@ -286,14 +301,26 @@ c_SRC_FILES := \
 	apps/common/third_party_profile/jieli/JL_rcsp/rcsp_updata/rcsp_adv_user_update.c \
 	apps/common/third_party_profile/jieli/hid_user.c \
 	apps/common/third_party_profile/jieli/le_client_demo.c \
+	apps/common/third_party_profile/jieli/multi_demo/le_multi_client.c \
+	apps/common/third_party_profile/jieli/multi_demo/le_multi_common.c \
+	apps/common/third_party_profile/jieli/multi_demo/le_multi_trans.c \
+	apps/common/third_party_profile/jieli/online_db/online_db_deal.c \
+	apps/common/third_party_profile/jieli/online_db/spp_online_db.c \
 	apps/common/third_party_profile/jieli/trans_data_demo/le_trans_data.c \
 	apps/common/third_party_profile/jieli/trans_data_demo/spp_trans_data.c \
 	apps/common/ui/lcd/lcd_ui_api.c \
+	apps/common/ui/lcd_simple/lcd_simple_api.c \
+	apps/common/ui/lcd_simple/ui.c \
+	apps/common/ui/lcd_simple/ui_mainmenu.c \
 	apps/common/ui/led7/led7_ui_api.c \
+	apps/common/update/norflash_ufw_update.c \
 	apps/common/update/norflash_update.c \
+	apps/common/update/testbox_update.c \
 	apps/common/update/uart_update.c \
 	apps/common/update/uart_update_master.c \
 	apps/common/update/update.c \
+	apps/common/update/update_tws_new.c \
+	apps/common/usb/device/cdc.c \
 	apps/common/usb/device/descriptor.c \
 	apps/common/usb/device/hid.c \
 	apps/common/usb/device/msd.c \
@@ -303,7 +330,12 @@ c_SRC_FILES := \
 	apps/common/usb/device/uac_stream.c \
 	apps/common/usb/device/usb_device.c \
 	apps/common/usb/device/user_setup.c \
+	apps/common/usb/host/adb.c \
+	apps/common/usb/host/aoa.c \
 	apps/common/usb/host/apple_mfi.c \
+	apps/common/usb/host/audio.c \
+	apps/common/usb/host/audio_demo.c \
+	apps/common/usb/host/hid.c \
 	apps/common/usb/host/usb_bulk_transfer.c \
 	apps/common/usb/host/usb_ctrl_transfer.c \
 	apps/common/usb/host/usb_host.c \
@@ -415,6 +447,9 @@ c_SRC_FILES := \
 	apps/soundbox/smartbox/config.c \
 	apps/soundbox/smartbox/event.c \
 	apps/soundbox/smartbox/feature.c \
+	apps/soundbox/smartbox/file_transfer/dev_format.c \
+	apps/soundbox/smartbox/file_transfer/file_delete.c \
+	apps/soundbox/smartbox/file_transfer/file_transfer.c \
 	apps/soundbox/smartbox/func_cmd/bt_func.c \
 	apps/soundbox/smartbox/func_cmd/fm_func.c \
 	apps/soundbox/smartbox/func_cmd/linein_func.c \
@@ -442,6 +477,7 @@ c_SRC_FILES := \
 	apps/soundbox/smartbox/smartbox_setting_opt/smartbox_adv_bluetooth.c \
 	apps/soundbox/smartbox/smartbox_setting_opt/smartbox_setting_opt.c \
 	apps/soundbox/smartbox/smartbox_setting_opt/smartbox_setting_sync.c \
+	apps/soundbox/smartbox/smartbox_task.c \
 	apps/soundbox/smartbox/smartbox_update/rcsp_ch_loader_download.c \
 	apps/soundbox/smartbox/smartbox_update/smartbox_update.c \
 	apps/soundbox/smartbox/smartbox_update/smartbox_update_tws.c \
@@ -460,6 +496,7 @@ c_SRC_FILES := \
 	apps/soundbox/task_manager/bt/bt_product_test.c \
 	apps/soundbox/task_manager/bt/bt_switch_fun.c \
 	apps/soundbox/task_manager/bt/bt_tws.c \
+	apps/soundbox/task_manager/bt/bt_vartual_fast_connect.c \
 	apps/soundbox/task_manager/bt/vol_sync.c \
 	apps/soundbox/task_manager/fm/fm.c \
 	apps/soundbox/task_manager/fm/fm_api.c \
@@ -476,12 +513,13 @@ c_SRC_FILES := \
 	apps/soundbox/task_manager/rtc/alarm_api.c \
 	apps/soundbox/task_manager/rtc/alarm_user.c \
 	apps/soundbox/task_manager/rtc/rtc.c \
-	apps/soundbox/task_manager/rtc/rtc_simulate.c \
+	apps/soundbox/task_manager/rtc/virtual_rtc.c \
 	apps/soundbox/task_manager/sleep/sleep.c \
 	apps/soundbox/task_manager/spdif/hdmi_cec_drv.c \
 	apps/soundbox/task_manager/spdif/spdif.c \
 	apps/soundbox/task_manager/task_key.c \
 	apps/soundbox/third_party_profile/ancs_client_demo/ancs_client_demo.c \
+	apps/soundbox/third_party_profile/app_protocol_deal.c \
 	apps/soundbox/third_party_profile/trans_data_demo/trans_data_demo.c \
 	apps/soundbox/ui/color_led/color_led_app.c \
 	apps/soundbox/ui/color_led/color_led_table.c \
@@ -491,10 +529,13 @@ c_SRC_FILES := \
 	apps/soundbox/ui/lcd/STYLE_02/clock_action.c \
 	apps/soundbox/ui/lcd/STYLE_02/file_brower.c \
 	apps/soundbox/ui/lcd/STYLE_02/fm_action.c \
+	apps/soundbox/ui/lcd/STYLE_02/linein_action.c \
 	apps/soundbox/ui/lcd/STYLE_02/music_action.c \
+	apps/soundbox/ui/lcd/STYLE_02/record_action.c \
 	apps/soundbox/ui/lcd/STYLE_02/system_action.c \
 	apps/soundbox/ui/lcd/lyrics_api.c \
 	apps/soundbox/ui/lcd/ui_sys_param_api.c \
+	apps/soundbox/ui/lcd_simple/my_demo.c \
 	apps/soundbox/ui/led/pwm_led_api.c \
 	apps/soundbox/ui/led/pwm_led_para_table.c \
 	apps/soundbox/ui/led7/ui_bt.c \
@@ -512,6 +553,7 @@ c_SRC_FILES := \
 	apps/soundbox/user_api/app_special_play_api.c \
 	apps/soundbox/user_api/app_status_api.c \
 	apps/soundbox/user_api/dev_multiplex_api.c \
+	apps/soundbox/user_api/product_info_api.c \
 	apps/soundbox/version.c \
 	cpu/br25/adc_api.c \
 	cpu/br25/audio_common/app_audio.c \
@@ -522,6 +564,7 @@ c_SRC_FILES := \
 	cpu/br25/audio_dec/audio_dec_file.c \
 	cpu/br25/audio_dec/audio_dec_fm.c \
 	cpu/br25/audio_dec/audio_dec_linein.c \
+	cpu/br25/audio_dec/audio_dec_midi_ctrl.c \
 	cpu/br25/audio_dec/audio_dec_midi_file.c \
 	cpu/br25/audio_dec/audio_dec_pc.c \
 	cpu/br25/audio_dec/audio_dec_record.c \
@@ -580,11 +623,11 @@ c_SRC_FILES := \
 	cpu/br25/ui_driver/led7/led7_driver.c \
 	cpu/br25/ui_driver/led7_timer.c \
 	cpu/br25/ui_driver/ui_common.c \
-	cpu/br25/usb_key.c \
 
 
 # 需要编译的 .S 文件
-S_SRC_FILES :=
+S_SRC_FILES := \
+	apps/soundbox/sdk_version.z.S \
 
 
 # 需要编译的 .s 文件
@@ -610,10 +653,9 @@ LFLAGS := \
 	--plugin-opt=-pi32v2-merge-max-offset=4096 \
 	--plugin-opt=-pi32v2-enable-simd=true \
 	--plugin-opt=mcpu=r3 \
-	--plugin-opt=-enable-movable-region=true \
-	--plugin-opt=-movable-region-section-prefix=movable.slot. \
 	--plugin-opt=-global-merge-on-const \
-	--plugin-opt=-inline-threshold=10 \
+	--plugin-opt=-inline-threshold=5 \
+	--plugin-opt=-inline-max-allocated-size=32 \
 	--plugin-opt=-inline-normal-into-special-section=true \
 	--plugin-opt=-dont-used-symbol-list=malloc,free,sprintf,printf,puts,putchar \
 	--plugin-opt=save-temps \
@@ -629,7 +671,7 @@ LFLAGS := \
 	include_lib/liba/br25/wtg_dec_lib.a \
 	include_lib/liba/br25/sbc_eng_lib.a \
 	include_lib/liba/br25/mp3tsy_dec_lib.a \
-	include_lib/liba/br25/wtg_dec_lib.a  \
+	include_lib/liba/br25/wtgv2_dec_lib.a \
 	include_lib/liba/br25/flac_dec_lib.a \
 	include_lib/liba/br25/ape_dec_lib.a \
 	include_lib/liba/br25/m4a_tws_lib.a \
@@ -642,6 +684,7 @@ LFLAGS := \
 	include_lib/liba/br25/libNoiseSuppress_pi32v2_OnChip.a \
 	include_lib/liba/br25/libSplittingFilter_pi32v2_OnChip.a \
 	include_lib/liba/br25/libDelayEstimate_pi32v2_OnChip.a \
+	include_lib/liba/br25/libSingleMicSystem_pi32v2_OnChip.a \
 	include_lib/liba/br25/compressor.a \
 	include_lib/liba/br25/crossover_coff.a \
 	include_lib/liba/br25/limiter.a \
@@ -661,6 +704,7 @@ LFLAGS := \
 	include_lib/liba/br25/pemafrow.a \
 	include_lib/liba/br25/lib_howlings_phf.a \
 	include_lib/liba/br25/lib_resample_cal.a \
+	include_lib/liba/br25/lib_resample_fast_cal.a \
 	include_lib/liba/br25/mp3_dec_lib.a \
 	include_lib/liba/br25/wma_dec_lib.a \
 	include_lib/liba/br25/wav_dec_lib.a \
@@ -673,11 +717,15 @@ LFLAGS := \
 	include_lib/liba/br25/aec.a \
 	include_lib/liba/br25/bt_hash_enc.a \
 	include_lib/liba/br25/rcsp_stack.a \
-	include_lib/liba/br25/lib_midi_dec.a \
 	include_lib/liba/br25/lib_usbaudio_plc.a \
 	include_lib/liba/br25/coeff_calculate.a \
 	include_lib/liba/br25/rms.a \
 	include_lib/liba/br25/SpectrumShow.a \
+	include_lib/liba/br25/gma_stack.a \
+	include_lib/liba/br25/dueros_stack.a \
+	include_lib/liba/br25/tme_stack.a \
+	include_lib/liba/br25/mma_stack.a \
+	include_lib/liba/br25/lib_midi_dec.a \
 	include_lib/liba/br25/btstack.a \
 	include_lib/liba/br25/btctrler.a \
 	include_lib/liba/br25/media.a \

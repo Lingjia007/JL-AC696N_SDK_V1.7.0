@@ -95,6 +95,7 @@ int linein_volume_set(u8 vol)
 static inline void __linein_way_analog_start()
 {
     app_audio_state_switch(__this->audio_state, get_max_sys_vol());//
+    app_audio_set_volume(__this->audio_state, __this->volume, 1);
     if (!app_audio_get_volume(__this->audio_state)) {
         audio_linein_mute(1);    //模拟输出时候，dac为0也有数据
     }
@@ -131,6 +132,7 @@ static inline void __linein_way_dac_analog_start()
     app_audio_state_switch(__this->audio_state, get_max_sys_vol());
 
     app_audio_set_volume(__this->audio_state, __this->volume, 1);
+
 
     if ((TCFG_LINEIN_LR_CH == AUDIO_LIN_DACL_CH) \
         || (TCFG_LINEIN_LR_CH == AUDIO_LIN_DACR_CH)) {
@@ -197,6 +199,7 @@ int linein_start(void)
     __this->volume = app_audio_get_volume(__this->audio_state);
     log_info("current sys vol:%d\n", __this->volume);
     __this->audio_state = APP_AUDIO_STATE_LINEIN;
+
     __linein_way_dac_analog_start();
     audio_dac_vol_mute_lock(1);
 #ifndef CONFIG_MEDIA_NEW_ENABLE
@@ -207,7 +210,7 @@ int linein_start(void)
 #endif
 
 #endif
-    __this->volume = app_audio_get_volume(APP_AUDIO_STATE_MUSIC);
+    __this->volume = app_audio_get_volume(__this->audio_state);
     __this->onoff = 1;
     UI_REFLASH_WINDOW(false);//刷新主页并且支持打断显示
     return true;
@@ -303,16 +306,20 @@ u8 linein_get_status(void)
 }
 
 
+
+
+/*
+   @note    在linein 情况下针对了某些情景进行了处理，设置音量需要使用独立接口
+*/
+
 void linein_tone_play_callback(void *priv, int flag) //模拟linein用数字音量调节播提示音要用这个回调
 {
-    printf("flag", flag);
-
     linein_volume_pp();
-
 
 }
 
-void linein_tone_play(u8 index, u8 preemption)   //模拟linein播提示音用这个接口
+
+void linein_tone_play(u8 index, u8 preemption)
 {
     if (preemption) { //抢断播放
         linein_volume_pp();
@@ -330,9 +337,11 @@ void linein_tone_play(u8 index, u8 preemption)   //模拟linein播提示音用�
 }
 
 
-/*
-   @note    在linein 情况下针对了某些情景进行了处理，设置音量需要使用独立接口
-*/
+
+
+
+
+
 
 void linein_key_vol_up()
 {

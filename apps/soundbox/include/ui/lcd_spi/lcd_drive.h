@@ -52,6 +52,7 @@ struct spi_lcd_init {
     void (*WriteComm)(u16 cmd);	// 写命令
     void (*WriteData)(u16 dat);	// 写数据
     void (*WriteMap)(char *map, int size);	// 写整个buf
+    void (*WritePAGE)(char *map, u8 page_star, u8 page_len);	// 写page
     void (*SetDrawArea)(int, int, int, int);
     void (*Reset)(void);
     void (*BackLightCtrl)(u8);
@@ -112,6 +113,7 @@ struct lcd_interface {
     void (*set_draw_area)(u16 xs, u16 xe, u16 ys, u16 ye);
     void (*clear_screen)(u16 color);
     int (*backlight_ctrl)(u8 on);
+    void (*draw_page)(u8 *buf, u8 page_star, u8 page_len);
 };
 
 extern struct lcd_interface lcd_interface_begin[];

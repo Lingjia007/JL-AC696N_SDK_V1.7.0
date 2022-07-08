@@ -253,6 +253,10 @@ static u16 get_wireless_voltage(void)
 static void wireless_100ms_run_app(void *priv)
 {
     if (sys_info.temperature_limit) {
+        if (sys_info.status[WIRELESS_DET] == STATUS_ONLINE) {
+            sys_info.status[WIRELESS_DET] = STATUS_OFFLINE;
+            app_chargebox_event_to_user(CHGBOX_EVENT_WIRELESS_OFFLINE);
+        }
         return;
     }
     //查看是否有数据需要发送
@@ -425,6 +429,8 @@ static bool wireless_send_pack_deal(void)
 void wireless_api_open(void)
 {
     if (sys_info.temperature_limit) {
+        sys_info.status[WIRELESS_DET] = STATUS_OFFLINE;
+        app_chargebox_event_to_user(CHGBOX_EVENT_WIRELESS_OFFLINE);
         return;
     }
 

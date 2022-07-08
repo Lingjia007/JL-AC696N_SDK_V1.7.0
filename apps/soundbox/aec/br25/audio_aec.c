@@ -1,13 +1,20 @@
+/*
+*********************************************************************
+*                  		Audio AEC APIs
+
+* Description:AEC用户调用接口
+* Note(s)    :ANS等级和AEC滤波器长度可根据实际需要进行配置
+*			  (1)CONST_ANS_MODE:ANS降噪等级配置
+*			  (2)AEC_TAIL_LENGTH:AEC滤波器长度配置
+*********************************************************************
+*/
 #include "system/includes.h"
 #include "app_config.h"
 #include "audio_config.h"
 #include "aec_user.h"
 #include "media/includes.h"
-#include "commproc.h"
-#include "application/audio_eq_drc_apply.h"
 #include "circular_buf.h"
 #include "clock_cfg.h"
-
 
 #define LOG_TAG_CONST       AEC_USER
 #define LOG_TAG             "[AEC_USER]"
@@ -19,50 +26,51 @@
 #include "debug.h"
 
 #define AEC_USER_MALLOC_ENABLE	1
+
+/*AEC_TOGGLE:AEC模块使能开关，Disable则数据完全不经过处理，AEC模块不占用资源*/
 #if (TCFG_AEC_ENABLE)
 #define AEC_TOGGLE			1
 #else
 #define AEC_TOGGLE			0
-#endif
+#endif/*TCFG_AEC_ENABLE*/
 
 #if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DONGLE)
 #undef AEC_TOGGLE
 #define AEC_TOGGLE			0
-#endif
+#endif/*AUDIO_OUTPUT_WAY_DONGLE*/
 
 #if (TCFG_EQ_ENABLE == 1)
+#include "application/audio_eq_drc_apply.h"
 #define AEC_DCCS_EN			1 /*mic去直流滤波eq*/
 #define AEC_UL_EQ_EN		1 /*mic 普通eq*/
 #else
 #define AEC_DCCS_EN			0
 #define AEC_UL_EQ_EN		0
-#endif
-
+#endif/*TCFG_EQ_ENABLE*/
 
 #ifdef CONFIG_FPGA_ENABLE
 const u8 CONST_AEC_ENABLE = 0;
 #else
 const u8 CONST_AEC_ENABLE = 1;
-#endif
+#endif/*CONFIG_FPGA_ENABLE*/
 
-/*ANS模式:0 or 1*/
-u8 CONST_ANS_MODE = 1;
-
-/*丢包修复使能*/
-const u8 CONST_PLC_ENABLE = 0;
-
-/*通话dac限幅器*/
-const int CONST_SOFT_LIMITER = 0;/*-12000 = -12dB,放大1000倍,(-24000参考)*/
-
-#if TCFG_AEC_SIMPLEX
-/*限幅器-噪声门限*/
-const int CONST_NOISE_LIMITER = 1;/*使能*/
-const u8 CONST_AEC_SIMPLEX = 1;
+#ifdef AUDIO_PCM_DEBUG
+/*AEC串口数据导出*/
+const u8 CONST_AEC_EXPORT = 1;
 #else
-/*限幅器-噪声门限*/
-const int CONST_NOISE_LIMITER = 0;/*使能*/
-const u8 CONST_AEC_SIMPLEX = 0;
-#endif
+const u8 CONST_AEC_EXPORT = 0;
+#endif/*AUDIO_PCM_DEBUG*/
+
+/*ANS等级:0 or 1,等级1比等级0多6k左右的ram*/
+const u8 CONST_ANS_MODE = 1;
+
+/*
+ *AEC复杂等级，等级越高，ram和mips越大，适应性越好
+ *回音路径不定/回音失真等情况才需要比较高的等级
+ *音箱建议使用等级:4
+ *耳机建议使用等级:2
+ */
+#define AEC_TAIL_LENGTH			4 /*range:2~10,default:4*/
 
 /*
  *延时估计使能
@@ -76,6 +84,12 @@ const u8 CONST_AEC_DLY_EST = 0;
 #endif
 
 //////////////////Simplex Parameters(单工调试参数)/////////////////////
+#if TCFG_AEC_SIMPLEX
+const u8 CONST_AEC_SIMPLEX = 1;
+#else
+const u8 CONST_AEC_SIMPLEX = 0;
+#endif/*TCFG_AEC_SIMPLEX*/
+
 /*单工连续清0的帧数*/
 #define AEC_SIMPLEX_TAIL 	15
 /*
@@ -83,34 +97,26 @@ const u8 CONST_AEC_DLY_EST = 0;
  *越小，回音限制得越好，同时也就越容易卡
  */
 #define AEC_SIMPLEX_THR		100000	/*default:260000*/
-
-/*
- *数据输出开头丢掉的数据包数
- */
-#define AEC_OUT_DUMP_PACKET		10
-
-/*
- *数据输出开头丢掉的数据包数
- */
-#define AEC_IN_DUMP_PACKET		1
+//////////////////////////= EDN =//////////////////////////////////////
 
 //////////////////AEC Parameters(通话回声调试参数)/////////////////////
 
 /*aec mode select:AEC_MODE_REDUCE or AEC_MODE_ADVANCE */
 #define AEC_MODULE_BIT		AEC_MODE_ADVANCE
 
-/*NLP parameters*/
-#define NLP_AGGRESS_FACTOR	4.f	/*range:0~35*/
-#define NLP_SUPPRESS_FACTOR	5.f	/*range:0~10*/
-
-
 //////////////////////////= EDN =//////////////////////////////////////
 
-/*
- *复用lmp rx buf(一般通话的时候复用)
- */
+/*数据输出开头丢掉的数据包数*/
+#define AEC_OUT_DUMP_PACKET		10
 
-//rx_buf概率产生碎片，导致alloc失败，因此默认配0
+/**数据输出开头丢掉的数据包数*/
+#define AEC_IN_DUMP_PACKET		1
+
+extern struct adc_platform_data adc_data;
+
+/*复用lmp rx buf(一般通话的时候复用)
+ *rx_buf概率产生碎片，导致alloc失败，因此默认配0
+ */
 #define MALLOC_MULTIPLEX_EN	    0
 extern void *lmp_malloc(int);
 extern void lmp_free(void *);
@@ -171,33 +177,27 @@ void aec_param_dump(struct aec_s_attr *param)
     log_info("=================END=======================\n");
 }
 
-void aec_cfg_fill(AEC_CONFIG *cfg)
-{
-}
-
 struct audio_aec_hdl {
-    u8 start;
-    u8 inbuf_clear_cnt;
-    u8 output_fade_in;
-    u8 output_fade_in_gain;
+    u8 start;					//aec模块状态
+    u8 inbuf_clear_cnt;			//aec输入数据丢掉
+    u8 output_fade_in;			//aec输出淡入使能
+    u8 output_fade_in_gain;		//aec输出淡入增益
 #if AEC_UL_EQ_EN
-    struct audio_eq *ul_eq;
-    /* struct hw_eq_ch ul_eq_ch; */
-#endif
+    struct audio_eq *ul_eq;		//上行数据eq处理
+#endif/*AEC_UL_EQ_EN*/
 #if AEC_DCCS_EN
-    struct audio_eq *dccs_eq;
-    /* struct hw_eq_ch dccs_eq_ch; */
-#endif
-    u16 dump_packet;/*前面如果有杂音，丢掉几包*/
-    u8 output_buf[1000];
+    struct audio_eq *dccs_eq;	//省电容mic去直流滤波
+#endif/*AEC_DCCS_EN*/
+    u16 dump_packet;			//前面如果有杂音，丢掉几包
+    u8 output_buf[1000];		//aec数据输出缓存
     cbuffer_t output_cbuf;
-    struct aec_s_attr attr;
+    struct aec_s_attr attr;		//aec模块参数属性
 };
 #if AEC_USER_MALLOC_ENABLE
 struct audio_aec_hdl *aec_hdl = NULL;
 #else
 struct audio_aec_hdl aec_handle;
-#endif
+#endif/*AEC_USER_MALLOC_ENABLE*/
 
 void audio_aec_ref_start(u8 en)
 {
@@ -246,7 +246,16 @@ static int ul_eq_output(void *priv, void *data, u32 len)
 }
 #endif/*AEC_UL_EQ_EN*/
 
-
+/*
+*********************************************************************
+*                  Audio AEC Process_Probe
+* Description: AEC模块数据前处理回调
+* Arguments  : data 数据地址
+*			   len	数据长度
+* Return	 : 0 成功 其他 失败
+* Note(s)    : 在源数据经过AEC模块前，可以增加自定义处理
+*********************************************************************
+*/
 static int audio_aec_probe(s16 *data, u16 len)
 {
 #if AEC_DCCS_EN
@@ -257,6 +266,16 @@ static int audio_aec_probe(s16 *data, u16 len)
     return 0;
 }
 
+/*
+*********************************************************************
+*                  Audio AEC Process_Post
+* Description: AEC模块数据后处理回调
+* Arguments  : data 数据地址
+*			   len	数据长度
+* Return	 : 0 成功 其他 失败
+* Note(s)    : 在数据处理完毕，可以增加自定义后处理
+*********************************************************************
+*/
 static int audio_aec_post(s16 *data, u16 len)
 {
 #if AEC_UL_EQ_EN
@@ -267,6 +286,16 @@ static int audio_aec_post(s16 *data, u16 len)
     return 0;
 }
 
+/*
+*********************************************************************
+*                  Audio AEC Output Handle
+* Description: AEC模块数据输出回调
+* Arguments  : data 输出数据地址
+*			   len	输出数据长度
+* Return	 : 数据输出消耗长度
+* Note(s)    : None.
+*********************************************************************
+*/
 extern void esco_enc_resume(void);
 static int audio_aec_output(s16 *data, u16 len)
 {
@@ -304,6 +333,16 @@ static int audio_aec_output(s16 *data, u16 len)
     return wlen;
 }
 
+/*
+*********************************************************************
+*                  Audio AEC Output Read
+* Description: 读取aec模块的输出数据
+* Arguments  : buf  读取数据存放地址
+*			   len	读取数据长度
+* Return	 : 数据读取长度
+* Note(s)    : None.
+*********************************************************************
+*/
 int audio_aec_output_read(s16 *buf, u16 len)
 {
     //printf("rlen:%d-%d\n",len,aec_hdl.output_cbuf.data_len);
@@ -321,6 +360,16 @@ int audio_aec_output_read(s16 *buf, u16 len)
     return rlen;
 }
 
+/*
+*********************************************************************
+*                  Audio AEC Parameters
+* Description: AEC模块配置参数
+* Arguments  : p	参数指针
+* Return	 : None.
+* Note(s)    : 读取配置文件成功，则使用配置文件的参数配置，否则使用默
+*			   认参数配置
+*********************************************************************
+*/
 static void audio_aec_param_read_config(struct aec_s_attr *p)
 {
     AEC_CONFIG cfg;
@@ -362,12 +411,18 @@ static void audio_aec_param_read_config(struct aec_s_attr *p)
     }
 }
 
-extern struct adc_platform_data adc_data;
 /*
- *enablebit >= 0:使用enablebit设置aec模块使能
- * 			其他:使用读配置
- *out_hdl: 自定义回调函数，NULL则用默认回调
- */
+*********************************************************************
+*                  Audio AEC Open
+* Description: 初始化AEC模块
+* Arguments  : sr 			采样率(8000/16000)
+*			   enablebit	使能模块(AEC/NLP/AGC/ANS...)
+*			   out_hdl		自定义回调函数，NULL则用默认的回调
+* Return	 : 0 成功 其他 失败
+* Note(s)    : 该接口是对audio_aec_init的扩展，支持自定义使能模块以及
+*			   数据输出回调函数
+*********************************************************************
+*/
 int audio_aec_open(u16 sample_rate, s16 enablebit, int (*out_hdl)(s16 *data, u16 len))
 {
     struct aec_s_attr *aec_param;
@@ -401,6 +456,7 @@ int audio_aec_open(u16 sample_rate, s16 enablebit, int (*out_hdl)(s16 *data, u16
     aec_param->ul_eq_en = 1;
     aec_param->packet_dump = 50;/*0~255(u8)*/
 
+    /*AGC*/
     aec_param->AGC_NDT_fade_in_step = 1.3f;
     aec_param->AGC_NDT_fade_out_step = 0.9f;
     aec_param->AGC_DT_fade_in_step = 1.3f;
@@ -425,18 +481,14 @@ int audio_aec_open(u16 sample_rate, s16 enablebit, int (*out_hdl)(s16 *data, u16
     aec_param->ES_Unconverge_OverDrive = aec_param->ES_MinSuppress;
 
     /*ANS*/
-    aec_param->ANS_mode = 1;
+    aec_param->ANS_mode = CONST_ANS_MODE;
     aec_param->ANS_AggressFactor = 1.25f;	/*范围：1~2,动态调整,越大越强(1.25f)*/
     aec_param->ANS_MinSuppress = 0.04f;	/*范围：0~1,静态定死最小调整,越小越强(0.09f)*/
     aec_param->ANS_NoiseLevel = 2.2e4f;
 
-#if TCFG_AEC_SIMPLEX
-    aec_param->wn_en = 1;
-#else
     aec_param->wn_en = 0;
-#endif
+    aec_param->aec_tail_length = AEC_TAIL_LENGTH;
     aec_param->wn_gain = 331;
-    //aec_param->EchoSupressRateThr = 0.05f;/*范围：0.01f~0.05f*/
     aec_param->SimplexTail = AEC_SIMPLEX_TAIL;
     aec_param->SimplexThr = AEC_SIMPLEX_THR;
 #if ((AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_FM) || (TCFG_AEC_SIMPLEX))
@@ -458,6 +510,7 @@ int audio_aec_open(u16 sample_rate, s16 enablebit, int (*out_hdl)(s16 *data, u16
     }
 
 #if TCFG_AEC_SIMPLEX
+    aec_param->wn_en = 1;
     aec_param->EnableBit = AEC_MODE_SIMPLEX;
     if (sample_rate == 8000) {
         aec_param->wideband = 0;
@@ -496,9 +549,6 @@ int audio_aec_open(u16 sample_rate, s16 enablebit, int (*out_hdl)(s16 *data, u16
 
 #if AEC_UL_EQ_EN
     if (aec_param->ul_eq_en) {
-        /* memset(&aec_hdl->ul_eq, 0, sizeof(struct audio_eq)); */
-        /* memset(&aec_hdl->ul_eq_ch, 0, sizeof(struct hw_eq_ch)); */
-        /* aec_hdl->ul_eq.eq_ch = &aec_hdl->ul_eq_ch; */
         struct audio_eq_param ul_eq_param = {0};
         ul_eq_param.sr = sample_rate;
         ul_eq_param.channels = 1;
@@ -509,19 +559,11 @@ int audio_aec_open(u16 sample_rate, s16 enablebit, int (*out_hdl)(s16 *data, u16
         ul_eq_param.cb = aec_ul_eq_filter;
         ul_eq_param.eq_name = aec_eq_mode;
         aec_hdl->ul_eq = audio_dec_eq_open(&ul_eq_param);
-        /* audio_eq_open(&aec_hdl->ul_eq, &ul_eq_param); */
-        /* audio_eq_set_samplerate(&aec_hdl->ul_eq, sample_rate); */
-        /* audio_eq_set_output_handle(&aec_hdl->ul_eq, ul_eq_output, NULL); */
-        /* audio_eq_start(&aec_hdl->ul_eq); */
     }
 #endif/*AEC_UL_EQ_EN*/
 
 #if AEC_DCCS_EN
     if (adc_data.mic_capless) {
-        /* memset(&aec_hdl->dccs_eq, 0, sizeof(struct audio_eq)); */
-        /* memset(&aec_hdl->dccs_eq_ch, 0, sizeof(struct hw_eq_ch)); */
-
-        /* .eq_ch = &aec_hdl->dccs_eq_ch; */
         struct audio_eq_param dccs_eq_param = {0};
         dccs_eq_param.sr = sample_rate;
         dccs_eq_param.channels = 1;
@@ -531,10 +573,6 @@ int audio_aec_open(u16 sample_rate, s16 enablebit, int (*out_hdl)(s16 *data, u16
         dccs_eq_param.max_nsection = EQ_SECTION_MAX;
         dccs_eq_param.cb = aec_dccs_eq_filter;
         aec_hdl->dccs_eq = audio_dec_eq_open(&dccs_eq_param);
-        /* audio_eq_open(&aec_hdl->dccs_eq, &dccs_eq_param); */
-        /* audio_eq_set_samplerate(&aec_hdl->dccs_eq, sample_rate); */
-        /* audio_eq_set_output_handle(&aec_hdl->dccs_eq, dccs_eq_output, NULL); */
-        /* audio_eq_start(&aec_hdl->dccs_eq); */
     }
 #endif/*AEC_DCCS_EN*/
 
@@ -543,15 +581,34 @@ int audio_aec_open(u16 sample_rate, s16 enablebit, int (*out_hdl)(s16 *data, u16
     //aec_param_dump(aec_param);
 
 #if AEC_TOGGLE
-    aec_init(aec_param);
+    aec_open(aec_param);
 #endif
     return 0;
 }
+
+/*
+*********************************************************************
+*                  Audio AEC Init
+* Description: 初始化AEC模块
+* Arguments  : sr 采样率(8000/16000)
+* Return	 : 0 成功 其他 失败
+* Note(s)    : None.
+*********************************************************************
+*/
 int audio_aec_init(u16 sample_rate)
 {
     return audio_aec_open(sample_rate, -1, NULL);
 }
 
+/*
+*********************************************************************
+*                  Audio AEC Close
+* Description: 关闭AEC模块
+* Arguments  : None.
+* Return	 : None.
+* Note(s)    : None.
+*********************************************************************
+*/
 void audio_aec_close(void)
 {
     printf("audio_aec_close\n");
@@ -583,7 +640,7 @@ void audio_aec_close(void)
 #endif/*TCFG_AEC_SIMPLEX*/
 
 #if AEC_TOGGLE
-        aec_exit();
+        aec_close();
 #endif/*AEC_TOGGLE*/
 #if AEC_DCCS_EN
         if (aec_hdl->dccs_eq) {
@@ -605,6 +662,16 @@ void audio_aec_close(void)
     printf("audio_aec_close ok\n");
 }
 
+/*
+*********************************************************************
+*                  Audio AEC Input
+* Description: AEC源数据输入
+* Arguments  : buf	输入源数据地址
+*			   len	输入源数据长度
+* Return	 : None.
+* Note(s)    : 输入一帧数据，唤醒一次运行任务处理数据，默认帧长256点
+*********************************************************************
+*/
 void audio_aec_inbuf(s16 *buf, u16 len)
 {
     if (aec_hdl && aec_hdl->start) {
@@ -613,7 +680,7 @@ void audio_aec_inbuf(s16 *buf, u16 len)
             aec_hdl->inbuf_clear_cnt--;
             memset(buf, 0, len);
         }
-        int ret = aec_fill_in_data(buf, len);
+        int ret = aec_in_data(buf, len);
         if (ret == -1) {
 #if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DAC)
             /* log_info("fill dac data\n");
@@ -631,143 +698,26 @@ void audio_aec_inbuf(s16 *buf, u16 len)
     }
 }
 
+/*
+*********************************************************************
+*                  Audio AEC Reference
+* Description: AEC模块参考数据输入
+* Arguments  : buf	输入参考数据地址
+*			   len	输入参考数据长度
+* Return	 : None.
+* Note(s)    : 声卡设备是DAC，默认不用外部提供参考数据
+*********************************************************************
+*/
 void audio_aec_refbuf(s16 *buf, u16 len)
 {
     if (aec_hdl && aec_hdl->start) {
 #if AEC_TOGGLE
-        aec_fill_ref_data(buf, len);
+        aec_ref_data(buf, len);
 #endif/*AEC_TOGGLE*/
     }
-}
-
-int audio_aec_refbuf_data_len()
-{
-    if (aec_hdl && aec_hdl->start) {
-#if AEC_TOGGLE
-        //aec_ref_total_len();
-        //aec_ref_data_len();
-#endif/*AEC_TOGGLE*/
-    }
-    return 0;
 }
 
 /* void aec_estimate_dump(int DlyEst)
 {
 	printf("DlyEst:%d\n",DlyEst);
 } */
-/********************************************************
- *
- *		aec parameters debug online
- *
- *******************************************************/
-#if AEC_DEBUG_ONLINE
-#include "string.h"
-#include "asm/crc16.h"
-#include "app_main.h"
-
-enum {
-    AEC_MIC_AGAIN	= 0u,
-    AEC_DAC_AGAIN		,
-    AEC_NDT_MAX_GAIN	,
-    AEC_NDT_MIN_GAIN	,
-    AEC_NDT_FADE_SPEED	,
-    AEC_NEAREND_THR		,
-    AEC_NLP_AGGRESS		,
-    AEC_NLP_SUPPRESS	,
-    AEC_MODE			,/*0:disable,1:REDUCE,2:ADVANCE*/
-    AEC_UL_EQ	   	,    /*0:disable,1:enable*/
-};
-
-struct _AEC_ONLINE {
-    char tag[4];/*AEC:0x41 0x45 0x43 0x00	*/
-    u16 crc;	/*crc = crc16(len+cmd+data)	*/
-    u16 len;	/*data length				*/
-    u16 cmd;	/*cmd index					*/
-    s32 data;	/*cmd value					*/
-} __attribute__((packed));
-typedef struct _AEC_ONLINE AEC_ONLINE;
-AEC_ONLINE aec_online;
-
-void aec_param_deal(u16 cmd, s32 data)
-{
-    //log_info(">>>>aec cmd:%d \t data:%d\n", cmd, data);
-    switch (cmd) {
-    case AEC_MIC_AGAIN:
-        app_var.aec_mic_gain = (u16)data;
-        log_info("aec_mic:%d\n", app_var.aec_mic_gain);
-        break;
-    case AEC_DAC_AGAIN:
-        app_var.aec_dac_gain = (u16)data;
-        log_info("aec_dac:%d\n", app_var.aec_dac_gain);
-        break;
-    case AEC_NDT_MAX_GAIN:
-        aec_param.AGC_max_gain = (u16)data;
-        log_info("aec_max_gain:%d\n", aec_param.AGC_max_gain);
-        break;
-    case AEC_NDT_MIN_GAIN:
-        aec_param.AGC_min_gain = (u16)data;
-        log_info("aec_min_gain:%d\n", aec_param.AGC_min_gain);
-        break;
-    case AEC_NDT_FADE_SPEED:
-        aec_param.AGC_fade = (u16)data;
-        log_info("aec_fade_speed:%d\n", aec_param.AGC_fade);
-        break;
-    case AEC_NEAREND_THR:
-        aec_param.AGC_threshold = (u16)data;
-        log_info("aec_neadend_thr:%d\n", aec_param.AGC_threshold);
-        break;
-    case AEC_NLP_AGGRESS:
-        memcpy(&aec_param.ES_AggressFactor, &data, sizeof(float));
-        aec_param.ES_AggressFactor = -aec_param.ES_AggressFactor;
-        log_info("Aggress:%d\n", (int)aec_param.ES_AggressFactor);
-        break;
-    case AEC_NLP_SUPPRESS:
-        //memcpy(&aec_param.ES_MinSuppress, &data, sizeof(float));
-        //log_info("Suppress:%d\n", (int)aec_param.ES_MinSuppress);
-        break;
-    case AEC_MODE:	/*0:disable,1:REDUCE,2:ADVANCE*/
-        if (data == 0) {
-            log_info("aec_mode:OFF\n");
-            aec_param.toggle = 0;
-        } else if (data == 1) {
-            log_info("aec_mode:REDUCE\n");
-            aec_param.toggle = 1;
-            aec_param.EnableBit = AEC_MODE_REDUCE;
-        } else if (data == 2) {
-            log_info("aec_mode:ADVANCE\n");
-            aec_param.toggle = 1;
-            aec_param.EnableBit = AEC_MODE_ADVANCE;
-        }
-        break;
-    case AEC_UL_EQ:
-        aec_param.ul_eq_en = (u8)data;
-        log_info("aec_ul_eq:%d\n", aec_param.ul_eq_en);
-        break;
-    default:
-        log_info("unknown AEC cmd\n");
-        break;
-    }
-}
-
-#include "tone_player.h"
-s8 aec_debug_online(void *buf, u16 size)
-{
-    log_info("AEC_rx:%d\n", size);
-    log_info_hexdump(buf, size);
-    memcpy(&aec_online, buf, sizeof(AEC_ONLINE));
-    if (strcmp(aec_online.tag, "AEC") == 0) {
-        if (aec_online.crc == CRC16(&aec_online.len, aec_online.len + sizeof(aec_online.len)))	{
-            log_info("aec_online OK\n");
-            aec_param_deal(aec_online.cmd, aec_online.data);
-            tone_play_by_path(tone_table[IDEX_TONE_NORMAL], 1);
-            return 0;
-        } else {
-            log_info("aec_online ERROR\n");
-            return -1;
-        }
-    } else {
-        log_info("unknown data\n");
-        return -1;
-    }
-}
-#endif

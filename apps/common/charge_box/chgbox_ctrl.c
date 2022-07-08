@@ -121,6 +121,49 @@ static void chargebox_temp_protect_timeout(void *priv)
 }
 
 /*------------------------------------------------------------------------------------*/
+/**@brief    通过IO状态判断输出是否短路
+   @param    无
+   @return   0:没有发送消息, 1:初次触发短路/过流保护发送消息
+   @note     在开启升压输出前调用
+*/
+/*------------------------------------------------------------------------------------*/
+u8 chargebox_check_output_short(void)
+{
+    if (sys_info.current_limit) {
+        return 0;
+    }
+    gpio_set_pull_up(TCFG_CHARGEBOX_L_PORT, 1);
+    gpio_set_pull_up(TCFG_CHARGEBOX_R_PORT, 1);
+    gpio_direction_input(TCFG_CHARGEBOX_L_PORT);
+    gpio_direction_input(TCFG_CHARGEBOX_R_PORT);
+    if ((gpio_read(TCFG_CHARGEBOX_L_PORT) == 0) || (gpio_read(TCFG_CHARGEBOX_R_PORT) == 0)) {
+        log_error("gpio status err, mabe short, L:%d, R:%d!\n", gpio_read(TCFG_CHARGEBOX_L_PORT), gpio_read(TCFG_CHARGEBOX_R_PORT));
+        sys_info.current_limit = 1;
+        app_chargebox_event_to_user(CHGBOX_EVENT_ENTER_CURRENT_PROTECT);
+        return 1;
+    }
+    return 0;
+}
+
+/*------------------------------------------------------------------------------------*/
+/**@brief    充电过程中短路触发的保护唤醒时调用
+   @param    无
+   @return   无
+   @note     在唤醒中断里面调用
+*/
+/*------------------------------------------------------------------------------------*/
+void chargebox_set_output_short(void)
+{
+    if (sys_info.current_limit) {
+        return;
+    }
+    chargeIc_boost_ctrl(0);//关闭升压
+    chargeIc_pwr_ctrl(0);//关闭充电开关
+    sys_info.current_limit = 1;
+    app_chargebox_event_to_user(CHGBOX_EVENT_ENTER_CURRENT_PROTECT);
+}
+
+/*------------------------------------------------------------------------------------*/
 /**@brief    充电舱公共消息处理接口
    @param    无
    @return   无
@@ -166,10 +209,17 @@ static int chargebox_common_event_handler(struct chargebox_event *e)
         //恢复给耳机充电
         if (sys_info.charge) {
             os_mutex_pend(&power_mutex, 0);
-            chargeIc_boost_ctrl(1);
-            chargebox_api_shutdown_port(EAR_L);
-            chargebox_api_shutdown_port(EAR_R);
-            chargeIc_pwr_ctrl(1);
+            u8 msg_flag = chargebox_check_output_short();
+            if (sys_info.current_limit) {
+                chargeIc_boost_ctrl(1);
+                chargebox_api_shutdown_port(EAR_L);
+                chargebox_api_shutdown_port(EAR_R);
+                chargeIc_pwr_ctrl(1);
+            } else if (msg_flag == 0) {
+                sys_info.force_charge = 0;
+                sys_info.earfull  = 1;
+                app_chargebox_event_to_user(CHGBOX_EVENT_EAR_FULL);//让进入休眠
+            }
             os_mutex_post(&power_mutex);
             if (temp_protect_timer) {
                 sys_timer_del(temp_protect_timer);
@@ -183,12 +233,10 @@ static int chargebox_common_event_handler(struct chargebox_event *e)
         break;
 #endif
     case CHGBOX_EVENT_USB_IN:
-#if TCFG_CURRENT_LIMIT_ENABLE
         if (sys_info.current_limit) {
             sys_info.current_limit = 0;
             app_chargebox_event_to_user(CHGBOX_EVENT_EXIT_CURRENT_PROTECT);
         }
-#endif
         //判断当前无线充是否在线，在线不响应
         if ((sys_info.status[WIRELESS_DET] == STATUS_OFFLINE) && (app_get_curr_task() != APP_PC_TASK)) {
 #if TCFG_USB_KEY_UPDATE_ENABLE
@@ -251,6 +299,7 @@ static void charge_app_lid_close_deal(void)
         } else {
             sys_info.lid_cnt = 0;
             ear_power_check_time = 0;
+            u8 msg_flag = chargebox_check_output_short();
             if (sys_info.current_limit == 0) {
                 sys_info.charge = 1;//发完盒盖命令再开升压
                 //先关闭IO,在打开开关输出5V
@@ -269,7 +318,7 @@ static void charge_app_lid_close_deal(void)
                 if (ear_info.online[EAR_L] && ear_info.online[EAR_R]) {
                     sys_info.force_charge = 0;
                 }
-            } else {
+            } else if (msg_flag == 0) {
                 //电流异常进入耳机关机流程
                 sys_info.force_charge = 0;
                 sys_info.earfull  = 1;
@@ -572,7 +621,6 @@ static int charge_chargebox_event_handler(struct chargebox_event *e)
         chgbox_ui_update_status(UI_MODE_CHARGE, CHGBOX_UI_LOCAL_FULL);
         charge_app_check_enable_auto_shutdown();
         break;
-#if TCFG_CURRENT_LIMIT_ENABLE
     case CHGBOX_EVENT_ENTER_CURRENT_PROTECT:
         log_info("CHGBOX_EVENT_OVER_CURRENT");
         chargeIc_pwr_ctrl(0);//关闭充电开关
@@ -593,7 +641,6 @@ static int charge_chargebox_event_handler(struct chargebox_event *e)
         sys_info.force_charge = CHGBOX_FORCE_CHARGE_TIMES;
         sys_auto_shutdown_disable();
         break;
-#endif
     }
     return 0;
 }

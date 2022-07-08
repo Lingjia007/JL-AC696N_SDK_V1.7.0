@@ -50,6 +50,7 @@
 #include "tone_player.h"
 #include "dac.h"
 #include "audio_recorder_mix.h"
+#include "bt_vartual_fast_connect.h"
 
 
 #define LOG_TAG_CONST        BT
@@ -282,6 +283,11 @@ int bt_wait_connect_and_phone_connect_switch(void *p)
     }
 
     log_debug("connect_switch: %d, %d\n", (int)p, bt_user_priv_var.auto_connection_counter);
+
+    if (bt_user_priv_var.auto_connection_timer) {
+        sys_timeout_del(bt_user_priv_var.auto_connection_timer);
+        bt_user_priv_var.auto_connection_timer = 0;
+    }
 
     if (bt_user_priv_var.auto_connection_counter <= 0) {
         bt_user_priv_var.auto_connection_timer = 0;
@@ -698,6 +704,15 @@ void bt_check_enter_sniff()
    @note
 */
 /*----------------------------------------------------------------------------*/
+bool bt_is_sniff_close(void)
+{
+#if TCFG_BT_SNIFF_ENABLE
+    return (bt_user_priv_var.sniff_timer == 0);
+#else
+    return 0;
+#endif
+}
+
 void sys_auto_sniff_controle(u8 enable, u8 *addr)
 {
 #if (TCFG_BT_SNIFF_ENABLE == 0)
@@ -1109,6 +1124,8 @@ void  bt_status_init_ok(struct bt_event *bt)
 #else
 #if TCFG_USER_TWS_ENABLE
     bt_tws_poweron();
+#elif TCFG_VIRTUAL_FAST_CONNECT_FOR_EMITTER
+    bt_virtual_fast_connect_poweron(BT_RECEIVER_EN);
 #else
     bt_wait_connect_and_phone_connect_switch(0);
 #endif
@@ -1134,7 +1151,10 @@ void bt_status_init_ok_background(struct bt_event *bt)
     extern u8 emitter_search_result(char *name, u8 name_len, u8 * addr, u32 dev_class, char rssi);
     inquiry_result_handle_register(emitter_search_result);
 
-    bt_user_priv_var.emitter_or_receiver = BT_EMITTER_EN;
+    extern void emitter_or_receiver_switch(u8 flag);
+    emitter_or_receiver_switch(BT_EMITTER_EN);
+
+    /* bt_user_priv_var.emitter_or_receiver = BT_EMITTER_EN; */
     return;
 #endif
 }
@@ -1186,7 +1206,12 @@ void bt_status_connect(struct bt_event *bt)
 
 #if (TCFG_BD_NUM == 2)
     if (get_current_poweron_memory_search_index(NULL) == 0) {
+#if USER_SUPPORT_DUAL_A2DP_SOURCE
+        extern void bt_emitter_dev_search();
+        bt_emitter_dev_search();
+#else
         bt_wait_phone_connect_control(1);
+#endif
     }
 #endif
 
@@ -1308,7 +1333,11 @@ void bt_status_disconnect(struct bt_event *bt)
 #endif
     /* UI_MSG_POST("bt_status:n=%4", 0); */
 #if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT)
-    bt_emitter_stu_set(0);
+#if USER_SUPPORT_DUAL_A2DP_SOURCE
+    bt_emitter_stu_set(bt->args, 0);
+#else
+    bt_emitter_stu_set(NULL, 0);
+#endif
 #endif
 
     bt_set_led_status(STATUS_BT_DISCONN);
@@ -1578,6 +1607,40 @@ void bt_status_inband_ringtone(struct bt_event *bt)
 }
 
 /*----------------------------------------------------------------------------*/
+/**@brief  蓝牙停止正在播放的模式提示音
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+#if (TCFG_DEC2TWS_ENABLE)
+void bt_mode_stop_other_mode_tone(void)
+{
+    log_i("bt_mode_stop_other_mode_tone \n");
+#if (TCFG_APP_MUSIC_EN)
+    tone_play_stop_by_path(tone_table[IDEX_TONE_MUSIC]);
+    tone_play_stop_by_path(tone_table[IDEX_TONE_SD]);
+    tone_play_stop_by_path(tone_table[IDEX_TONE_UDISK]);
+#endif
+#if (TCFG_APP_LINEIN_EN)
+    tone_play_stop_by_path(tone_table[IDEX_TONE_LINEIN]);
+#endif
+#if (TCFG_APP_FM_EN)
+    tone_play_stop_by_path(tone_table[IDEX_TONE_FM]);
+#endif
+#if (TCFG_APP_PC_EN)
+    tone_play_stop_by_path(tone_table[IDEX_TONE_PC]);
+#endif
+#if (TCFG_APP_RTC_EN)
+    tone_play_stop_by_path(tone_table[IDEX_TONE_RTC]);
+#endif
+#if (TCFG_APP_RECORD_EN)
+    tone_play_stop_by_path(tone_table[IDEX_TONE_RECORD]);
+#endif
+}
+#endif
+
+/*----------------------------------------------------------------------------*/
 /**@brief  蓝牙status 手机高级音频开始播放
    @param
    @return
@@ -1604,6 +1667,8 @@ void bt_status_a2dp_media_start(struct bt_event *bt)
         os_time_dly(2);
         localtws_dec_close(1);
     }
+    // 停止其他模式提示音
+    bt_mode_stop_other_mode_tone();
 #endif
     a2dp_dec_open(bt->value);
 }
@@ -1674,6 +1739,8 @@ void bt_status_sco_change(struct bt_event *bt)
         if (localtws_dec_close(1)) {
             bt_a2dp_drop_frame(NULL);
         }
+        // 停止其他模式提示音
+        bt_mode_stop_other_mode_tone();
 #endif
 
 #if TCFG_USER_TWS_ENABLE
@@ -1806,7 +1873,16 @@ void bt_status_conn_a2dp_ch(struct bt_event *bt)
         /* if (bt->value && (music_player_get_play_status() == FILE_DEC_STATUS_PLAY)) { */
         /*     emitter_open(1); */
         /* } */
+
+#if USER_SUPPORT_DUAL_A2DP_SOURCE
+        if (get_total_connect_dev() == 2) {
+            __emitter_send_media_toggle(bt->args, 1);
+        } else {
+            app_task_put_key_msg(KEY_BT_EMITTER_SW, 0);
+        }
+#else
         app_task_put_key_msg(KEY_BT_EMITTER_SW, 0);
+#endif
     }
 #endif
 }
@@ -1915,44 +1991,75 @@ void bt_status_avrcp_income_opid(struct bt_event *bt)
 u8 bt_hci_event_filter(struct bt_event *bt)
 {
     if (bt->event == HCI_EVENT_VENDOR_REMOTE_TEST) {
-        if (0 == bt->value) {
+        if (VENDOR_TEST_DISCONNECTED == bt->value) {
+#if TCFG_TEST_BOX_ENABLE
+            if (chargestore_get_testbox_status()) {
+                if (get_remote_test_flag()) {
+                    chargestore_clear_connect_status();
+                }
+            }
+#endif
             set_remote_test_flag(0);
-            /* log_debug("clear_test_box_flag"); */
+            log_info("clear_test_box_flag");
+            cpu_reset();
             return 0;
         } else {
 
 #if TCFG_USER_BLE_ENABLE
+#if (CONFIG_BT_MODE == BT_NORMAL)
             //1:edr con;2:ble con;
-            if (1 == bt->value) {
+            if (VENDOR_TEST_LEGACY_CONNECTED_BY_BT_CLASSIC == bt->value) {
                 extern void bt_ble_adv_enable(u8 enable);
                 bt_ble_adv_enable(0);
             }
 #endif
-
+#endif
 #if TCFG_USER_TWS_ENABLE
-            bt_tws_poweroff();
-#endif
-        }
-    }
-
-    if ((bt->event != HCI_EVENT_CONNECTION_COMPLETE) ||
-        ((bt->event == HCI_EVENT_CONNECTION_COMPLETE) && (bt->value != ERROR_CODE_SUCCESS))) {
-#if TCFG_TEST_BOX_ENABLE
-        if (chargestore_get_testbox_status()) {
-            if (get_remote_test_flag()) {
-                chargestore_clear_connect_status();
+            if (VENDOR_TEST_CONNECTED_WITH_TWS != bt->value) {
+                bt_tws_poweroff();
             }
-            //return 0;
-        }
 #endif
-        if (get_remote_test_flag() \
-            && !(HCI_EVENT_DISCONNECTION_COMPLETE == bt->event) \
-            && !(HCI_EVENT_VENDOR_REMOTE_TEST == bt->event) \
-            && !get_total_connect_dev()) {
-            log_info("cpu reset\n");
-            cpu_reset();
         }
     }
+    /*     if (bt->event == HCI_EVENT_VENDOR_REMOTE_TEST) { */
+    /*         if (0 == bt->value) { */
+    /*             set_remote_test_flag(0); */
+    /*             #<{(| log_debug("clear_test_box_flag"); |)}># */
+    /*             return 0; */
+    /*         } else { */
+    /*  */
+    /* #if TCFG_USER_BLE_ENABLE */
+    /*             //1:edr con;2:ble con; */
+    /*             if (1 == bt->value) { */
+    /*                 extern void bt_ble_adv_enable(u8 enable); */
+    /*                 bt_ble_adv_enable(0); */
+    /*             } */
+    /* #endif */
+    /*  */
+    /* #if TCFG_USER_TWS_ENABLE */
+    /*             bt_tws_poweroff(); */
+    /* #endif */
+    /*         } */
+    /*     } */
+
+    /*     if ((bt->event != HCI_EVENT_CONNECTION_COMPLETE) || */
+    /*         ((bt->event == HCI_EVENT_CONNECTION_COMPLETE) && (bt->value != ERROR_CODE_SUCCESS))) { */
+    /* #if TCFG_TEST_BOX_ENABLE */
+    /*         if (chargestore_get_testbox_status()) { */
+    /*             if (get_remote_test_flag()) { */
+    /*                 chargestore_clear_connect_status(); */
+    /*             } */
+    /*             //return 0; */
+    /*         } */
+    /* #endif */
+    /*         #<{(| if (get_remote_test_flag() \ |)}># */
+    /*         #<{(|     && !(HCI_EVENT_DISCONNECTION_COMPLETE == bt->event) \ |)}># */
+    /*         #<{(|     && !(HCI_EVENT_VENDOR_REMOTE_TEST == bt->event) \ |)}># */
+    /*         #<{(|     && !get_total_connect_dev()) { |)}># */
+    /*         #<{(|     log_info("cpu reset\n"); |)}># */
+    /*         #<{(|     cpu_reset(); |)}># */
+    /*         #<{(| } |)}># */
+    /*     } */
     if (__this->bt_close_bredr) {
         return 0;
     }
@@ -2075,7 +2182,7 @@ void bt_hci_event_disconnect(struct bt_event *bt)
     if (bt->value == ERROR_CODE_CONNECTION_TIMEOUT) {
         bt_tws_phone_connect_timeout();
     } else {
-        bt_tws_phone_disconnected();
+        bt_and_tws_phone_disconnected();
     }
 #else
     if (bt_user_priv_var.emitter_or_receiver != BT_EMITTER_EN) {

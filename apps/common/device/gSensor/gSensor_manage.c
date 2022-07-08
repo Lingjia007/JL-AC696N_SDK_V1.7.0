@@ -87,6 +87,16 @@ void gSensor_int_io_detect(void *priv)
     }
 }
 
+axis_info_t accel_data[32];
+void gSensor_read_data()
+{
+    if (!gpio_read(platform_data->gSensor_int_io)) {
+        gSensor_hdl->gravity_sensor_ctl(READ_GSENSOR_DATA, accel_data);
+        for (u8 i = 0; i < 32; i++) {
+            printf("cnt:%2d   x:%5d   y:%5d   z:%5d\n", i, accel_data[i].x, accel_data[i].y, accel_data[i].z);
+        }
+    }
+}
 u8 gravity_sensor_command(u8 w_chip_id, u8 register_address, u8 function_command)
 {
     u8 ret = 1;
@@ -193,18 +203,19 @@ int gravity_sensor_init(void *_data)
         return retval;
     }
 
-    gpio_set_pull_up(platform_data->gSensor_int_io, 0);
-    gpio_set_pull_down(platform_data->gSensor_int_io, 0);
-    gpio_set_direction(platform_data->gSensor_int_io, 1);
-    gpio_set_die(platform_data->gSensor_int_io, 1);
-
-
     if (gSensor_hdl->gravity_sensor_init()) {
         log_e(">>>>gSensor_Int ERROR\n");
     } else {
         log_info(">>>>gSensor_Int SUCC\n");
         gSensor_info->init_flag  = 1;
-        sys_s_hi_timer_add(NULL, gSensor_int_io_detect, 2); //2ms
+        if (platform_data->gSensor_int_io != -1) {
+            gpio_set_pull_up(platform_data->gSensor_int_io, 0);
+            gpio_set_pull_down(platform_data->gSensor_int_io, 0);
+            gpio_set_direction(platform_data->gSensor_int_io, 1);
+            gpio_set_die(platform_data->gSensor_int_io, 1);
+            sys_s_hi_timer_add(NULL, gSensor_int_io_detect, 2); //2ms
+            sys_s_hi_timer_add(NULL, gSensor_read_data, 2000); //2s
+        }
     }
     return 0;
 }

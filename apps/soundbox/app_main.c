@@ -13,6 +13,7 @@
 #include "bt.h"
 #include "soundcard/peripheral.h"
 #include "audio.h"
+#include "vm.h"
 
 
 #define LOG_TAG_CONST       APP
@@ -88,8 +89,14 @@ void app_task_loop()
             log_info("APP_SLEEP_TASK \n");
             app_sleep_task();
             break;
+        case APP_SMARTBOX_ACTION_TASK:
+            log_info("APP_SMARTBOX_ACTION_TASK \n");
+            app_smartbox_task();
+            break;
         }
         app_task_clear_key_msg();//清理按键消息
+        //检查整理VM
+        vm_check_all(0);
     }
 }
 

@@ -44,6 +44,7 @@ struct _usb_mic_hdl {
 };
 
 static struct _usb_mic_hdl *usb_mic_hdl = NULL;
+#if TCFG_USB_MIC_ECHO_ENABLE
 ECHO_PARM_SET usbmic_echo_parm_default = {
     .delay = 200,				//回声的延时时间 0-300ms
     .decayval = 50,				// 0-70%
@@ -56,7 +57,7 @@ EF_REVERB_FIX_PARM usbmic_echo_fix_parm_default = {
     .sr = MIC_EFFECT_SAMPLERATE,		////采样率
     .max_ms = 200,				////所需要的最大延时，影响 need_buf 大小
 };
-
+#endif
 static int usb_audio_mic_sync(u32 data_size)
 {
 #if 0

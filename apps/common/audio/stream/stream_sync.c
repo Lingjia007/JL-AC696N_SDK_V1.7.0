@@ -25,6 +25,7 @@ static int stream_sync_output_handler(void *hdl, void *buf, int len)
     stream->out_buf = buf;
     stream->out_points = 0;
     stream->out_total = len / 2;
+
     return 0;
 }
 
@@ -32,12 +33,7 @@ static int stream_sync_output_handler(void *hdl, void *buf, int len)
 static int stream_sync_run(struct __stream_sync *stream, s16 *data, int len)
 {
     int data_size = stream->cb.get_size(stream->cb.priv);
-    if (!stream->sync.start) {
-        if (data_size < stream->sync.begin_size) {
-            return 0;
-        }
-        stream->sync.start = 1;
-    }
+    stream->sync.start = 1;
     audio_buf_sync_adjust(&stream->sync, data_size);
     return audio_src_resample_write(stream->sync.src_sync, data, len);
 }
@@ -167,6 +163,7 @@ struct __stream_sync *stream_sync_open(struct stream_sync_info *info, u8 always)
 
     stream->entry.data_process_len = stream_sync_output_data_process_len;
     stream->entry.data_handler = stream_sync_data_handler;
+    r_f_printf("stream_sync_open ok !!!!!\n");
 
     return stream;
 }

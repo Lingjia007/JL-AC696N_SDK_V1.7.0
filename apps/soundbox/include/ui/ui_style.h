@@ -53,5 +53,20 @@
 #define ID_WINDOW_IDLE         UI_IDLE_MENU_MAIN
 #endif
 
+#if(CONFIG_UI_STYLE == STYLE_UI_SIMPLE)//lcd 去架构
+#define ID_WINDOW_BT           (0)
+#define ID_WINDOW_FM           (0)
+#define ID_WINDOW_CLOCK        (0)
+#define ID_WINDOW_MUSIC        (0)
+#define ID_WINDOW_LINEIN       (0)
+#define ID_WINDOW_PC           (0)
+#define ID_WINDOW_REC          (0)
+#define ID_WINDOW_POWER_ON     (0)
+#define ID_WINDOW_POWER_OFF    (0)
+#define ID_WINDOW_SPDIF        (0)
+#define ID_WINDOW_IDLE         (0)
+#endif
+
+
 
 #endif

@@ -71,6 +71,7 @@ static u16 battery_value_tab[BAT_AVE_COUNTS];
 static volatile u16 cur_bat_volt = 0;//当前充电盒子的电量
 static volatile u8 battery_detect_skip = 0;//在USB插拔期间电压不稳定,不采集电压
 static volatile u8 detect_init_ok;
+static u16 cur_ear_curr, ear_static_current;//耳机端充电电流检测静态值
 
 extern void delay_2ms(int cnt);
 extern u8 get_cur_total_ad_ch(void);
@@ -311,8 +312,7 @@ static void ldo_detect_func(void *priv)
 {
     static u16 ldo_on_detect_cnt = 0;
     static u16 ldo_off_detect_cnt = 0;
-    /* u32 ldo_voltage = adc_get_voltage(TCFG_CHG_LDO_DET_AD_CH) * 23 / 13; */
-    u32 ldo_voltage = adc_get_voltage(TCFG_CHG_LDO_DET_AD_CH) * 2;
+    u32 ldo_voltage = adc_get_voltage(TCFG_CHG_LDO_DET_AD_CH) * 23 / 13;
     if (ldo_voltage >= LDO_SUCC_VOLTAGE) {
         ldo_on_detect_cnt++;
         if (ldo_on_detect_cnt >= LDO_DET_ON_TIME) {
@@ -442,6 +442,12 @@ static void ear_current_detect_func(void *priv)
         return;
     }
     ear_current = ear_current / current_cnt;
+    if (ear_current > ear_static_current) {
+        ear_current = ear_current - ear_static_current;
+    } else {
+        ear_current = 0;
+    }
+    cur_ear_curr = ear_current;
     if (ear_current > CHARGE_CURRENT_LIMIT) {
         sys_info.current_limit = 1;
         app_chargebox_event_to_user(CHGBOX_EVENT_ENTER_CURRENT_PROTECT);
@@ -469,6 +475,7 @@ static void ear_current_detect_start(void *priv)
 
 void ear_current_detect_enable(u8 en)
 {
+    cur_ear_curr = 0;
     if (en == 0) {
         if (current_det_slow_timer) {
             sys_timer_del(current_det_slow_timer);
@@ -568,6 +575,20 @@ u16 get_vbat_voltage(void)
     }
 }
 
+
+/*------------------------------------------------------------------------------------*/
+/**@brief    获取当前给耳机充电的充电电流
+   @param    无
+   @return   电流mA
+   @note
+*/
+/*------------------------------------------------------------------------------------*/
+u16 get_ear_current(void)
+{
+    return cur_ear_curr;
+}
+
+
 /*------------------------------------------------------------------------------------*/
 /**@brief    充电舱检测初始化
    @param    无
@@ -586,6 +607,7 @@ void chargebox_det_init(void)
     u16 val;
     u32 volt_sum = 0;
     u32 ntc_sum = 0;
+    u32 curr_sum = 0;
     u8 total_ad_ch = 0;
 
     sys_info.localfull = 0;
@@ -717,8 +739,13 @@ void chargebox_det_init(void)
         log_info("Volt:%d", val);
 
 #if TCFG_TEMPERATURE_ENABLE
-        val += adc_get_value(TCFG_CHARGE_TEMP_AD_CH);
+        val = adc_get_value(TCFG_CHARGE_TEMP_AD_CH);
         ntc_sum += val;
+#endif
+
+#if TCFG_CURRENT_LIMIT_ENABLE
+        val = adc_get_value(TCFG_CURRENT_DET_AD_CH) * 1000 / CHARGE_CURRENT_RES;
+        curr_sum += val;
 #endif
     }
 
@@ -732,6 +759,11 @@ void chargebox_det_init(void)
             }
         }
     }
+
+#if TCFG_CURRENT_LIMIT_ENABLE
+    ear_static_current = curr_sum / 5;
+    log_info("ear_static_current: %d mA\n", ear_static_current);
+#endif
 
 #if TCFG_TEMPERATURE_ENABLE
     u32 ntc_res, adc_avg;
@@ -753,7 +785,9 @@ void chargebox_det_init(void)
     usb_detect_init();
     hall_detect_init();
     usb_charge_full_detect_init();
+#if TCFG_LDO_DET_ENABLE
     ldo_detect_init();
+#endif
 #if TCFG_TEMPERATURE_ENABLE
     charge_temperatue_detect_init();
 #endif

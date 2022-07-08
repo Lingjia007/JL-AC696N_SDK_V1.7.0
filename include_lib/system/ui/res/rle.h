@@ -14,6 +14,6 @@ struct rle_line {
     u16 len[0];
 };
 
-int Rle_Decode(u8 *inbuf, int inSize, u8 *outbuf, int onuBufSize, int offset, int len);
+int Rle_Decode(u8 *inbuf, int inSize, u8 *outbuf, int onuBufSize, int offset, int len, int pixel_size);
 
 #endif

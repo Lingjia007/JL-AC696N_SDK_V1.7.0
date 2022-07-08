@@ -88,6 +88,8 @@ enum RCSP_MSG_T {
     MSG_JL_REBOOT_DEV,
     MSG_JL_FIND_DEVICE_RESUME,
     MSG_JL_FIND_DEVICE_STOP,
+    MSG_JL_UPDATE_ANC_VOICE,
+    MSG_JL_UPDATE_ANC_VOICE_MAX_SYNC,
 };
 
 void JL_rcsp_event_to_user(u32 type, u8 event, u8 *msg, u8 size);

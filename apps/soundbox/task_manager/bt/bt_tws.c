@@ -106,6 +106,7 @@ struct tws_user_var {
     u32 connect_time;  // 回链手机时间计时
     u8  device_role;  //tws 记录那个是active device 活动设备，音源控制端
     u8 bt_task;   ///标志对箱在bt task情况，BIT(0):local  BIT(1):remote
+    u8 tws_switch_state;
 };
 
 struct tws_user_var  gtws;
@@ -142,6 +143,8 @@ u8 tws_detach_by_remove_key = 0;
 #define    TWS_REMOTE_OUT_BT()    (gtws.bt_task &=~BIT(1))
 
 static void connect_and_connectable_switch(void *_sw);
+static void long_time_connect_and_connectable_switch(void *_sw);
+static void long_time_connect_and_connectable_switch_with_pair(void *_sw);
 static void search_and_connectable_switch(void *_sw);
 static void bt_tws_connect_sibling(int timeout);
 
@@ -899,6 +902,18 @@ void bt_tws_connect_and_connectable_switch()
     if (tws_api_get_role() == TWS_ROLE_MASTER) {
         connect_and_connectable_switch(0);
     }
+
+}
+void bt_long_time_tws_connect_and_connectable_switch(u8 type)
+{
+    bt_tws_delete_pair_timer();
+
+    if (type) {
+        gtws.tws_switch_state = 0;
+        long_time_connect_and_connectable_switch_with_pair(0);
+    } else {
+        long_time_connect_and_connectable_switch(0);
+    }
 }
 
 
@@ -1121,7 +1136,6 @@ static void connect_and_connectable_switch(void *_sw)
 #endif
 
 
-
     log_info("switch: %d, state = %x, %d\n", sw, gtws.state,
              bt_user_priv_var.auto_connection_counter);
 
@@ -1183,7 +1197,77 @@ static void connect_and_connectable_switch(void *_sw)
     gtws.pair_timer = sys_timeout_add((void *)sw, connect_and_connectable_switch, timeout);
 
 }
+static void long_time_connect_and_connectable_switch(void *_sw)
+{
+    int sw = (int)_sw;
 
+    gtws.pair_timer = 0;
+
+    log_info("long_time_switch: %d, state = %x, %d\n", sw, gtws.state,
+             bt_user_priv_var.auto_connection_counter);
+
+    int timeout = 0;
+    timeout = 1000 + (rand32() % 4 + 1) * 500;
+
+    bt_close_tws_wait_pair();
+    bt_close_phone_wait_pair();
+    bt_close_tws_conn();
+
+    if (sw) {
+        bt_open_tws_wait_pair();
+    } else {
+        user_send_cmd_prepare(USER_CTRL_WRITE_SCAN_ENABLE, 0, NULL);
+        user_send_cmd_prepare(USER_CTRL_WRITE_CONN_ENABLE, 0, NULL);
+    }
+
+    if (++sw > 1) {
+        sw = 0;
+    }
+
+    gtws.pair_timer = sys_timeout_add((void *)sw, long_time_connect_and_connectable_switch, timeout);
+
+}
+
+static void long_time_connect_and_connectable_switch_with_pair(void *_sw)
+{
+    int sw = (int)_sw;
+
+    gtws.pair_timer = 0;
+
+    log_info("pair_long_time_switch: %d, tws_switch_state = %x, %d\n", sw, gtws.tws_switch_state,
+             bt_user_priv_var.auto_connection_counter);
+
+    int timeout = 0;
+    timeout = 1000 + (rand32() % 4 + 1) * 500;
+
+    bt_close_tws_wait_pair();
+    bt_close_phone_wait_pair();
+    bt_close_tws_conn();
+
+    if (sw) {
+        if (gtws.tws_switch_state) {
+            tws_creat_connection();
+        } else {
+            bt_tws_delete_pair_timer();
+            tws_open_tws_wait_pair(bt_get_tws_device_indicate(NULL), bt_get_local_name());
+        }
+
+        if (++gtws.tws_switch_state > 1) {
+            gtws.tws_switch_state = 0;
+        }
+
+    } else {
+        user_send_cmd_prepare(USER_CTRL_WRITE_SCAN_ENABLE, 0, NULL);
+        user_send_cmd_prepare(USER_CTRL_WRITE_CONN_ENABLE, 0, NULL);
+    }
+
+    if (++sw > 1) {
+        sw = 0;
+    }
+
+    gtws.pair_timer = sys_timeout_add((void *)sw, long_time_connect_and_connectable_switch_with_pair, timeout);
+
+}
 
 #if CONFIG_TWS_DISCONN_NO_RECONN
 static void connect_and_connectable_switch_by_noreconn(void *_sw)
@@ -1472,7 +1556,7 @@ int bt_tws_poweron()
     tws_api_pair_all_way(1);
 #endif
 
-    __set_sbc_cap_bitpool(38);
+    /* __set_sbc_cap_bitpool(38); */
 
 
 #if (TCFG_BLE_DEMO_SELECT == DEF_BLE_DEMO_ADV)
@@ -1666,6 +1750,35 @@ void bt_tws_phone_disconnected()
     }
 }
 
+void bt_long_time_tws_phone_disconnected(u8 type)
+{
+    gtws.state &= ~BT_TWS_PHONE_CONNECTED;
+
+    y_printf("**** bt_tws_phone_disconnected: %x\n", gtws.state);
+
+    sys_auto_shut_down_enable();
+
+    bt_user_priv_var.auto_connection_counter = 0;
+    if (!(gtws.state & BT_TWS_SIBLING_CONNECTED)) {
+        bt_long_time_tws_connect_and_connectable_switch(type);
+    }
+}
+
+
+void bt_and_tws_phone_disconnected()
+{
+#ifdef TWS_PHONE_LONG_TIME_DISCONNECTED
+    if (gtws.state & BT_TWS_UNPAIRED) {
+        bt_long_time_tws_phone_disconnected(0);
+    } else {
+        bt_long_time_tws_phone_disconnected(1);
+    }
+#else
+    bt_tws_phone_disconnected();
+#endif
+}
+
+
 /*----------------------------------------------------------------------------*/
 /**@brief    蓝牙tws 回链手机超时
    @param    无
@@ -1814,7 +1927,7 @@ void tws_page_scan_deal_by_esco(u8 esco_flag)
    @note
 */
 /*----------------------------------------------------------------------------*/
-static void bt_tws_remove_pairs()
+void bt_tws_remove_pairs()
 {
     u8 mac_addr[6];
     char channel = 'U';
@@ -2508,7 +2621,7 @@ void tws_event_phone_link_detach(struct bt_event *evt)
     int reason = evt->args[2];
 #if TCFG_TEST_BOX_ENABLE
     if (chargestore_get_testbox_status()) {
-        break;
+        return;
     }
 #endif
 
@@ -2925,6 +3038,7 @@ int tws_host_get_local_role()
 /*----------------------------------------------------------------------------*/
 int bt_tws_connction_status_event_handler(struct bt_event *evt)
 {
+    u8 ret = 0;
     u8 addr[4][6];
     int state;
     int pair_suss = 0;
@@ -2942,55 +3056,67 @@ int bt_tws_connction_status_event_handler(struct bt_event *evt)
     case TWS_EVENT_CONNECTED:
         log_info(" TWS_EVENT_CONNECTED \n");
         tws_event_connected(evt);
+        ret = 1;
         break;
     case TWS_EVENT_SEARCH_TIMEOUT:
         log_info(" TWS_EVENT_SEARCH_TIMEOUT \n");
         tws_event_search_timeout(evt);
+        ret = 1;
         break;
     case TWS_EVENT_CONNECTION_TIMEOUT:
         log_info(" TWS_EVENT_CONNECTION_TIMEOUT \n");
         tws_event_connection_timeout(evt);
+        ret = 1;
         break;
     case TWS_EVENT_CONNECTION_DETACH:
         log_info(" TWS_EVENT_CONNECTION_DETACH \n");
         tws_event_connection_detach(evt);
+        ret = 1;
         break;
     case TWS_EVENT_PHONE_LINK_DETACH:
         log_info(" TWS_EVENT_PHONE_LINK_DETACH \n");
         tws_event_phone_link_detach(evt);
+        ret = 1;
         break;
     case TWS_EVENT_REMOVE_PAIRS:
         log_info(" TWS_EVENT_REMOVE_PAIRS \n");
         tws_event_remove_pairs(evt);
+        ret = 1;
         break;
     case TWS_EVENT_SYNC_FUN_CMD:
         log_info(" TWS_EVENT_SYNC_FUN_CMD \n");
         tws_event_sync_fun_cmd(evt);
+        ret = 1;
         break;
     case TWS_EVENT_SYNC_FUN_TRANID:
         log_info(" TWS_EVENT_SYNC_FUN_TRANID \n");
         tws_event_sync_fun_tranid(evt);
+        ret = 1;
         break;
 #if (TCFG_DEC2TWS_ENABLE)
     case TWS_EVENT_LOCAL_MEDIA_START:
         log_info(" TWS_EVENT_LOCAL_MEDIA_START \n");
         tws_event_local_media_start(evt);
+        ret = 1;
         break;
     case TWS_EVENT_LOCAL_MEDIA_STOP:
         log_info(" TWS_EVENT_LOCAL_MEDIA_STOP \n");
         tws_event_local_media_stop(evt);
+        ret = 1;
         break;
 #endif
     case TWS_EVENT_ROLE_SWITCH:
         log_info(" TWS_EVENT_ROLE_SWITCH \n");
         tws_event_role_switch(evt);
+        ret = 1;
         break;
     case TWS_EVENT_ESCO_ADD_CONNECT:
         log_info(" TWS_EVENT_ESCO_ADD_CONNECT \n");
         tws_event_esco_add_connect(evt);
+        ret = 1;
         break;
     }
-    return 0;
+    return ret;
 }
 
 

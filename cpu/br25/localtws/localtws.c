@@ -19,6 +19,7 @@
 #include "audio_enc.h"
 #include "app_task.h"
 #include "bt/bt_tws.h"
+#include "bt/bt.h"
 
 #if TCFG_DEC2TWS_ENABLE
 
@@ -71,8 +72,19 @@ extern u8 is_tws_active_device(void);
 extern int tone_get_status();
 
 extern void localtws_decoder_resume_pre(void);
+static u8 tws_background_connected_flag = 0;
 
 ///////////////////////////////////////////////////////////////////////////////////
+
+void set_tws_background_connected_flag(u8 flag)
+{
+    tws_background_connected_flag = flag;
+}
+
+u8 get_tws_background_connected_flag()
+{
+    return tws_background_connected_flag;
+}
 
 /*----------------------------------------------------------------------------*/
 /**@brief    tws数据处理
@@ -227,6 +239,7 @@ int localtws_check_enable(void)
    @note
 */
 /*----------------------------------------------------------------------------*/
+#define __this 	(&app_bt_hdl)
 int localtws_bt_event_deal(struct bt_event *evt)
 {
     /* int state = tws_api_get_tws_state(); */
@@ -234,7 +247,9 @@ int localtws_bt_event_deal(struct bt_event *evt)
 
     switch (evt->event) {
     case TWS_EVENT_CONNECTED:
-        tws_api_sync_call_by_uuid('D', SYNC_CMD_BOX_INIT_EXIT_BT, 0);
+        __this->cmd_flag = 2;
+        tws_background_connected_flag = 1;
+        app_task_switch_to(APP_BT_TASK);
     case TWS_EVENT_CONNECTION_DETACH:
         if (g_localtws.dec_restart) {
             g_localtws.dec_restart();
@@ -317,7 +332,8 @@ static void localtws_mixer_open(struct localtws_enc_hdl *enc, struct audio_fmt *
 
     /*初始化mix_buf的长度*/
     audio_mixer_set_output_buf(&g_localtws.mixer, g_localtws.mixer_buf, LOCALTWS_MIXER_BUF_LEN);
-    audio_mixer_set_channel_num(&g_localtws.mixer, audio_output_channel_num());
+    /* audio_mixer_set_channel_num(&g_localtws.mixer, audio_output_channel_num()); */
+    audio_mixer_set_channel_num(&g_localtws.mixer, pfmt->channel);
 #ifdef CONFIG_MIXER_CYCLIC
     audio_mixer_set_min_len(&g_localtws.mixer, LOCALTWS_MIXER_BUF_LEN / 2);
 #endif
@@ -649,6 +665,15 @@ void localtws_decoder_pause(u8 pause)
     }
 #endif /*LOCALTWS_CHANGE_USE_BT_CMD*/
 }
+#else
+void set_tws_background_connected_flag(u8 flag)
+{
 
+}
+
+u8 get_tws_background_connected_flag()
+{
+    return 0;
+}
 #endif /*(defined(TCFG_DEC2TWS_ENABLE) && (TCFG_DEC2TWS_ENABLE))*/
 

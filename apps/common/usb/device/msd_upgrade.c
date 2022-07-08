@@ -21,7 +21,7 @@ extern void hw_mmu_disable(void);
 extern void ram_protect_close(void);
 
 AT(.volatile_ram_code)
-static void go_mask_usb_updata()
+void go_mask_usb_updata()
 {
     local_irq_disable();
     ram_protect_close();
@@ -39,9 +39,9 @@ u32 _usb_bulk_rw_test(const struct usb_device_t *usb_device, struct usb_scsi_cbw
 
 u32 private_scsi_cmd(const struct usb_device_t *usb_device, struct usb_scsi_cbw *cbw)
 {
-    /* if(_usb_bulk_rw_test(usb_device,cbw)){ */
-    /*     return TRUE;                       */
-    /* }                                      */
+    /* if (_usb_bulk_rw_test(usb_device, cbw)) { */
+    /*     return TRUE;                          */
+    /* }                                         */
 
     switch (cbw->operationCode) {
 //////////////////////Boot Loader Custom CMD

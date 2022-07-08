@@ -8,6 +8,7 @@
 #include "smartbox/function.h"
 #include "browser/browser.h"
 #include "smartbox/cmd_user.h"
+#include "smartbox/smartbox_task.h"
 
 void smartbox_init(void);
 

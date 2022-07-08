@@ -4,8 +4,18 @@
 #include "system/includes.h"
 #include "asm/uart_dev.h"
 
-#define PCM_UART1_TX_PORT			IO_PORTP_00
+/*
+ *串口导出数据配置
+ *注意IO口设置不要和普通log输出uart冲突
+ */
+#define PCM_UART1_TX_PORT			IO_PORT_DP	/*数据导出发送IO*/
 #define PCM_UART1_RX_PORT			-1
+#define PCM_UART1_BAUDRATE			2000000		/*数据导出波特率,不用修改，和接收端设置一直*/
+
+#if ((TCFG_UART0_ENABLE == ENABLE_THIS_MOUDLE) && (PCM_UART1_TX_PORT == TCFG_UART0_TX_PORT))
+//IO口配置冲突，请检查修改
+#error "PCM_UART1_TX_PORT conflict with TCFG_UART0_TX_PORT"
+#endif/*PCM_UART1_TX_PORT*/
 
 
 static u8 uart_cbuf[32] __attribute__((aligned(4)));
@@ -112,7 +122,7 @@ void uartSendInit()
     u_arg.frame_length = 6;
     u_arg.rx_timeout = 100;
     u_arg.isr_cbfun = uart_isr_hook;
-    u_arg.baud = 2000000;
+    u_arg.baud = PCM_UART1_BAUDRATE;
     u_arg.is_9bit = 0;
 
 

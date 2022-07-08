@@ -3,16 +3,19 @@
 #include "printf.h"
 #include "usb/usb_config.h"
 #include "usb/device/usb_stack.h"
+
+#if TCFG_USB_SLAVE_AUDIO_ENABLE
 #include "usb/device/uac_audio.h"
 #include "uac_stream.h"
 #include "audio_config.h"
-#include "usb_config.h"
+
 #ifdef CONFIG_MEDIA_DEVELOP_ENABLE
 #include "audio_track.h"
 #endif
 
+
 #define LOG_TAG_CONST       USB
-#define LOG_TAG             "[USB]"
+#define LOG_TAG             "[UAC]"
 #define LOG_ERROR_ENABLE
 #define LOG_DEBUG_ENABLE
 #define LOG_INFO_ENABLE
@@ -20,7 +23,7 @@
 #define LOG_CLI_ENABLE
 #include "debug.h"
 
-
+#define     UAC_DEBUG_ECHO_MODE 0
 
 static volatile u8 speaker_stream_is_open = 0;
 struct uac_speaker_handle {
@@ -30,8 +33,10 @@ struct uac_speaker_handle {
     u8 alive;
     void *buffer;
     void *audio_track;
-    void (*rx_handler)(int, void *, int);
+    //void (*rx_handler)(int, void *, int);
 };
+
+static void (*uac_rx_handler)(int, void *, int) = NULL;
 
 #if (SOUNDCARD_ENABLE)
 #define UAC_BUFFER_SIZE     (4 * 1024)
@@ -44,7 +49,6 @@ struct uac_speaker_handle {
 static struct uac_speaker_handle *uac_speaker = NULL;
 
 #if USB_MALLOC_ENABLE
-
 #else
 static struct uac_speaker_handle uac_speaker_handle SEC(.uac_var);
 static u8 uac_rx_buffer[UAC_BUFFER_SIZE] ALIGNED(4) SEC(.uac_rx);
@@ -82,7 +86,6 @@ void uac_speaker_set_alive(u8 alive)
     local_irq_enable();
 }
 
-
 void uac_speaker_stream_buf_clear(void)
 {
     if (speaker_stream_is_open) {
@@ -92,9 +95,10 @@ void uac_speaker_stream_buf_clear(void)
 
 void set_uac_speaker_rx_handler(void *priv, void (*rx_handler)(int, void *, int))
 {
-    if (uac_speaker) {
-        uac_speaker->rx_handler = rx_handler;
-    }
+    uac_rx_handler = rx_handler;
+    /* if (uac_speaker) { */
+    /* uac_speaker->rx_handler = rx_handler; */
+    /* } */
 }
 
 int uac_speaker_stream_sample_rate(void)
@@ -126,20 +130,21 @@ void uac_speaker_stream_write(const u8 *obuf, u32 len)
 #endif
         int wlen = cbuf_write(&uac_speaker->cbuf, (void *)obuf, len);
         if (wlen != len) {
-            putchar('W');
+            //putchar('W');
         }
-        if (uac_speaker->rx_handler) {
-            if (uac_speaker->cbuf.data_len >= UAC_BUFFER_MAX) {
-                // 马上就要满了，赶紧取走
-                /*uac_speaker->need_resume = 1; //2020-12-22注:无需唤醒*/
-            }
+        //if (uac_speaker->rx_handler) {
+        if (uac_rx_handler) {
+            /* if (uac_speaker->cbuf.data_len >= UAC_BUFFER_MAX) { */
+            // 马上就要满了，赶紧取走
+            uac_speaker->need_resume = 1; //2020-12-22注:无需唤醒
+            /* } */
             if (uac_speaker->need_resume) {
                 uac_speaker->need_resume = 0;
-                uac_speaker->rx_handler(0, (void *)obuf, len);
+                uac_rx_handler(0, (void *)obuf, len);
+                //uac_speaker->rx_handler(0, (void *)obuf, len);
             }
         }
         uac_speaker->alive = 0;
-
     }
 }
 
@@ -208,7 +213,7 @@ void uac_speaker_stream_open(u32 samplerate, u32 ch)
     }
 
 
-    uac_speaker->rx_handler = NULL;
+    //uac_speaker->rx_handler = NULL;
 
     cbuf_init(&uac_speaker->cbuf, uac_speaker->buffer, UAC_BUFFER_SIZE);
     speaker_stream_is_open = 1;
@@ -218,7 +223,9 @@ void uac_speaker_stream_open(u32 samplerate, u32 ch)
     event.u.dev.event = USB_AUDIO_PLAY_OPEN;
     event.u.dev.value = (int)((ch << 24) | samplerate);
 
+#if !UAC_DEBUG_ECHO_MODE
     sys_event_notify(&event);
+#endif
 
     return;
 
@@ -259,7 +266,6 @@ void uac_speaker_stream_close()
 
 int uac_get_spk_vol()
 {
-#if USB_DEVICE_CLASS_CONFIG & AUDIO_CLASS
     int max_vol = get_max_sys_vol();
     int vol = app_audio_get_volume(APP_AUDIO_STATE_MUSIC);
     if (vol * 100 / max_vol < 100) {
@@ -267,7 +273,6 @@ int uac_get_spk_vol()
     } else {
         return 99;
     }
-#endif
     return 0;
 }
 static u32 mic_stream_is_open;
@@ -311,7 +316,7 @@ void uac_mute_volume(u32 type, u32 l_vol, u32 r_vol)
 }
 
 
-static int (*mic_tx_handler)(int, void *, int) SEC(.uac_rx);
+static int (*mic_tx_handler)(int, void *, int) = NULL;
 int uac_mic_stream_read(u8 *buf, u32 len)
 {
     if (mic_stream_is_open == 0) {
@@ -329,15 +334,16 @@ int uac_mic_stream_read(u8 *buf, u32 len)
     u16 *l_ch = (u16 *)buf;
     u16 *r_ch = (u16 *)buf;
     r_ch++;
-    for (int i = 0; i < len / 4; i++) {
+    for (int i = 0; i < len / 2; i++) {
         *l_ch = sin_48k[i];
         *r_ch = sin_48k[i];
-        l_ch += 2;
-        r_ch += 2;
+        l_ch += 1;
+        r_ch += 1;
     }
     return len;
-#elif   0
+#elif   UAC_DEBUG_ECHO_MODE
     uac_speaker_read(NULL, buf, len);
+#if MIC_CHANNEL == 2
     const s16 sin_48k[] = {
         0, 2139, 4240, 6270, 8192, 9974, 11585, 12998,
         14189, 15137, 15826, 16244, 16384, 16244, 15826, 15137,
@@ -352,6 +358,7 @@ int uac_mic_stream_read(u8 *buf, u32 len)
         *r_ch = sin_48k[i];
         r_ch += 2;
     }
+#endif
     return len;
 #else
     if (mic_tx_handler) {
@@ -367,6 +374,8 @@ int uac_mic_stream_read(u8 *buf, u32 len)
             buf[i * 3 + 2] = tmp_buf[i * 2 + 1];
         }
 #endif
+    } else {
+        putchar('N');
     }
     return 0;
 #endif
@@ -384,7 +393,7 @@ u32 uac_mic_stream_open(u32 samplerate, u32 frame_len, u32 ch)
         return 0;
     }
 
-    mic_tx_handler = NULL;
+    /* mic_tx_handler = NULL; */
     log_info("%s", __func__);
 
     struct sys_event event;
@@ -393,7 +402,10 @@ u32 uac_mic_stream_open(u32 samplerate, u32 frame_len, u32 ch)
     event.u.dev.event = USB_AUDIO_MIC_OPEN;
     event.u.dev.value = (int)((ch << 24) | samplerate);
     mic_stream_is_open = 1;
+
+#if !UAC_DEBUG_ECHO_MODE
     sys_event_notify(&event);
+#endif
     return 0;
 }
 
@@ -446,3 +458,4 @@ _WEAK_
 void audio_local_sample_track_close(void *c)
 {
 }
+#endif

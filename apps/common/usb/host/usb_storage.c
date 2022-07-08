@@ -16,6 +16,7 @@
 #include "usb_config.h"
 #include "app_config.h"
 
+#if TCFG_UDISK_ENABLE
 #define LOG_TAG_CONST       USB
 #define LOG_TAG             "[USB]"
 #define LOG_ERROR_ENABLE
@@ -36,7 +37,7 @@ const struct interface_ctrl udisk_ops = {
 };
 
 
-static struct mass_storage mass_stor ;//SEC(.usb_h_udisk);
+static struct mass_storage mass_stor = {0};//SEC(.usb_h_udisk);
 
 static const struct usb_interface_info udisk_inf = {
     .ctrl = (struct interface_ctrl *) &udisk_ops,
@@ -706,7 +707,449 @@ static int usb_stor_read_capacity(struct device *device)
     return ret;
 }
 
+static int _usb_stro_read_cbw_request(struct device *device, u32 num_lba, u32 lba)
+{
+    struct usb_host_device *host_dev = device_to_usbdev(device);
+    struct mass_storage *disk = host_device2disk(host_dev);
 
+    const u32 txmaxp = usb_stor_txmaxp(disk);
+    u32 rx_len = num_lba * 512;  //filesystem uses the fixed BLOCK_SIZE
+    u32 cur_lba = lba;
+    int ret = 0;
+
+    disk->dev_status = DEV_READ;
+    disk->suspend_cnt = 0;
+    usb_init_cbw(device, USB_DIR_IN, READ_10, rx_len);
+    disk->cbw.bCBWLength = 0xA;
+
+    cur_lba = cpu_to_be32(cur_lba);
+    memcpy(disk->cbw.lba, &cur_lba, sizeof(cur_lba));
+
+    disk->cbw.LengthH = HIBYTE(num_lba);
+    disk->cbw.LengthL = LOBYTE(num_lba);
+
+    //cbw
+    ret = usb_bulk_only_send(device,
+                             udisk_ep.host_epout,
+                             txmaxp,
+                             udisk_ep.target_epout,
+                             (u8 *)&disk->cbw,
+                             sizeof(struct usb_scsi_cbw));
+
+    if (ret < DEV_ERR_NONE) {
+        if (disk->dev_status != DEV_CLOSE) {
+            disk->dev_status = DEV_OPEN;
+        }
+        log_error("%s---%d", __func__, __LINE__);
+        return ret;
+    }
+    return num_lba;
+}
+static int _usb_stro_read_csw(struct device *device)
+{
+    struct usb_host_device *host_dev = device_to_usbdev(device);
+    struct mass_storage *disk = host_device2disk(host_dev);
+    const u32 rxmaxp = usb_stor_rxmaxp(disk);
+    int ret = 0;
+    ret = usb_bulk_only_receive(device,
+                                udisk_ep.host_epin,
+                                rxmaxp,
+                                udisk_ep.target_epin,
+                                (u8 *)&disk->csw,
+                                sizeof(struct usb_scsi_csw));
+
+    if (ret < DEV_ERR_NONE) {
+        log_error("%s:%d ret:%d\n", __func__, __LINE__, ret);
+    } else if (ret != sizeof(struct usb_scsi_csw)) {
+        ret = -DEV_ERR_UNKNOW;
+        log_error("%s:%d\n", __func__, __LINE__);
+    }
+    return ret;
+}
+
+static int _usb_stor_read_block_finish(struct device *device, u32 remain_len, u8 num_lba, void *pBuf)
+{
+    struct usb_host_device *host_dev = device_to_usbdev(device);
+    struct mass_storage *disk = host_device2disk(host_dev);
+    const u32 txmaxp = usb_stor_txmaxp(disk);
+    const u32 rxmaxp = usb_stor_rxmaxp(disk);
+    int ret = 0;
+    int len = num_lba * 512;
+    while (remain_len) {
+        //读完剩余的包,再开始下一次请求
+        ret = usb_bulk_only_receive(device,
+                                    udisk_ep.host_epin,
+                                    rxmaxp,
+                                    udisk_ep.target_epin,
+                                    pBuf,
+                                    len);
+        remain_len -= len;
+        if (remain_len == 0) {
+            //csw
+            ret = usb_bulk_only_receive(device,
+                                        udisk_ep.host_epin,
+                                        rxmaxp,
+                                        udisk_ep.target_epin,
+                                        (u8 *)&disk->csw,
+                                        sizeof(struct usb_scsi_csw));
+        }
+    }
+
+    return 0;
+}
+static int _usb_stor_read_big_block(struct device *device, u32 disk_block_size, void *pBuf, u8 num_lba, u32 lba)
+{
+    struct usb_host_device *host_dev = device_to_usbdev(device);
+    struct mass_storage *disk = host_device2disk(host_dev);
+    const u32 txmaxp = usb_stor_txmaxp(disk);
+    const u32 rxmaxp = usb_stor_rxmaxp(disk);
+    int ret = 0;
+    u32 rx_len = num_lba * 512;  //filesystem uses the fixed BLOCK_SIZE
+    u8 num_block =  disk_block_size / 512; //8
+    u8 req_offset = lba % num_block; //计算block数据偏移量
+    u8 send_cbw = 0;
+    if ((req_offset == 0)  || (lba <= disk->prev_lba) || ((lba - disk->prev_lba) > num_block) || (disk->remain_len == 0)) {
+        //sector 4k地址;或地址不连续时(地址小于上一次地址; 地址和上一次地址不属于同一个sector)
+        send_cbw = 1;
+    } else {
+        //地址连续
+        send_cbw = 0;
+    }
+    /* y_printf("lba===%d prev_lba=%d req_offset===%d cbw:%d %d %d\n", */
+    /* lba, disk->prev_lba, req_offset, send_cbw, disk_block_size,disk->remain_len); */
+    disk->prev_lba = lba;
+    lba = lba / num_block;
+
+    if (send_cbw) {
+        _usb_stor_read_block_finish(device, disk->remain_len, num_lba, pBuf); //确保读完剩余包 */
+        disk->remain_len = 0;
+        disk->dev_status = DEV_READ;
+        disk->suspend_cnt = 0;
+        usb_init_cbw(device, USB_DIR_IN, READ_10, disk_block_size / 512 * 512);
+        disk->cbw.bCBWLength = 0xA;
+
+        lba = cpu_to_be32(lba);
+        memcpy(disk->cbw.lba, &lba, sizeof(lba));
+
+        disk->cbw.LengthH = HIBYTE(num_lba);
+        disk->cbw.LengthL = LOBYTE(num_lba);
+        //cbw
+        //请求disk_block_size 大小数据
+        ret = usb_bulk_only_send(device,
+                                 udisk_ep.host_epout,
+                                 txmaxp,
+                                 udisk_ep.target_epout,
+                                 (u8 *)&disk->cbw,
+                                 sizeof(struct usb_scsi_cbw));
+
+        if (ret < DEV_ERR_NONE) {
+            log_error("%s:%d\n", __func__, __LINE__);
+            goto __exit;
+        }
+
+        disk->remain_len = disk_block_size;
+    } else {
+        req_offset = 0; //地址连续时,读一次data
+    }
+    //data
+    do {
+        //循环读取,直到读取到偏移量所在的数据为止
+        ret = usb_bulk_only_receive(device,
+                                    udisk_ep.host_epin,
+                                    rxmaxp,
+                                    udisk_ep.target_epin,
+                                    pBuf,
+                                    rx_len);
+        if (ret < DEV_ERR_NONE) {
+            log_error("%s:%d\n", __func__, __LINE__);
+            goto __exit;
+        }
+        disk->remain_len -= rx_len;
+
+    } while (req_offset--);
+
+    if (!disk->remain_len) { //读完data,需要读csw
+        //csw
+        ret = usb_bulk_only_receive(device,
+                                    udisk_ep.host_epin,
+                                    rxmaxp,
+                                    udisk_ep.target_epin,
+                                    (u8 *)&disk->csw,
+                                    sizeof(struct usb_scsi_csw));
+
+        if (ret < DEV_ERR_NONE) {
+            log_error("%s:%d\n", __func__, __LINE__);
+            goto __exit;
+        } else if (ret != sizeof(struct usb_scsi_csw)) {
+            ret = -DEV_ERR_UNKNOW;
+            log_error("%s:%d\n", __func__, __LINE__);
+            goto __exit;
+        }
+    }
+
+    disk->dev_status = DEV_OPEN;
+    return num_lba;
+__exit:
+    if (disk->dev_status != DEV_CLOSE) {
+        disk->dev_status = DEV_OPEN;
+    }
+    log_error("%s---%d", __func__, __LINE__);
+    return 0;
+}
+
+int _usb_stor_async_wait_sem(struct usb_host_device *host_dev)
+{
+    int ret = 0;
+#if UDISK_READ_512_ASYNC_ENABLE
+    if (get_async_mode() == BULK_ASYNC_MODE_SEM_PEND) {
+        set_async_mode(BULK_ASYNC_MODE_EXIT);
+        ret = usb_sem_pend(host_dev, 100);
+        if (ret) {
+            r_printf("usb async ret timeout %d", ret);
+            return -DEV_ERR_TIMEOUT;
+        }
+    }
+#endif
+    return ret;
+}
+#if UDISK_READ_BIGBLOCK_ASYNC_ENABLE
+static int _usb_stro_read_async(struct device *device, void *pBuf, u32 num_lba, u32 lba)
+{
+    struct usb_host_device *host_dev = device_to_usbdev(device);
+    struct mass_storage *disk = host_device2disk(host_dev);
+    const usb_dev usb_id = host_device2id(host_dev);
+
+    const u32 txmaxp = usb_stor_txmaxp(disk);
+    const u32 rxmaxp = usb_stor_rxmaxp(disk);
+    int ret = 0;
+    u8 read_block_num = UDISK_READ_ASYNC_BLOCK_NUM;
+    u32 rx_len = num_lba * 512;  //filesystem uses the fixed BLOCK_SIZE
+    /* r_printf("read lba : %d %d\n",lba,disk->remain_len); */
+    if ((lba != disk->async_prev_lba + 1)  || disk->remain_len == 0) {
+        //这里要确保上次cbw 请求的数据读取完毕
+        //data
+        while (disk->remain_len) {
+            ret = usb_bulk_only_receive(device,
+                                        udisk_ep.host_epin,
+                                        rxmaxp,
+                                        udisk_ep.target_epin,
+                                        NULL,
+                                        rx_len);
+            disk->remain_len -= rx_len;
+            if (ret < DEV_ERR_NONE) {
+                log_error("%s:%d\n", __func__, __LINE__);
+                disk->remain_len = 0; //data 接收错误直接发csw
+            }
+            if (disk->remain_len == 0) {
+                //csw
+                ret = usb_bulk_only_receive(device,
+                                            udisk_ep.host_epin,
+                                            rxmaxp,
+                                            udisk_ep.target_epin,
+                                            (u8 *)&disk->csw,
+                                            sizeof(struct usb_scsi_csw));
+                if (ret < DEV_ERR_NONE) {
+                    log_error("%s:%d\n", __func__, __LINE__);
+                } else if (ret != sizeof(struct usb_scsi_csw)) {
+                    ret = -DEV_ERR_UNKNOW;
+                    log_error("%s:%d\n", __func__, __LINE__);
+                }
+                break;
+            }
+        }
+        _usb_stro_read_cbw_request(device, read_block_num, lba); //cbw
+        disk->remain_len = read_block_num * 512;
+        //data
+        ret = usb_bulk_only_receive(device,
+                                    udisk_ep.host_epin,
+                                    rxmaxp,
+                                    udisk_ep.target_epin,
+                                    pBuf,
+                                    rx_len);
+        if (ret < DEV_ERR_NONE) {
+            log_error("%s:%d\n", __func__, __LINE__);
+            goto __exit;
+        }
+        disk->remain_len -= rx_len;
+    } else {
+        //地址连续,直接读取预读的数据
+        //data
+        ret = usb_bulk_only_receive(device,
+                                    udisk_ep.host_epin,
+                                    rxmaxp,
+                                    udisk_ep.target_epin,
+                                    pBuf,
+                                    rx_len);
+        if (ret < DEV_ERR_NONE) {
+            log_error("%s:%d\n", __func__, __LINE__);
+            goto __exit;
+        }
+        disk->remain_len -= rx_len;
+        if (disk->remain_len == 0) {
+            //预读数据读完，发csw
+            //csw
+            ret = usb_bulk_only_receive(device,
+                                        udisk_ep.host_epin,
+                                        rxmaxp,
+                                        udisk_ep.target_epin,
+                                        (u8 *)&disk->csw,
+                                        sizeof(struct usb_scsi_csw));
+            if (ret < DEV_ERR_NONE) {
+                log_error("%s:%d\n", __func__, __LINE__);
+                goto __exit;
+            } else if (ret != sizeof(struct usb_scsi_csw)) {
+                ret = -DEV_ERR_UNKNOW;
+                log_error("%s:%d\n", __func__, __LINE__);
+                goto __exit;
+            }
+        }
+    }
+    disk->async_prev_lba = lba;
+
+    disk->dev_status = DEV_OPEN;
+    return num_lba;
+__exit:
+    if (disk->dev_status != DEV_CLOSE) {
+        disk->dev_status = DEV_OPEN;
+    }
+    log_error("%s---%d", __func__, __LINE__);
+    return 0;
+}
+#endif
+#if UDISK_READ_512_ASYNC_ENABLE
+static int _usb_stro_read_async(struct device *device, void *pBuf, u32 num_lba, u32 lba)
+{
+    struct usb_host_device *host_dev = device_to_usbdev(device);
+    struct mass_storage *disk = host_device2disk(host_dev);
+    const usb_dev usb_id = host_device2id(host_dev);
+
+    const u32 txmaxp = usb_stor_txmaxp(disk);
+    const u32 rxmaxp = usb_stor_rxmaxp(disk);
+    int ret = 0;
+    u32 rx_len = num_lba * 512;  //filesystem uses the fixed BLOCK_SIZE
+    u8 read_block_num = UDISK_READ_ASYNC_BLOCK_NUM;
+    /* r_printf("lba : %d %d\n",lba,disk->remain_len); */
+    if (_usb_stor_async_wait_sem(host_dev)) {
+        goto __exit;
+    }
+
+    if ((lba != disk->async_prev_lba + 1)) {
+        if (disk->remain_len == 0) {
+            if (disk->need_send_csw) {
+                //已取完data,需要发csw
+                ret = _usb_stro_read_csw(device);
+                if (ret < DEV_ERR_NONE) {
+                    log_error("%s:%d %d\n", __func__, __LINE__, ret);
+                    goto __exit;
+                }
+                disk->need_send_csw = 0;
+            }
+        }
+        //这里要确保上次cbw 请求的数据读取完毕
+        //data
+        while (disk->remain_len) {
+            ret = usb_bulk_only_receive(device,
+                                        udisk_ep.host_epin,
+                                        rxmaxp,
+                                        udisk_ep.target_epin,
+                                        NULL,
+                                        rx_len);
+            disk->remain_len -= rx_len;
+            if (ret != rx_len) {
+                log_error("%s:%d %d\n", __func__, __LINE__, ret);
+                disk->remain_len = 0; //data 接收错误直接发csw
+                goto __exit;
+            }
+            if (disk->remain_len == 0) {
+                //csw
+                ret = usb_bulk_only_receive(device,
+                                            udisk_ep.host_epin,
+                                            rxmaxp,
+                                            udisk_ep.target_epin,
+                                            (u8 *)&disk->csw,
+                                            sizeof(struct usb_scsi_csw));
+                if (ret != sizeof(struct usb_scsi_csw)) {
+                    ret = -DEV_ERR_UNKNOW;
+                    log_error("%s:%d\n", __func__, __LINE__);
+                    goto __exit;
+                }
+                break;
+            }
+        }
+        ret = _usb_stro_read_cbw_request(device, read_block_num, lba); //cbw
+        if (ret < DEV_ERR_NONE) {
+            log_error("%s:%d\n", __func__, __LINE__);
+            goto __exit;
+        }
+        disk->remain_len = read_block_num * 512;
+        //data
+        ret = usb_bulk_only_receive(device,
+                                    udisk_ep.host_epin,
+                                    rxmaxp,
+                                    udisk_ep.target_epin,
+                                    pBuf,
+                                    rx_len);
+        if (ret < DEV_ERR_NONE) {
+            log_error("%s:%d\n", __func__, __LINE__);
+            goto __exit;
+        }
+        disk->remain_len -= rx_len;
+        if (disk->remain_len == 0) {
+            ret = _usb_stro_read_csw(device);
+            if (ret != sizeof(struct usb_scsi_csw)) {
+                ret = -DEV_ERR_UNKNOW;
+                log_error("%s:%d\n", __func__, __LINE__);
+                goto __exit;
+            }
+        }
+    } else {
+        memcpy(pBuf, disk->udisk_512_buf, rx_len);
+        if (disk->remain_len == 0) {
+            ret = _usb_stro_read_csw(device);
+            if (ret != sizeof(struct usb_scsi_csw)) {
+                ret = -DEV_ERR_UNKNOW;
+                log_error("%s:%d\n", __func__, __LINE__);
+                goto __exit;
+            }
+        }
+    }
+    disk->async_prev_lba = lba;
+    //异步预读
+    if (disk->remain_len == 0) {
+        ret = _usb_stro_read_cbw_request(device, read_block_num, lba + 1); //cbw
+        if (ret < DEV_ERR_NONE) {
+            log_error("%s:%d\n", __func__, __LINE__);
+            goto __exit;
+        }
+        disk->remain_len = read_block_num * 512;
+    }
+    //data
+    ret = usb_bulk_receive_async_no_wait(device,
+                                         udisk_ep.host_epin,
+                                         rxmaxp,
+                                         udisk_ep.target_epin,
+                                         disk->udisk_512_buf,
+                                         rx_len);
+    if (ret < DEV_ERR_NONE) {
+        log_error("%s:%d\n", __func__, __LINE__);
+        goto __exit;
+    }
+    disk->remain_len -= rx_len;
+    if (disk->remain_len == 0) {
+        //data请求完,等待发送csw
+        disk->need_send_csw = 1;
+    }
+
+    disk->dev_status = DEV_OPEN;
+    return num_lba;
+__exit:
+    if (disk->dev_status != DEV_CLOSE) {
+        disk->dev_status = DEV_OPEN;
+    }
+    log_error("%s---%d", __func__, __LINE__);
+    return 0;
+}
+#endif
 /**
  * @brief usb_stor_read 从U盘的lba扇区读取num_lba个扇区
  *
@@ -734,29 +1177,21 @@ static int _usb_stor_read(struct device *device, void *pBuf, u32 num_lba, u32 lb
     /* u32 rx_len = num_lba * disk->capacity[curlun].block_size; */
     u32 rx_len = num_lba * 512;  //filesystem uses the fixed BLOCK_SIZE
 
+    if (disk->capacity[curlun].block_size > 512) {
+        // 扇区大于512Byte
+        return _usb_stor_read_big_block(device, disk->capacity[curlun].block_size, pBuf, num_lba, lba);
+    }
+
     if (lba + num_lba/* - 1*/ >= disk->capacity[curlun].block_num) {
         return -DEV_ERR_OVER_CAPACITY;
     }
+#if (UDISK_READ_BIGBLOCK_ASYNC_ENABLE || UDISK_READ_512_ASYNC_ENABLE)
+    if (disk->async_en) {
+        return _usb_stro_read_async(device, pBuf, num_lba, lba);
+    }
+#endif
 
-    disk->dev_status = DEV_READ;
-    disk->suspend_cnt = 0;
-    usb_init_cbw(device, USB_DIR_IN, READ_10, rx_len);
-    disk->cbw.bCBWLength = 0xA;
-
-    lba = cpu_to_be32(lba);
-    memcpy(disk->cbw.lba, &lba, sizeof(lba));
-
-    disk->cbw.LengthH = HIBYTE(num_lba);
-    disk->cbw.LengthL = LOBYTE(num_lba);
-
-    //cbw
-    ret = usb_bulk_only_send(device,
-                             udisk_ep.host_epout,
-                             txmaxp,
-                             udisk_ep.target_epout,
-                             (u8 *)&disk->cbw,
-                             sizeof(struct usb_scsi_cbw));
-
+    ret = _usb_stro_read_cbw_request(device, num_lba, lba);
     if (ret < DEV_ERR_NONE) {
         log_error("%s:%d\n", __func__, __LINE__);
         goto __exit;
@@ -846,6 +1281,11 @@ static int _usb_stor_write(struct device *device, void *pBuf,  u32 num_lba, u32 
         return -DEV_ERR_OVER_CAPACITY;
     }
 
+    if (disk->capacity[curlun].block_size > 512) {
+        log_error(" %s disk bolock size %d not support write", __func__, disk->capacity[curlun].block_size);
+        return -DEV_ERR_NO_WRITE;
+    }
+
     if (disk->read_only) {
         log_error("%s %d", __func__, __LINE__);
         return -DEV_ERR_NO_WRITE;
@@ -854,6 +1294,40 @@ static int _usb_stor_write(struct device *device, void *pBuf,  u32 num_lba, u32 
     /* u32 tx_len = num_lba * disk->capacity[curlun].block_size; */
     u32 tx_len = num_lba * 512;  //filesystem uses the fixed BLOCK_SIZE
 
+#if (UDISK_READ_BIGBLOCK_ASYNC_ENABLE || UDISK_READ_512_ASYNC_ENABLE)
+    /* r_printf("write lba : %d %d txlen:%d\n",lba,disk->remain_len,tx_len); */
+    /* 确保预读read剩余的包读完，才开始写 */
+    _usb_stor_async_wait_sem(host_dev);
+    while (disk->remain_len) {
+        ret = usb_bulk_only_receive(device,
+                                    udisk_ep.host_epin,
+                                    rxmaxp,
+                                    udisk_ep.target_epin,
+                                    NULL,
+                                    tx_len);
+        if (ret < DEV_ERR_NONE) {
+            log_error("%s:%d\n", __func__, __LINE__);
+            goto __exit;
+        }
+        disk->remain_len -= tx_len;
+    }
+    if (disk->remain_len == 0) {
+        //csw
+        if (disk->need_send_csw) {
+            ret = _usb_stro_read_csw(device);
+            if (ret < DEV_ERR_NONE) {
+                log_error("%s:%d\n", __func__, __LINE__);
+                goto __exit;
+            } else if (ret != sizeof(struct usb_scsi_csw)) {
+                ret = -DEV_ERR_UNKNOW;
+                log_error("%s:%d\n", __func__, __LINE__);
+                goto __exit;
+            }
+        }
+        disk->need_send_csw = 0;
+        disk->async_prev_lba = 0;
+    }
+#endif
 
     disk->dev_status = DEV_WRITE;
     disk->suspend_cnt = 0;
@@ -1172,6 +1646,7 @@ static int usb_stor_ioctrl(struct device *device, u32 cmd, u32 arg)
     const usb_dev usb_id = host_device2id(host_dev);
     u32 devnum = host_dev->private_data.devnum;
     u32 curlun = usb_stor_get_curlun(disk);
+    const u32 rxmaxp = usb_stor_rxmaxp(disk);
 
     if (disk == NULL) {
         return -ENOTTY;
@@ -1245,6 +1720,64 @@ static int usb_stor_ioctrl(struct device *device, u32 cmd, u32 arg)
 
     case IOCTL_SET_FORCE_RESET:
         ret = usb_stor_force_reset(usb_id);
+        break;
+    case IOCTL_SET_ASYNC_MODE:
+        g_printf(">> UDISK IOCTL_SET_ASYNC_MODE %d\n", arg);
+#if (UDISK_READ_BIGBLOCK_ASYNC_ENABLE || UDISK_READ_512_ASYNC_ENABLE)
+        usb_h_mutex_pend(host_dev);
+        _usb_stor_async_wait_sem(host_dev);
+        if (arg == 0) {
+            if (disk->remain_len == 0) {
+                if (disk->need_send_csw) {
+                    //已取完data,需要发csw
+                    ret = _usb_stro_read_csw(device);
+                    if (ret < DEV_ERR_NONE) {
+                        log_error("%s:%d ret:%d\n", __func__, __LINE__, ret);
+                    } else if (ret != sizeof(struct usb_scsi_csw)) {
+                        ret = -DEV_ERR_UNKNOW;
+                        log_error("%s:%d\n", __func__, __LINE__);
+                    }
+                    disk->need_send_csw = 0;
+                }
+            }
+            //这里要确保上次cbw 请求的数据读取完毕
+            //data
+            while (disk->remain_len) {
+                ret = usb_bulk_only_receive(device,
+                                            udisk_ep.host_epin,
+                                            rxmaxp,
+                                            udisk_ep.target_epin,
+                                            NULL,
+                                            512);
+                disk->remain_len -= 512;
+                if (ret < DEV_ERR_NONE) {
+                    log_error("%s:%d\n", __func__, __LINE__);
+                    disk->remain_len = 0; //data 接收错误直接发csw
+                }
+                if (disk->remain_len == 0) {
+                    //csw
+                    ret = usb_bulk_only_receive(device,
+                                                udisk_ep.host_epin,
+                                                rxmaxp,
+                                                udisk_ep.target_epin,
+                                                (u8 *)&disk->csw,
+                                                sizeof(struct usb_scsi_csw));
+                    if (ret < DEV_ERR_NONE) {
+                        log_error("%s:%d\n", __func__, __LINE__);
+                    } else if (ret != sizeof(struct usb_scsi_csw)) {
+                        ret = -DEV_ERR_UNKNOW;
+                        log_error("%s:%d\n", __func__, __LINE__);
+                    }
+                    break;
+                }
+            }
+        }
+        disk->async_en = arg;
+        disk->async_prev_lba = MASS_LBA_INIT;
+        disk->need_send_csw = 0;
+        set_async_mode(BULK_ASYNC_MODE_EXIT);
+        usb_h_mutex_post(host_dev);
+#endif
         break;
 
     default:
@@ -1326,6 +1859,7 @@ static int usb_stor_open(const char *name, struct device **device, void *arg)
     *device = &udisk_device;
     struct usb_host_device *host_dev = device_to_usbdev(*device);
     struct mass_storage *disk = host_device2disk(host_dev);
+    const u32 curlun = usb_stor_get_curlun(disk);
     log_debug("=====================usb_stor_open===================== %d", disk->dev_status);
     if (disk->dev_status != DEV_IDLE) {
         if (disk->dev_status == DEV_CLOSE) {
@@ -1337,12 +1871,27 @@ static int usb_stor_open(const char *name, struct device **device, void *arg)
     }
     memset(&disk->mutex, 0, sizeof(disk->mutex));
     os_mutex_create(&disk->mutex);
+    disk->remain_len = 0;
+    disk->prev_lba = 0;
+#if (UDISK_READ_BIGBLOCK_ASYNC_ENABLE || UDISK_READ_512_ASYNC_ENABLE)
+    disk->async_prev_lba = MASS_LBA_INIT;
+    disk->need_send_csw = 0;
+    disk->async_en = 0;  //默认关闭预读模式
+    set_async_mode(BULK_ASYNC_MODE_EXIT);
+#if UDISK_READ_512_ASYNC_ENABLE
+    if (!disk->udisk_512_buf) {
+        disk->udisk_512_buf = zalloc(512);
+    }
+#endif
+#endif
     ret = usb_stor_init(*device);
     if (ret) {
         log_error("usb_stor_init err %d\n", ret);
         return -ENODEV;
     }
     log_debug("device %x", (u32)*device);
+
+
     usb_h_mutex_pend(host_dev);
     if (*device) {
         log_error("mass storage dev name %s", name);
@@ -1376,6 +1925,9 @@ static int usb_stor_close(struct device *device)
         log_info("=====================usb_stor_close===================== 333");
         ret = usb_h_mutex_pend(host_dev);
 
+        const usb_dev usb_id = host_device2id(host_dev);
+        usb_clr_intr_rxe(usb_id, udisk_ep.host_epin);
+
         disk->dev_status = DEV_IDLE;
 
         if (ret != OS_ERR_NONE) {
@@ -1387,6 +1939,13 @@ static int usb_stor_close(struct device *device)
 
         os_mutex_del(&disk->mutex, 0);
         memset(&disk->mutex, 0, sizeof(disk->mutex));
+#if UDISK_READ_512_ASYNC_ENABLE
+        if (disk->udisk_512_buf) {
+            free(disk->udisk_512_buf);
+            disk->udisk_512_buf = NULL;
+        }
+
+#endif
     }
     return DEV_ERR_NONE;
 }
@@ -1410,7 +1969,6 @@ const struct device_operations mass_storage_ops = {
     .ioctl = usb_stor_ioctrl,
     .close = usb_stor_close,
 };
-#if USB_HOST_SUPPORT_MSD
 
 static u8 usb_stor_idle_query(void)
 {
@@ -1426,6 +1984,7 @@ REGISTER_LP_TARGET(usb_stor_lp_target) = {
     .name = "udisk",
     .is_idle = usb_stor_idle_query,
 };
+
 #if 0
 u32 usb_host_mount(const usb_dev id, u32 retry, u32 reset_delay, u32 mount_timeout);
 extern u8 msd_test_buf[32 * 1024];

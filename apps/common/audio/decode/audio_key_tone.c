@@ -9,219 +9,386 @@
 
 #if TCFG_KEY_TONE_EN
 
+// 按键提示音任务名
 #define AUDIO_KEY_TONE_TASK_NAME				"key_tone"
 
-#define AUDIO_KEY_TONE_BUF_LEN					256
-#define AUDIO_KEY_TONE_SINE_NUM_MAX				3
+// 按键提示音数字音量控制
+#if SYS_DIGVOL_GROUP_EN
+#define AUDIO_KEY_TONE_DIGVOL_EN				0
+#define AUDIO_KEY_TONE_DIGVOL_NAME				"key_tone"
+#else
+#define AUDIO_KEY_TONE_DIGVOL_EN				0
+#endif
 
-struct __key_tone_dec {
-    struct audio_sin_param sin_parm[AUDIO_KEY_TONE_SINE_NUM_MAX];
-    struct audio_sin_param *sin_src;
-    u8	sin_num;
-    u8	sin_repeat;
-    u16	sin_default_sr;
-    u32 sin_volume;
-    void *sin_maker;
-    u32	sample_rate;
-    u8	out_ch;
-    u32 sin_len;
-    u32 sin_total;
-    s16 buf[AUDIO_KEY_TONE_BUF_LEN];
-    u32 buf_total;
-    u32 buf_len;
-    struct audio_dac_channel dac_ch;
-    struct audio_stream_entry entry;	// 音频流入口
-    struct audio_stream *stream;	// 音频流
+
+//////////////////////////////////////////////////////////////////////////////
+
+/*
+ * 使用audio_dec_app.h里面的接口，可以实现普通文件、正弦波文件、正弦波数组播放
+ */
+
+// 参数
+struct __key_tone_play_info {
+    const char *file_name;			// 文件名
+    struct audio_sin_param *sin;	// 正弦波数组
+    u8 sin_num;						// 正弦波数组长度
+    u8 preemption;					// 1-抢占，0-叠加
+    void (*evt_handler)(void *priv, int flag);	// 事件回调
+    void *evt_priv;					// 事件回调私有句柄
 };
 
+// 按键提示音
 struct __key_tone {
-    OS_SEM sem;
-    volatile u8	busy;
-    volatile u8	start;
-    volatile u8	play;
-    struct __key_tone_dec *dec;
+    volatile u8	busy;		// 任务工作中
+    volatile u8	start;		// 运行标志
+    volatile u8 play;
+#if AUDIO_KEY_TONE_DIGVOL_EN
+    u8 volume;				// 音量
+#endif
+    struct __key_tone_play_info play_info;		// 输入参数
+    struct audio_dec_sine_app_hdl *dec_sin;		// 文件播放句柄
+    struct audio_dec_file_app_hdl *dec_file;	// sine播放句柄
+    void (*evt_handler)(void *priv, int flag);	// 事件回调
+    void *evt_priv;			// 事件回调私有句柄
+    const char *evt_owner;	// 事件回调所在任务
 };
 
 //////////////////////////////////////////////////////////////////////////////
 
 static struct __key_tone *key_tone = NULL;
 
-static const struct audio_sin_param key_tone_sine[] = {
-    /*{0, 1000, 0, 100},*/
-    {200 << 9, 4000, 0, 100},
-};
-
 //////////////////////////////////////////////////////////////////////////////
-extern struct audio_dac_hdl dac_hdl;
 
-
-//////////////////////////////////////////////////////////////////////////////
-static void sine_param_resample(struct __key_tone_dec *dec, struct audio_sin_param *dst, struct audio_sin_param *src, u32 sample_rate)
+/*
+*********************************************************************
+*                  Audio Key Tone Get File Ext Name
+* Description: 获取文件名后缀
+* Arguments  : *name		文件名
+* Return	 : 后缀
+* Note(s)    : None.
+*********************************************************************
+*/
+static char *get_file_ext_name(char *name)
 {
-    u32 coef = (sample_rate << 10) / (u32)dec->sin_default_sr;
+    int len = strlen(name);
+    char *ext = (char *)name;
 
-    dst->freq = (src->freq << 10) / coef;
-    dst->points = ((u64)src->points * coef) >> 10;
-    dst->win = src->win;
-    if (src->win) {
-        dst->decay = ((u64)src->decay << 10) / coef;
-    } else {
-        dst->decay = (((u64)dec->sin_volume * src->decay / 100) << 8) / dst->points;
-        if (dst->decay & 0xff) {
-            dst->decay = (dst->decay >> 8) + 1;
-        } else {
-            dst->decay = dst->decay >> 8;
+    while (len--) {
+        if (*ext++ == '.') {
+            break;
         }
     }
-}
-
-static void key_tone_play_stream_resume(void *priv)
-{
-    struct __key_tone *ktone = (struct __key_tone *)priv;
-    if (key_tone && key_tone->start) {
-        os_sem_set(&key_tone->sem, 0);
-        os_sem_post(&key_tone->sem);
+    if (len <= 0) {
+        ext = name + (strlen(name) - 3);
     }
+
+    return ext;
 }
 
-static void key_tone_play_data_process_len(struct audio_stream_entry *entry,  int len)
+/*
+*********************************************************************
+*                  Audio Key Tone Post Event
+* Description: 解码事件
+* Arguments  : *ktone		按键提示音解码句柄
+*              end_flag		结束标志
+* Return	 : true		成功
+* Note(s)    : None.
+*********************************************************************
+*/
+static int key_tone_dec_event_handler(struct __key_tone *ktone, u8 end_flag)
 {
-    struct __key_tone_dec *dec = container_of(entry, struct __key_tone_dec, entry);
-    dec->buf_len += len;
+    int argv[4];
+    if (!ktone->evt_handler) {
+        log_i("evt_handler null\n");
+        return false;
+    }
+    argv[0] = (int)ktone->evt_handler;
+    argv[1] = 2;
+    argv[2] = (int)ktone->evt_priv;
+    argv[3] = (int)end_flag; //0正常关闭，1被打断关闭
+
+    int ret = os_taskq_post_type(ktone->evt_owner, Q_CALLBACK, 4, argv);
+    if (ret) {
+        return false;
+    }
+    return true;
 }
 
+/*
+*********************************************************************
+*                  Audio Key Tone Reelease
+* Description: 提示音解码器释放
+* Arguments  : *ktone		按键提示音解码句柄
+* Return	 : None.
+* Note(s)    : None.
+*********************************************************************
+*/
+static void key_tone_dec_hdl_release(struct __key_tone *ktone)
+{
+    if (ktone->dec_file) {
+        audio_dec_file_app_close(ktone->dec_file);
+        ktone->dec_file = NULL;
+    }
+    if (ktone->dec_sin) {
+        audio_dec_sine_app_close(ktone->dec_sin);
+        ktone->dec_sin = NULL;
+    }
+    /* app_audio_state_exit(APP_AUDIO_STATE_WTONE); */
+    /* clock_remove_set(DEC_TONE_CLK); */
+}
+
+/*
+*********************************************************************
+*                  Audio Key Tone Init OK
+* Description: 解码初始化完成
+* Arguments  : *ktone		按键提示音解码句柄
+* Return	 : None.
+* Note(s)    : None.
+*********************************************************************
+*/
+static void key_tone_dec_hdl_init_ok(struct __key_tone *ktone)
+{
+    /* app_audio_state_switch(APP_AUDIO_STATE_WTONE, get_tone_vol()); */
+    /* clock_add_set(DEC_TONE_CLK); */
+}
+
+/*
+*********************************************************************
+*                  Audio Key Tone Close
+* Description: 关闭提示音解码
+* Arguments  : *ktone		按键提示音解码句柄
+* Return	 : None.
+* Note(s)    : None.
+*********************************************************************
+*/
 static void key_tone_play_close(struct __key_tone *ktone)
 {
-    if (ktone->dec) {
-        y_printf("keytone close \n");
-        struct __key_tone_dec *dec = ktone->dec;
-        // 发送stop数据流
-        struct audio_data_frame frame = {0};
-        frame.channel = dec->out_ch;
-        frame.sample_rate = dec->sample_rate;
-        frame.stop = 1;
-        audio_stream_run(&dec->entry, &frame);
-        // 关闭dac通道
-        audio_dac_free_channel(&dec->dac_ch);
-        // 关闭sin句柄
-        if (dec->sin_maker) {
-            sin_tone_close(dec->sin_maker);
-            dec->sin_maker = NULL;
-        }
-        // 关闭数据流
-        if (dec->stream) {
-            audio_stream_close(dec->stream);
-            dec->stream = NULL;
-        }
-        free(ktone->dec);
-        ktone->dec = NULL;
+    /* log_i("ktone:0x%x, sin:0x%x, file:0x%x \n", ktone, ktone->dec_file, ktone->dec_file); */
+    if (ktone->dec_file || ktone->dec_sin) {
+        key_tone_dec_hdl_release(ktone);
+        key_tone_dec_event_handler(ktone, 1);
     }
 }
 
-static int key_tone_play_run(struct __key_tone *ktone)
+/*
+*********************************************************************
+*                  Audio Key Tone Event Callback
+* Description: 解码回调处理
+* Arguments  : *ktone		按键提示音解码句柄
+*              event		事件
+*              *param		事件参数
+* Return	 : 0	正常
+* Note(s)    : None.
+*********************************************************************
+*/
+static int key_tone_dec_app_evt_cb(struct __key_tone *ktone, enum audio_dec_app_event event, int *param)
 {
-    int res = os_sem_pend(&ktone->sem, 0);
-    if (res) {
-        return -1;
+    switch (event) {
+    case AUDIO_DEC_APP_EVENT_START_INIT_OK:
+        log_i("key_tone start init ok\n");
+        key_tone_dec_hdl_init_ok(ktone);
+        break;
+    case AUDIO_DEC_APP_EVENT_PLAY_END:
+        log_i("key_tone play end\n");
+        key_tone_dec_hdl_release(ktone);
+        key_tone_dec_event_handler(ktone, 0);
+        break;
+    case AUDIO_DEC_APP_EVENT_STREAM_OPEN: {
+#if AUDIO_KEY_TONE_DIGVOL_EN
+        struct audio_dec_stream_entries_hdl *entries_hdl = (struct audio_dec_stream_entries_hdl *)param;
+        void *dvol_entry = NULL;
+        audio_dig_vol_param temp_digvol_param = {
+            .vol_start = ktone->volume,//get_max_sys_vol(),
+            .vol_max =  get_max_sys_vol(),
+            .ch_total = audio_output_channel_num(),
+            .fade_en = 0,
+            .fade_points_step = 5,
+            .fade_gain_step = 10,
+            .vol_list = NULL,
+        };
+        dvol_entry = sys_digvol_group_ch_open(AUDIO_KEY_TONE_DIGVOL_NAME, -1, &temp_digvol_param);
+        (entries_hdl->entries_addr)[entries_hdl->entries_cnt++] = dvol_entry;
+#endif // SYS_DIGVOL_GROUP_EN
     }
-    if (!ktone->start) {
-        return -1;
+    break;
+
+    case AUDIO_DEC_APP_EVENT_DEC_CLOSE:
+
+#if AUDIO_KEY_TONE_DIGVOL_EN
+        sys_digvol_group_ch_close(AUDIO_KEY_TONE_DIGVOL_NAME);
+#endif // SYS_DIGVOL_GROUP_EN
+
+        break;
+    case AUDIO_DEC_APP_EVENT_STREAM_CLOSE: {
     }
-    if (ktone->play) {
-        ktone->play = 0;
-        key_tone_play_close(ktone);
-        ktone->dec = zalloc(sizeof(struct __key_tone_dec));
-        ASSERT(ktone->dec);
-        struct __key_tone_dec *dec = ktone->dec;
+    break;
 
-        // dec数据流
-        dec->entry.data_process_len = key_tone_play_data_process_len;
-        // dac通道
-        audio_dac_new_channel(&dac_hdl, &dec->dac_ch);
-        struct audio_dac_channel_attr attr;
-        audio_dac_channel_get_attr(&dec->dac_ch, &attr);
-        attr.delay_time = 50;
-        attr.protect_time = 5;
-        attr.write_mode = WRITE_MODE_BLOCK;
-        audio_dac_channel_set_attr(&dec->dac_ch, &attr);
-        // 声道和采样率
-        dec->out_ch = audio_output_channel_num();
-        dec->sample_rate = audio_dac_get_sample_rate(&dac_hdl);
-        if (dec->sample_rate == 0) {
-            dec->sample_rate = 16000;
-        }
-        // sin初始化
-        dec->sin_src = key_tone_sine;
-        dec->sin_num = ARRAY_SIZE(key_tone_sine);
-        if (dec->sin_num > AUDIO_KEY_TONE_SINE_NUM_MAX) {
-            dec->sin_num = AUDIO_KEY_TONE_SINE_NUM_MAX;
-        }
-        dec->sin_default_sr = 16000;
-        dec->sin_volume = 26843546;
-        for (int i = 0; i < dec->sin_num; i++) {
-            sine_param_resample(dec, &dec->sin_parm[i], dec->sin_src + i, dec->sample_rate);
-        }
-        dec->sin_maker = sin_tone_open(dec->sin_parm, dec->sin_num, dec->out_ch, dec->sin_repeat);
-        ASSERT(dec->sin_maker);
-        dec->sin_total = sin_tone_points(dec->sin_maker) * 2;
-
-        // 数据流串联
-        struct audio_stream_entry *entries[8] = {NULL};
-        u8 entry_cnt = 0;
-        entries[entry_cnt++] = &dec->entry;
-        entries[entry_cnt++] = &dec->dac_ch.entry;
-        dec->stream = audio_stream_open(ktone, key_tone_play_stream_resume);
-        audio_stream_add_list(dec->stream, entries, entry_cnt);
-        y_printf("keytone ch:%d, sr:%d \n", dec->out_ch, dec->sample_rate);
-    }
-
-    if (ktone->dec) {
-        struct __key_tone_dec *dec = ktone->dec;
-        while (1) {
-            struct audio_data_frame frame = {0};
-            frame.channel = dec->out_ch;
-            frame.sample_rate = dec->sample_rate;
-            if (dec->buf_len < dec->buf_total) {
-                // 发送数据
-                frame.data = &dec->buf[dec->buf_len / 2];
-                frame.data_len = dec->buf_total - dec->buf_len;
-                /* putchar('['); */
-                audio_stream_run(&dec->entry, &frame);
-                /* putchar(']'); */
-                if (dec->buf_len < dec->buf_total) {
-                    /* putchar('!'); */
-                    // 输出不了，退出
-                    return 0;
-                }
-                dec->sin_len += dec->buf_total;
-                if (dec->sin_len >= dec->sin_total) {
-                    // 数据全部播放完
-                    key_tone_play_close(ktone);
-                    break;
-                }
-            }
-            int rlen = sin_tone_make(dec->sin_maker, dec->buf, sizeof(dec->buf));
-            /* y_printf("sin rl:%d \n", rlen); */
-            if (rlen == 0) {
-                // 没有数据了
-                key_tone_play_close(ktone);
-                break;
-            }
-            dec->buf_total = rlen;
-            dec->buf_len = 0;
-        }
+    default :
+        break;
     }
 
     return 0;
 }
 
+/*
+*********************************************************************
+*                  Audio Key Tone Sin Event Callback
+* Description: sine提示音解码回调
+* Arguments  : *priv		私有句柄
+*              event		事件
+*              *param		事件参数
+* Return	 : 0	正常
+* Note(s)    : None.
+*********************************************************************
+*/
+static int key_tone_dec_sine_app_evt_cb(void *priv, enum audio_dec_app_event event, int *param)
+{
+    struct audio_dec_sine_app_hdl *sine_dec = priv;
+    struct __key_tone *ktone = sine_dec->priv;
+    switch (event) {
+    case AUDIO_DEC_APP_EVENT_DEC_PROBE:
+        if (sine_dec->sin_maker) {
+            break;
+        }
+        audio_dec_sine_app_probe(sine_dec);
+        if (!sine_dec->sin_maker) {
+            return -ENOENT;
+        }
+        break;
+
+    default :
+        return key_tone_dec_app_evt_cb(ktone, event, param);
+    }
+
+    return 0;
+}
+
+/*
+*********************************************************************
+*                  Audio Key Tone File Event Callback
+* Description: file提示音解码回调
+* Arguments  : *priv		私有句柄
+*              event		事件
+*              *param		事件参数
+* Return	 : 0	正常
+* Note(s)    : None.
+*********************************************************************
+*/
+static int key_tone_dec_file_app_evt_cb(void *priv, enum audio_dec_app_event event, int *param)
+{
+    struct audio_dec_file_app_hdl *file_dec = priv;
+    struct __key_tone *ktone = file_dec->priv;
+    switch (event) {
+    case AUDIO_DEC_APP_EVENT_DEC_PROBE:
+        break;
+    default :
+        return key_tone_dec_app_evt_cb(ktone, event, param);
+    }
+
+    return 0;
+}
+
+/*
+*********************************************************************
+*                  Audio Key Tone Run
+* Description: 按键提示音运行
+* Arguments  : *ktone		按键提示音解码句柄
+* Return	 : 0	正常
+* Note(s)    : None.
+*********************************************************************
+*/
+static int key_tone_play_run(struct __key_tone *ktone)
+{
+    if (!ktone->start) {
+        return -1;
+    }
+
+    struct __key_tone_play_info info = {0};
+    local_irq_disable();
+    if (!ktone->play) {
+        local_irq_enable();
+        return 0;
+    }
+    // 保存播放参数
+    memcpy(&info, &ktone->play_info, sizeof(struct __key_tone_play_info));
+    ktone->play = 0;
+    local_irq_enable();
+
+    // 关闭现有play
+    key_tone_play_close(ktone);
+
+    // 设置参数
+    ktone->evt_handler = info.evt_handler;
+    ktone->evt_priv = info.evt_priv;
+    ktone->evt_owner = "app_core";
+
+    // 正弦波数组播放
+    if (info.sin && info.sin_num) {
+        ktone->dec_sin = audio_dec_sine_app_create_by_parm(info.sin, info.sin_num, !info.preemption);
+        if (ktone->dec_sin == NULL) {
+            return -1;
+        }
+        ktone->dec_sin->dec->evt_cb = key_tone_dec_sine_app_evt_cb;
+        ktone->dec_sin->priv = ktone;
+        audio_dec_sine_app_open(ktone->dec_sin);
+        return 0;
+    }
+
+    // 判断文件名后缀
+    u8 file_name[16];
+    char *format = NULL;
+    FILE *file = fopen(info.file_name, "r");
+    if (!file) {
+        return -1;
+    }
+    fget_name(file, file_name, 16);
+    format = get_file_ext_name((char *)file_name);
+    fclose(file);
+
+    // 正弦波文件播放
+    if (ASCII_StrCmpNoCase(format, "sin", 3) == 0) {
+        ktone->dec_sin = audio_dec_sine_app_create(info.file_name, !info.preemption);
+        if (ktone->dec_sin == NULL) {
+            return -1;
+        }
+        ktone->dec_sin->dec->evt_cb = key_tone_dec_sine_app_evt_cb;
+        ktone->dec_sin->priv = ktone;
+        audio_dec_sine_app_open(ktone->dec_sin);
+        return 0;
+    }
+
+    // 普通文件播放
+    ktone->dec_file = audio_dec_file_app_create(info.file_name, !info.preemption);
+    if (ktone->dec_file == NULL) {
+        return -1;
+    }
+    if (ktone->dec_file->dec->dec_type == AUDIO_CODING_SBC) {
+        audio_dec_app_set_frame_info(ktone->dec_file->dec, 0x4e, ktone->dec_file->dec->dec_type);
+    }
+    ktone->dec_file->dec->evt_cb = key_tone_dec_file_app_evt_cb;
+    ktone->dec_file->priv = ktone;
+    audio_dec_file_app_open(ktone->dec_file);
+    return 0;
+}
+
+/*
+*********************************************************************
+*                  Audio Key Tone Task Run
+* Description: 按键提示音任务处理
+* Arguments  : *p		按键提示音解码句柄
+* Return	 : None.
+* Note(s)    : None.
+*********************************************************************
+*/
 static void key_tone_task_deal(void *p)
 {
     int res = 0;
+    int msg[16];
     struct __key_tone *ktone = (struct __key_tone *)p;
     ktone->start = 1;
     ktone->busy = 1;
     while (1) {
+        __os_taskq_pend(msg, ARRAY_SIZE(msg), portMAX_DELAY);
         res = key_tone_play_run(ktone);
         if (res) {
             ///等待删除线程
@@ -234,6 +401,15 @@ static void key_tone_task_deal(void *p)
     }
 }
 
+/*
+*********************************************************************
+*                  Audio Key Tone Destroy
+* Description: 注销按键提示音播放
+* Arguments  : None.
+* Return	 : None.
+* Note(s)    : None.
+*********************************************************************
+*/
 void audio_key_tone_destroy(void)
 {
     if (!key_tone) {
@@ -242,15 +418,12 @@ void audio_key_tone_destroy(void)
 
     key_tone->start = 0;
 
-    os_sem_set(&key_tone->sem, 0);
-    os_sem_post(&key_tone->sem);
-
     while (key_tone->busy) {
+        os_taskq_post_msg(AUDIO_KEY_TONE_TASK_NAME, 1, 0);
         os_time_dly(1);
     }
 
     task_kill(AUDIO_KEY_TONE_TASK_NAME);
-    os_sem_del(&key_tone->sem, 0);
 
     local_irq_disable();
     free(key_tone);
@@ -258,6 +431,15 @@ void audio_key_tone_destroy(void)
     local_irq_enable();
 }
 
+/*
+*********************************************************************
+*                  Audio Key Tone Init
+* Description: 按键提示音初始化
+* Arguments  : None.
+* Return	 : true		成功
+* Note(s)    : None.
+*********************************************************************
+*/
 int audio_key_tone_init(void)
 {
     int err = 0;
@@ -265,25 +447,236 @@ int audio_key_tone_init(void)
         return true;
     }
     struct __key_tone *ktone = zalloc(sizeof(struct __key_tone));
-    os_sem_create(&ktone->sem, 0);
     err = task_create(key_tone_task_deal, (void *)ktone, AUDIO_KEY_TONE_TASK_NAME);
     if (err != OS_NO_ERR) {
-        printf("%s creat fail %x\n", __FUNCTION__,  err);
+        log_e("%s creat fail %x\n", __FUNCTION__,  err);
         free(ktone);
         return false;
     }
+#if AUDIO_KEY_TONE_DIGVOL_EN
+    ktone->volume = get_max_sys_vol();
+#endif
     key_tone = ktone;
     return true;
 }
 
+//////////////////////////////////////////////////////////////////////////////
+
+// 正弦波序号
+#define KTONE_SINE_NORAML           0
+
+// 按键提示音序号
+enum {
+    KTONE_IDEX_NORAML = 0,
+    KTONE_IDEX_NUM_0,
+    KTONE_IDEX_NUM_1,
+
+    KTONE_IDEX_MAX,
+};
+
+// 序号对应表
+static const char *const key_tone_index[] = {
+    [KTONE_IDEX_NORAML] 	= DEFAULT_SINE_TONE(KTONE_SINE_NORAML),
+    [KTONE_IDEX_NUM_0] 		= SDFILE_RES_ROOT_PATH"tone/0.*",
+    [KTONE_IDEX_NUM_1] 		= SDFILE_RES_ROOT_PATH"tone/1.*",
+};
+
+/*
+ * 正弦波参数配置:
+ * freq : 实际频率 * 512
+ * points : 正弦波点数
+ * win : 正弦窗
+ * decay : 衰减系数(百分比), 正弦窗模式下为频率设置：频率*512
+ */
+static const struct sin_param sine_16k_normal[] = {
+    /*{0, 1000, 0, 100},*/
+    {200 << 9, 4000, 0, 100},
+};
+
+
+//////////////////////////////////////////////////////////////////////////////
+
+/*
+*********************************************************************
+*                  Audio Key Tone Get Sine Param Data
+* Description: 获取正弦波数组
+* Arguments  : id		正弦波序号
+*              *num		正弦波数组长度
+* Return	 : 正弦波数组
+* Note(s)    : None.
+*********************************************************************
+*/
+static const struct sin_param *get_sine_param_data(u8 id, u8 *num)
+{
+    const struct sin_param *param_data = NULL;
+    switch (id) {
+    case KTONE_SINE_NORAML:
+        param_data = sine_16k_normal;
+        *num = ARRAY_SIZE(sine_16k_normal);
+        break;
+    default:
+        return NULL;
+    }
+    return param_data;
+};
+
+/*
+*********************************************************************
+*                  Audio Key Tone Open With Callback
+* Description: 打开文件播放
+* Arguments  : *file_name		文件名
+*              *sin				正弦波数组
+*              sin_num			正弦波数组长度
+*              preemption		1-抢断播放；0-叠加播放
+*              evt_handler		事件回调
+*              evt_priv			事件回调参数
+* Return	 : 0	正常
+* Note(s)    : None.
+*********************************************************************
+*/
+static int ktone_play_open_with_callback_base(const char *file_name, struct audio_sin_param *sin, u8 sin_num, u8 preemption, void (*evt_handler)(void *priv, int flag), void *evt_priv)
+{
+    struct __key_tone *ktone = key_tone;
+    if ((!ktone) || (!ktone->start)) {
+        return -1;
+    }
+
+    struct __key_tone_play_info info = {0};
+    info.preemption = preemption;
+    info.evt_handler = evt_handler;
+    info.evt_priv = evt_priv;
+    if (sin && sin_num) {
+        info.sin = sin;
+        info.sin_num = sin_num;
+    } else {
+        info.file_name = file_name;
+        if (IS_DEFAULT_SINE(file_name)) {
+            info.sin = get_sine_param_data(DEFAULT_SINE_ID(file_name), &info.sin_num);
+        }
+    }
+
+    local_irq_disable();
+    memcpy(&ktone->play_info, &info, sizeof(struct __key_tone_play_info));
+    ktone->play = 1;
+    local_irq_enable();
+
+    os_taskq_post_msg(AUDIO_KEY_TONE_TASK_NAME, 1, 0);
+
+    return 0;
+}
+
+/*
+*********************************************************************
+*                  Audio Key Tone Play Sine
+* Description: 播放正弦波数组
+* Arguments  : *sin				正弦波数组
+*              sin_num			正弦波数组长度
+*              preemption		1-抢断播放；0-叠加播放
+* Return	 : 0	正常
+* Note(s)    : None.
+*********************************************************************
+*/
+int audio_key_tone_play_sin(struct audio_sin_param *sin, u8 sin_num, u8 preemption)
+{
+    /* y_printf("n:0x%x \n", name); */
+    return ktone_play_open_with_callback_base(NULL, sin, sin_num, preemption, NULL, NULL);
+}
+
+/*
+*********************************************************************
+*                  Audio Key Tone Play File
+* Description: 播放文件
+* Arguments  : *name			文件名
+*              preemption		1-抢断播放；0-叠加播放
+* Return	 : 0	正常
+* Note(s)    : None.
+*********************************************************************
+*/
+int audio_key_tone_play_name(const char *name, u8 preemption)
+{
+    /* y_printf("n:0x%x \n", name); */
+    return ktone_play_open_with_callback_base(name, NULL, 0, preemption, NULL, NULL);
+}
+
+/*
+*********************************************************************
+*                  Audio Key Tone Play Index
+* Description: 按序号播放文件
+* Arguments  : index			序号
+*              preemption		1-抢断播放；0-叠加播放
+* Return	 : 0	正常
+* Note(s)    : 使用key_tone_index[]数组
+*********************************************************************
+*/
+int audio_key_tone_play_index(u8 index, u8 preemption)
+{
+    if (index >= KTONE_IDEX_MAX) {
+        return -1;
+    }
+    return audio_key_tone_play_name(key_tone_index[index], preemption);
+}
+
+/*
+*********************************************************************
+*                  Audio Key Tone Play
+* Description: 按键提示音播放
+* Arguments  : None.
+* Return	 : None.
+* Note(s)    : 默认播放
+*********************************************************************
+*/
 void audio_key_tone_play(void)
 {
-    if (key_tone && key_tone->start) {
-        key_tone->play = 1;
-        os_sem_set(&key_tone->sem, 0);
-        os_sem_post(&key_tone->sem);
-    }
+    audio_key_tone_play_index(KTONE_IDEX_NORAML, 0);
+    /* audio_key_tone_play_index(KTONE_IDEX_NUM_0, 0); */
+    /* audio_key_tone_play_sin(sine_16k_normal, ARRAY_SIZE(sine_16k_normal), 0); */
 }
+
+/*
+*********************************************************************
+*                  Audio Key Tone Check Play
+* Description: 检测按键提示音是否在播放
+* Arguments  : None.
+* Return	 : true		正在播放
+* Note(s)    : None.
+*********************************************************************
+*/
+int audio_key_tone_is_play(void)
+{
+    if ((!key_tone) || (!key_tone->start)) {
+        return false;
+    }
+    if (key_tone->dec_file || key_tone->dec_sin) {
+        return true;
+    }
+    return false;
+}
+
+/*
+*********************************************************************
+*                  Audio Key Tone Set Digvol
+* Description: 设置按键提示音的音量
+* Arguments  : volume		音量
+* Return	 : None.
+* Note(s)    : None.
+*********************************************************************
+*/
+void audio_key_tone_digvol_set(u8 volume)
+{
+#if AUDIO_KEY_TONE_DIGVOL_EN
+    log_i("vol:%d \n", volume);
+    if (!key_tone) {
+        return ;
+    }
+    key_tone->volume = volume;
+    void *vol_hdl = audio_dig_vol_group_hdl_get(sys_digvol_group, AUDIO_KEY_TONE_DIGVOL_NAME);
+    if (vol_hdl == NULL) {
+        return;
+    }
+    audio_dig_vol_set(vol_hdl, AUDIO_DIG_VOL_ALL_CH, volume);
+#endif
+}
+
 
 #endif
 

@@ -24,8 +24,8 @@
 #define HOWLING_ENABLE    			1 //啸叫抑制
 #define PITCH_ENABLE    			0 //变声
 
-
-#if (TCFG_LOUDSPEAKER_ENABLE)
+//扩音器功能 使用mic_effect.c流程，功能选配在effect_reg.c中 配置
+#if 0//(TCFG_LOUDSPEAKER_ENABLE)
 
 /* extern u32 audio_output_channel_num(void); */
 /* extern int audio_output_set_start_volume(u8 state); */
@@ -166,7 +166,7 @@ void stop_loud_speaker(void)
 }
 
 
-static int pcm_fread(void *hdl, void *buf, u32 len)
+static int pcm_fread(void *hdl, void *buf, int len)
 {
     struct s_speaker_hdl *dec = (struct s_speaker_hdl *)hdl;
     int rlen = cbuf_read(&dec->pcm_cbuf, buf, len);

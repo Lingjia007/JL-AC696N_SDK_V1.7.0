@@ -95,7 +95,8 @@ struct low_power_param {
     u8 vdc13_keep; //如果进入低功耗时哒哒声，可以将该标志置1。该位置1时，会同时keep住vddio，单耳功耗会大100ua左右，对耳会大200ua左右。(哒哒声是由于电容的效应导致的)
 
     u32 osc_delay_us;
-    u8  fake_rtc;
+    u8  virtual_rtc;
+    u16 virtual_rtc_interval;
 };
 
 #define BLUETOOTH_RESUME    BIT(1)
@@ -190,6 +191,10 @@ u8 power_is_low_power_probe(void);
 
 u8 power_is_low_power_post(void);
 
+void set_softoff_wakeup_time_ms(u32 ums);
+
+void set_softoff_wakeup_time_sec(u32 sec);
+
 void power_set_soft_poweroff(void);
 
 void power_set_mode(u8 mode);
@@ -253,6 +258,8 @@ u8 is_ldo5v_wakeup(void);
 // void power_wakeup_callback(JL_SignalEvent_t cb_event);
 
 void p33_soft_reset(void);
+
+void port_edge_wkup_set_callback(void (*wakeup_callback)(u8 index, u32 gpio));
 /*-----------------------------------------------------------*/
 
 void power_reset_close();

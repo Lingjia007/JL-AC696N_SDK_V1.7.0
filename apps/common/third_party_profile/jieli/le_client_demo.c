@@ -44,8 +44,9 @@
 #define SHOW_RX_DATA_RATE           0
 #define EXT_ADV_MODE_EN             0
 
-#if 1
-#define log_info            printf
+#if LE_DEBUG_PRINT_EN
+/* #define log_info            printf */
+#define log_info(x, ...)    printf("[LE_CLIENT]" x " ", ## __VA_ARGS__)
 #define log_info_hexdump    put_buf
 #else
 #define log_info(...)
@@ -53,9 +54,9 @@
 #endif
 
 //------
-#define ATT_LOCAL_PAYLOAD_SIZE    (64*2)                    //note: need >= 20
+#define ATT_LOCAL_MTU_SIZE        (64*2)                    //note: need >= 20
 #define ATT_SEND_CBUF_SIZE        (512)                   //note: need >= 20,缓存大小，可修改
-#define ATT_RAM_BUFSIZE           (ATT_CTRL_BLOCK_SIZE + ATT_LOCAL_PAYLOAD_SIZE + ATT_SEND_CBUF_SIZE)                   //note:
+#define ATT_RAM_BUFSIZE           (ATT_CTRL_BLOCK_SIZE + ATT_LOCAL_MTU_SIZE + ATT_SEND_CBUF_SIZE)                   //note:
 static u8 att_ram_buffer[ATT_RAM_BUFSIZE] __attribute__((aligned(4)));
 
 #define SEARCH_PROFILE_BUFSIZE    (512)                   //note:
@@ -315,7 +316,7 @@ static bool check_device_is_match(u8 info_type, u8 *data, int size)
             /* log_info_hexdump(data, size); */
             /* log_info_hexdump(cfg->compare_data, size); */
             if (0 == memcmp(data, cfg->compare_data, cfg->compare_data_len)) {
-                log_info("match ok\n");
+                y_printf("match ok\n");
                 pair_bond_enable = cfg->bonding_flag;
                 client_event_report(CLI_EVENT_MATCH_DEV, cfg, sizeof(client_match_cfg_t));
                 return true;
@@ -522,7 +523,7 @@ opt_end:
 
 //协议栈内部调用
 //return: 0--accept,1--reject
-int l2cap_connection_update_request_just(u8 *packet)
+int l2cap_connection_update_request_just(u8 *packet, hci_con_handle_t handle)
 {
     log_info("slave request conn_update:\n-interval_min= %d,\n-interval_max= %d,\n-latency= %d,\n-timeout= %d\n",
              little_endian_read_16(packet, 0), little_endian_read_16(packet, 2),
@@ -688,8 +689,8 @@ static bool resolve_adv_report(u8 *adv_address, u8 data_length, u8 *data, s8 rss
         case HCI_EIR_DATATYPE_SHORTENED_LOCAL_NAME:
             tmp32 = adv_data_pt[lenght - 1];
             adv_data_pt[lenght - 1] = 0;;
-            log_info("remoter_name: %s,rssi:%d\n", adv_data_pt, rssi);
-            log_info_hexdump(adv_address, 6);
+            g_printf("ble remoter_name: %s,rssi:%d\n", adv_data_pt, rssi);
+            /* log_info_hexdump(adv_address, 6); */
             adv_data_pt[lenght - 1] = tmp32;
             //-------
 #if SUPPORT_TEST_BOX_BLE_MASTER_TEST_EN
@@ -982,7 +983,7 @@ static void set_connection_data_phy(u8 tx_phy, u8 rx_phy)
 
 static void client_profile_start(u16 con_handle)
 {
-    ble_op_att_send_init(con_handle, att_ram_buffer, ATT_RAM_BUFSIZE, ATT_LOCAL_PAYLOAD_SIZE);
+    ble_op_att_send_init(con_handle, att_ram_buffer, ATT_RAM_BUFSIZE, ATT_LOCAL_MTU_SIZE);
     set_ble_work_state(BLE_ST_CONNECT);
 
     if (0 == client_config->security_en) {
@@ -1389,6 +1390,7 @@ static const struct ble_client_operation_t client_operation = {
     .set_force_search = client_force_search,
     .create_connect = client_create_connect_api,
     .create_connect_cannel = client_create_cannel_api,
+    .get_work_state = get_ble_work_state,
 };
 
 struct ble_client_operation_t *ble_get_client_operation_table(void)
@@ -1453,6 +1455,8 @@ void ble_profile_init(void)
     // register for HCI events
     hci_event_callback_set(&cbk_packet_handler);
     le_l2cap_register_packet_handler(&cbk_packet_handler);
+
+    ble_vendor_set_default_att_mtu(ATT_LOCAL_MTU_SIZE);
 }
 
 

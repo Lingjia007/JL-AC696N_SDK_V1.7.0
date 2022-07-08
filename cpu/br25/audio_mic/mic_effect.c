@@ -4,7 +4,7 @@
 /* #include "application/audio_dig_vol.h" */
 #include "audio_splicing.h"
 /* #include "effect_config.h" */
-#include "application/filtparm_api.h"
+#include "application/audio_bfilt.h"
 /* #include "audio_effect/audio_eq.h" */
 #include "application/audio_eq_drc_apply.h"
 #include "application/audio_echo_src.h"
@@ -17,6 +17,7 @@
 #include "audio_enc.h"
 #include "audio_dec.h"
 #include "stream_entry.h"
+#include "app_task.h"
 
 #define LOG_TAG     "[APP-REVERB]"
 #define LOG_ERROR_ENABLE
@@ -48,8 +49,7 @@ typedef struct _BFILT_API_STRUCT_ {
     SHOUT_WHEAT_PARM_SET 	shout_wheat;
     LOW_SOUND_PARM_SET 		low_sound;
     HIGH_SOUND_PARM_SET 	high_sound;
-    unsigned int			*ptr;         //运算buf指针
-    BFILT_FUNC_API			*func_api;    //函数指针
+    audio_bfilt_hdl             *hdl;     //系数计算句柄
 } BFILT_API_STRUCT;
 
 struct __fade {
@@ -91,6 +91,8 @@ struct __mic_effect {
     struct __stream_entry 	*usbmic_hdl;
     u8    usbmic_start;
 #endif
+    struct __stream_entry 	*mic_enhance_hdl;
+    struct audio_drc       *drc;
 
 
     u8 pause_mark;
@@ -104,7 +106,7 @@ static struct __mic_effect *p_effect = NULL;
 void *mic_eq_drc_open(u32 sample_rate, u8 ch_num);
 void mic_eq_drc_close(struct audio_eq_drc *eq_drc);
 void mic_eq_drc_update();
-void mic_high_bass_coeff_cal_init(BFILT_API_STRUCT *filt, u16 sample_rate);
+BFILT_API_STRUCT *mic_high_bass_coeff_cal_init(u32 sample_rate);
 void mic_high_bass_coeff_cal_uninit(BFILT_API_STRUCT *filt);
 void mic_effect_echo_parm_parintf(ECHO_PARM_SET *parm);
 /*----------------------------------------------------------------------------*/
@@ -121,38 +123,12 @@ static void mic_effect_parm_update(struct __mic_effect *effect)
             effect->update_mask &= ~BIT(i);
             switch (i) {
             case MASK_REVERB:
-                if (effect->p_reverb_hdl) {
-                    effect->p_reverb_hdl->func_api->init(effect->p_reverb_hdl->ptr, &effect->p_reverb_hdl->parm);
-                }
                 break;
             case MASK_PITCH:
-                if (effect->p_pitch_hdl) {
-                    update_pict_parm(effect->p_pitch_hdl, &effect->p_pitch_hdl->parm);
-                    /* effect->p_pitch_hdl->ops->init(effect->p_pitch_hdl->databuf, &effect->p_pitch_hdl->parm); */
-                }
                 break;
             case MASK_ECHO:
-                if (effect->p_echo_hdl) {
-                    effect->p_echo_hdl->func_api->init(effect->p_echo_hdl->ptr, &effect->p_echo_hdl->echo_parm_obj);
-                }
                 break;
             case MASK_NOISEGATE:
-                if (effect->p_noisegate_hdl) {
-                    /* printf("effect->p_noisegate_hdl->parm.attackTime=%d\n", effect->p_noisegate_hdl->parm.attackTime); */
-                    /* printf("effect->p_noisegate_hdl->parm.releaseTime=%d\n", effect->p_noisegate_hdl->parm.releaseTime); */
-                    /* printf("effect->p_noisegate_hdl->parm.threshold=%d\n", effect->p_noisegate_hdl->parm.threshold); */
-                    /* printf("effect->p_noisegate_hdl->parm.low_th_gain=%d\n", effect->p_noisegate_hdl->parm.low_th_gain); */
-                    /* printf("effect->p_noisegate_hdl->parm.sampleRate=%d\n", effect->p_noisegate_hdl->parm.sampleRate); */
-                    /* printf("effect->p_noisegate_hdl->parm.channel=%d\n", effect->p_noisegate_hdl->parm.channel); */
-                    /*  */
-                    noiseGate_init(effect->p_noisegate_hdl->ptr,
-                                   effect->p_noisegate_hdl->parm.attackTime,
-                                   effect->p_noisegate_hdl->parm.releaseTime,
-                                   effect->p_noisegate_hdl->parm.threshold,
-                                   effect->p_noisegate_hdl->parm.low_th_gain,
-                                   effect->p_noisegate_hdl->parm.sampleRate,
-                                   effect->p_noisegate_hdl->parm.channel);
-                }
                 break;
             case MASK_SHOUT_WHEAT:
                 break;
@@ -187,35 +163,40 @@ static void mic_effect_fade_run(struct __mic_effect *effect)
     u8 update = 0;
 #if 10
     if (effect->p_reverb_hdl) {
-        /* printf("reverb_fade_run fade ===========================\n"); */
-        if (effect->p_reverb_hdl->parm.wet != effect->fade.wet) {
+        int wet = effect->p_reverb_hdl->parm.wet;
+        if (wet != effect->fade.wet) {
             update = 1;
-            if (effect->p_reverb_hdl->parm.wet > effect->fade.wet) {
-                effect->p_reverb_hdl->parm.wet --;
+            if (wet > effect->fade.wet) {
+                wet --;
             } else {
-                effect->p_reverb_hdl->parm.wet ++;
+                wet ++;
             }
         }
         if (update) {
-            effect->p_reverb_hdl->func_api->init(effect->p_reverb_hdl->ptr, &effect->p_reverb_hdl->parm);
+            effect->p_reverb_hdl->parm.wet = wet;
+            update_reverb_parm(effect->p_reverb_hdl, &effect->p_reverb_hdl->parm);
         }
     }
     update = 0;
     if (effect->p_echo_hdl) {
-        if (effect->p_echo_hdl->echo_parm_obj.delay != effect->fade.delay) {
+        int delay = effect->p_echo_hdl->echo_parm_obj.delay;
+        int decayval = effect->p_echo_hdl->echo_parm_obj.decayval;
+        if (delay != effect->fade.delay) {
             update = 1;
-            effect->p_echo_hdl->echo_parm_obj.delay = effect->fade.delay;
+            delay = effect->fade.delay;
         }
-        if (effect->p_echo_hdl->echo_parm_obj.decayval != effect->fade.decayval) {
+        if (decayval != effect->fade.decayval) {
             update = 1;
-            if (effect->p_echo_hdl->echo_parm_obj.decayval > effect->fade.decayval) {
-                effect->p_echo_hdl->echo_parm_obj.decayval --;
+            if (decayval > effect->fade.decayval) {
+                decayval --;
             } else {
-                effect->p_echo_hdl->echo_parm_obj.decayval ++;
+                decayval ++;
             }
         }
         if (update) {
-            effect->p_echo_hdl->func_api->init(effect->p_echo_hdl->ptr, &effect->p_echo_hdl->echo_parm_obj);
+            effect->p_echo_hdl->echo_parm_obj.delay = delay;
+            effect->p_echo_hdl->echo_parm_obj.decayval = decayval;
+            update_echo_parm(effect->p_echo_hdl, &effect->p_echo_hdl->echo_parm_obj);
         }
     }
 #endif
@@ -241,24 +222,18 @@ static u32 mic_effect_effect_run(void *priv, void *in, void *out, u32 inlen, u32
     frame.data = in;
     effect->out_len = 0;
     effect->process_len = inlen;
-    mic_effect_parm_update(effect);//更新参数
-    mic_effect_fade_run(effect);//reverb 或者echo 参数淡入淡出
     if (effect->pause_mark) {
         return outlen;
     }
-    /* gpio_direction_output(TEST_PORT, 1); */
+    mic_effect_fade_run(effect);//reverb 或者echo 参数淡入淡出
     while (1) {
-        /* putchar('A'); */
         audio_stream_run(&effect->entry, &frame);
         if (effect->out_len >= effect->process_len) {
-            /* putchar('B'); */
             break;
         }
         frame.data = (s16 *)((u8 *)in + effect->out_len);
         frame.data_len = inlen - effect->out_len;
-        /* putchar('B'); */
     }
-    /* gpio_direction_output(TEST_PORT, 0); */
     return outlen;
 }
 
@@ -286,6 +261,14 @@ static void mic_effect_destroy(struct __mic_effect **hdl)
         log_i("close_noisegate\n\n\n");
         close_noisegate(effect->p_noisegate_hdl);
     }
+    if (effect->mic_enhance_hdl) {
+        stream_entry_close(&effect->mic_enhance_hdl);
+    }
+    if (effect->drc) {
+        audio_drc_close(effect->drc);
+        free(effect->drc);
+    }
+
     if (effect->p_howling_hdl) {
         log_i("close_howling\n\n\n");
         close_howling(effect->p_howling_hdl);
@@ -336,7 +319,7 @@ static void mic_effect_destroy(struct __mic_effect **hdl)
         free(effect->dac);
         effect->dac = NULL;
     }
-#if (TCFG_USB_MIC_DATA_FROM_MICEFFECT)
+#if (TCFG_USB_MIC_DATA_FROM_MICEFFECT||TCFG_USB_MIC_DATA_FROM_DAC)
     if (effect->usbmic_hdl) {
         stream_entry_close(&effect->usbmic_hdl);
     }
@@ -433,6 +416,9 @@ void mic_automute_handle(u8 event, u8 ch)
 #if TCFG_APP_RECORD_EN
 static int prob_handler_to_record(struct audio_stream_entry *entry,  struct audio_data_frame *in)
 {
+    if (app_get_curr_task() != APP_RECORD_TASK) {
+        return 0;
+    }
     if (in->data_len == 0) {
         return 0;
     }
@@ -446,7 +432,39 @@ static int prob_handler_to_record(struct audio_stream_entry *entry,  struct audi
     return 0;
 }
 #endif
+static int mic_effect_enhance_callback(void *priv, struct audio_data_frame *in)
+{
 
+    struct __mic_effect *effect = (struct __mic_effect *)priv;
+    s32 tdat[200];//与每次运行的点数对应
+    s16 *data = in->data;
+    u32 len = in->data_len;
+    u8 i;
+    for (i = 0; i < len / 2; i++) {
+        tdat[i] = data[i] * 16;
+    }
+    audio_drc_run(effect->drc, tdat, len * 2); //受TCFG_DRC_ENABLE控制
+    for (i = 0; i < len / 2; i++) {
+        data[i] = data_sat_s16(tdat[i]);
+    }
+    return len;
+}
+static struct drc_ch high_bass_drc = {0};
+int mic_drc_get_filter_info(struct audio_drc *drc, struct audio_drc_filter_info *info)
+{
+
+    //    int th = high_bass_th;//-60 ~0db
+    int th = -6;//-60 ~0db //限幅起输出的最大幅度，尽量保证混响叠加后不失真
+    int threshold = round(pow(10.0, th / 20.0) * 32768); // 0db:32768, -60db:33
+    high_bass_drc.nband = 1;
+    high_bass_drc.type = 1;
+    high_bass_drc._p.limiter[0].attacktime = 5;
+    high_bass_drc._p.limiter[0].releasetime = 500;
+    high_bass_drc._p.limiter[0].threshold[0] = threshold;
+    high_bass_drc._p.limiter[0].threshold[1] = 32768;
+    info->pch = info->R_pch = &high_bass_drc;
+    return 0;
+}
 
 #if (TCFG_AUDIO_DAC_CONNECT_MODE == DAC_OUTPUT_LR)
 #define DAC_OUTPUT_CHANNELS     2
@@ -468,6 +486,7 @@ bool mic_effect_start(void)
         log_e("reverb is already start \n");
         return ret;
     }
+    mem_stats();
     struct __mic_effect *effect = (struct __mic_effect *)zalloc(sizeof(struct __mic_effect));
     if (effect == NULL) {
         return false;
@@ -492,9 +511,26 @@ bool mic_effect_start(void)
     }
     ///声音门限初始化
     if (effect->parm.effect_config & BIT(MIC_EFFECT_CONFIG_NOISEGATE)) {
-        effect->p_noisegate_hdl = open_noisegate(&effect_noisegate_parm_default, 0, 0);
+        effect->p_noisegate_hdl = open_noisegate((NOISEGATE_PARM *)&effect_noisegate_parm_default, 0, 0);
     }
-    ///啸叫抑制初始化
+    if (effect->parm.effect_config & BIT(MIC_EFFECT_CONFIG_DIGIT_ENHANCE)) {
+        effect->mic_enhance_hdl = stream_entry_open(effect, mic_effect_enhance_callback, 0);
+        effect->drc = malloc(sizeof(struct audio_drc));
+        if (effect->drc) {
+            struct audio_drc_param drc_param = {0};
+            drc_param.channels = ch_num;
+            drc_param.cb = mic_drc_get_filter_info;
+            drc_param.drc_name = 0;
+            audio_drc_open(effect->drc, &drc_param);
+            audio_drc_set_samplerate(effect->drc, effect->parm.sample_rate);
+            audio_drc_set_output_handle(effect->drc, NULL, NULL);
+            audio_drc_set_32bit_mode(effect->drc, 1);
+            audio_drc_start(effect->drc);
+        }
+
+    }
+
+///啸叫抑制初始化
     if (effect->parm.effect_config & BIT(MIC_EFFECT_CONFIG_HOWLING)) {
         log_i("open_howling\n\n\n");
 #ifdef CONFIG_BOARD_AC6082_DEMO
@@ -504,16 +540,13 @@ bool mic_effect_start(void)
 #endif
     }
     ///滤波器初始化
-    if (effect->parm.effect_config & BIT(MIC_EFFECT_CONFIG_FILT)) {
-        effect->filt = zalloc(sizeof(BFILT_API_STRUCT));
-        if (effect->filt) {
-            mic_high_bass_coeff_cal_init(effect->filt, effect->parm.sample_rate);
-        } else {
-            log_e("mic filt malloc err\n");
-        }
-    }
     ///eq初始化
     if (effect->parm.effect_config & BIT(MIC_EFFECT_CONFIG_EQ)) {
+        log_i("effect->parm.sample_rate %d\n", effect->parm.sample_rate);
+        effect->filt = mic_high_bass_coeff_cal_init(effect->parm.sample_rate);
+        if (!effect->filt) {
+            log_e("mic filt malloc err\n");
+        }
         effect->eq_drc = mic_eq_drc_open(effect->parm.sample_rate, ch_num);
     }
     ///pitch 初始化
@@ -522,7 +555,7 @@ bool mic_effect_start(void)
 #ifdef CONFIG_BOARD_AC6082_DEMO
         /* effect->p_pitch_hdl = open_pitch(&effect_pitch_parm_default); */
 #else
-        effect->p_pitch_hdl = open_pitch(&effect_pitch_parm_default);
+        effect->p_pitch_hdl = open_pitch((PITCH_SHIFT_PARM *)&effect_pitch_parm_default);
         pause_pitch(effect->p_pitch_hdl, 1);//与Howling不同时使用
 #endif
     }
@@ -531,14 +564,15 @@ bool mic_effect_start(void)
     if (effect->parm.effect_config & BIT(MIC_EFFECT_CONFIG_REVERB)) {
         ch_num = 2;
         effect->fade.wet = effect_reverb_parm_default.wet;
-        effect->p_reverb_hdl = open_reverb(&effect_reverb_parm_default, effect->parm.sample_rate);
+        effect->p_reverb_hdl = open_reverb((REVERBN_PARM_SET *)&effect_reverb_parm_default, effect->parm.sample_rate);
+        pause_reverb(effect->p_reverb_hdl, 1);
     }
     ///echo 初始化
     if (effect->parm.effect_config & BIT(MIC_EFFECT_CONFIG_ECHO)) {
         effect->fade.decayval = effect_echo_parm_default.decayval;
         effect->fade.delay = effect_echo_parm_default.delay;
         log_i("open_echo\n\n\n");
-        effect->p_echo_hdl = open_echo(&effect_echo_parm_default, &effect_echo_fix_parm_default);
+        effect->p_echo_hdl = open_echo((ECHO_PARM_SET *)&effect_echo_parm_default, (EF_REVERB_FIX_PARM *)&effect_echo_fix_parm_default);
     }
     ///初始化数字音量
     if (effect->parm.effect_config & BIT(MIC_EFFECT_CONFIG_DVOL)) {
@@ -553,14 +587,15 @@ bool mic_effect_start(void)
     }
     //打开混响变采i样
     if (effect->parm.effect_config & BIT(MIC_EFFECT_CONFIG_SOFT_SRC)) {
-        effect->p_echo_src_hdl = open_echo_src(effect->parm.sample_rate, TCFG_REVERB_SAMPLERATE_DEFUAL, ch_num);
-#if TCFG_APP_RECORD_EN
-        effect->p_echo_src_hdl->entry.prob_handler = prob_handler_to_record;
-#endif//TCFG_APP_RECORD_EN
+        u32 out_sr = audio_output_nor_rate();
+        effect->p_echo_src_hdl = open_echo_src(effect->parm.sample_rate, out_sr, ch_num);
     }
     u8 output_channels = DAC_OUTPUT_CHANNELS;
     if (output_channels != ch_num) {
         effect->channel_zoom = channel_switch_open(output_channels == 2 ? AUDIO_CH_LR : AUDIO_CH_DIFF, output_channels == 4 ? 2560	+ 128 : 1024);
+#if TCFG_APP_RECORD_EN
+        effect->channel_zoom->entry.prob_handler = prob_handler_to_record;
+#endif//TCFG_APP_RECORD_EN
     }
     // dac mix open
 
@@ -572,6 +607,12 @@ bool mic_effect_start(void)
         attr.delay_time = mic_parm->dac_delay;
         attr.write_mode = WRITE_MODE_FORCE;
         audio_dac_channel_set_attr(effect->dac, &attr);
+
+#if TCFG_APP_RECORD_EN
+        if (!effect->channel_zoom) { //如果通道变换节点不开，录音取数位置放在DAC前
+            effect->dac->entry.prob_handler = prob_handler_to_record;
+        }
+#endif//TCFG_APP_RECORD_EN
     }
 
     effect->entry.data_process_len = mic_effect_data_process_len;
@@ -591,6 +632,10 @@ bool mic_effect_start(void)
     if (effect->p_noisegate_hdl) {
         entries[entry_cnt++] = &effect->p_noisegate_hdl->entry;
     }
+    if (effect->mic_enhance_hdl) {
+        entries[entry_cnt++] = &effect->mic_enhance_hdl->entry;
+    }
+
     if (effect->p_howling_hdl) {
         entries[entry_cnt++] = &effect->p_howling_hdl->entry;
     }
@@ -650,6 +695,7 @@ bool mic_effect_start(void)
     mic_effect_change_mode(0);
     return true;
 }
+
 /*----------------------------------------------------------------------------*/
 /**@brief    (mic数据流)混响关闭接口
    @param
@@ -684,7 +730,7 @@ void mic_effect_pause(u8 mark)
 void mic_effect_dac_pause(u8 mark)
 {
     if (__this && __this->dac) {
-        /* audio_dac_channel_set_pause(__this->dac, mark); */
+        audio_dac_channel_set_pause(__this->dac, mark);
     }
 }
 
@@ -697,7 +743,6 @@ void mic_effect_dac_pause(u8 mark)
 /*----------------------------------------------------------------------------*/
 u8 mic_effect_get_status(void)
 {
-    printf("\n--func=%s\n", __FUNCTION__);
     return ((__this) ? 1 : 0);
 }
 
@@ -848,11 +893,9 @@ u32 mic_effect_get_function_mask(void)
 /*----------------------------------------------------------------------------*/
 static void mic_effect_shout_wheat_cal_coef(int sw)
 {
-    log_info("%s %d\n", __FUNCTION__, __LINE__);
     if (__this == NULL || __this->filt == NULL) {
         return ;
     }
-#if 1
     os_mutex_pend(&__this->mutex, 0);
     BFILT_API_STRUCT *filt = __this->filt;
     if (__this->parm.sample_rate == 0) {
@@ -862,23 +905,21 @@ static void mic_effect_shout_wheat_cal_coef(int sw)
     if (filt->shout_wheat.center_frequency == 0) {
         memcpy(&filt->shout_wheat, &effect_shout_wheat_default, sizeof(SHOUT_WHEAT_PARM_SET));
     }
-
-    filt->func_api->init(
-        filt->ptr,
-        filt->shout_wheat.center_frequency,
-        filt->shout_wheat.bandwidth,
-        TYPE_BANDPASS,
-        __this->parm.sample_rate,
-        0);
+    audio_bfilt_update_parm u_parm = {0};
+    u_parm.freq = filt->shout_wheat.center_frequency;
+    u_parm.bandwidth = filt->shout_wheat.bandwidth;
+    u_parm.iir_type = TYPE_BANDPASS;
+    u_parm.filt_num = 0;
+    u_parm.filt_tar_tab  = get_outval_addr(u_parm.filt_num);
     if (sw) {
-        filt->func_api->cal_coef(filt->ptr, get_outval_addr(0), filt->shout_wheat.occupy, 0);
+        u_parm.gain = filt->shout_wheat.occupy;
         log_i("shout_wheat_cal_coef on\n");
     } else {
-        filt->func_api->cal_coef(filt->ptr, get_outval_addr(0), 0, 0);
+        u_parm.gain = 0;
         log_i("shout_wheat_cal_coef off\n");
     }
+    audio_bfilt_cal_coeff(filt->hdl, &u_parm);//喊麦滤波器
     os_mutex_post(&__this->mutex);
-#endif
 }
 /*----------------------------------------------------------------------------*/
 /**@brief    低音系数计算
@@ -889,35 +930,34 @@ static void mic_effect_shout_wheat_cal_coef(int sw)
 /*----------------------------------------------------------------------------*/
 static void mic_effect_low_sound_cal_coef(int gainN)
 {
-    log_info("%s %d\n", __FUNCTION__, __LINE__);
     if (__this == NULL || __this->filt == NULL) {
         return ;
     }
-#if 1
     os_mutex_pend(&__this->mutex, 0);
     if (__this->parm.sample_rate == 0) {
         __this->parm.sample_rate = MIC_EFFECT_SAMPLERATE;
     }
 
     BFILT_API_STRUCT *filt = __this->filt;
-    filt->func_api->init(
-        filt->ptr,
-        filt->low_sound.cutoff_frequency,
-        1024,
-        TYPE_LOWPASS,
-        __this->parm.sample_rate,
-        1);
-    gainN = filt->low_sound.lowest_gain
-            + gainN * (filt->low_sound.highest_gain - filt->low_sound.lowest_gain) / 10;
+    audio_bfilt_update_parm u_parm = {0};
+
+    u_parm.freq = filt->low_sound.cutoff_frequency;
+    u_parm.bandwidth = 1024;
+    u_parm.iir_type = TYPE_LOWPASS;
+    u_parm.filt_num = 1;
+    u_parm.filt_tar_tab  = get_outval_addr(u_parm.filt_num);
+
+    gainN = filt->low_sound.lowest_gain + gainN * (filt->low_sound.highest_gain - filt->low_sound.lowest_gain) / 10;
+
     log_i("low sound gainN %d\n", gainN);
     log_i("lowest_gain %d\n", filt->low_sound.lowest_gain);
     log_i("highest_gain %d\n", filt->low_sound.highest_gain);
-    if ((gainN >= filt->low_sound.lowest_gain) && (gainN <= filt->low_sound.highest_gain)) {
-        filt->func_api->cal_coef(filt->ptr, get_outval_addr(1), gainN, 1);
-    }
 
+    if ((gainN >= filt->low_sound.lowest_gain) && (gainN <= filt->low_sound.highest_gain)) {
+        u_parm.gain = gainN;
+        audio_bfilt_cal_coeff(filt->hdl, &u_parm);//低音滤波器
+    }
     os_mutex_post(&__this->mutex);
-#endif
 }
 /*----------------------------------------------------------------------------*/
 /**@brief    高音系数计算
@@ -928,7 +968,6 @@ static void mic_effect_low_sound_cal_coef(int gainN)
 /*----------------------------------------------------------------------------*/
 static void mic_effect_high_sound_cal_coef(int gainN)
 {
-    log_info("%s %d\n", __FUNCTION__, __LINE__);
     if (__this == NULL || __this->filt == NULL) {
         return ;
     }
@@ -938,19 +977,19 @@ static void mic_effect_high_sound_cal_coef(int gainN)
     }
 
     BFILT_API_STRUCT *filt = __this->filt;
-    filt->func_api->init(
-        filt->ptr,
-        filt->high_sound.cutoff_frequency,
-        1024,
-        TYPE_HIGHPASS,
-        __this->parm.sample_rate,
-        2);
+    audio_bfilt_update_parm u_parm = {0};
+    u_parm.freq = filt->high_sound.cutoff_frequency;
+    u_parm.bandwidth = 1024;
+    u_parm.iir_type = TYPE_HIGHPASS;
+    u_parm.filt_num = 2;
+    u_parm.filt_tar_tab  = get_outval_addr(u_parm.filt_num);
     gainN = filt->high_sound.lowest_gain + gainN * (filt->high_sound.highest_gain - filt->high_sound.lowest_gain) / 10;
     log_i("high gainN %d\n", gainN);
     log_i("lowest_gain %d\n", filt->high_sound.lowest_gain);
     log_i("highest_gain %d\n", filt->high_sound.highest_gain);
     if ((gainN >= filt->high_sound.lowest_gain) && (gainN <= filt->high_sound.highest_gain)) {
-        filt->func_api->cal_coef(filt->ptr, get_outval_addr(2), gainN, 2);
+        u_parm.gain = gainN;
+        audio_bfilt_cal_coeff(filt->hdl, &u_parm);//高音滤波器
     }
     os_mutex_post(&__this->mutex);
 }
@@ -980,12 +1019,14 @@ void mic_effect_cal_coef(u8 type, u32 gainN)
 }
 
 
+#if !MIC_EFFECT_EQ_EN
 static int outval[3][5]; //开3个2阶滤波器的空间，给硬件eq存系数的
 __attribute__((weak))int *get_outval_addr(u8 mode)
 {
     //高低音系数表地址
     return outval[mode];
 }
+#endif
 
 u8 mic_effect_eq_section_num(void)
 {
@@ -1005,7 +1046,6 @@ u8 mic_effect_eq_section_num(void)
 void mic_effect_reverb_parm_fill(REVERBN_PARM_SET *parm, u8 fade, u8 online)
 {
 
-#if 1
     if (__this == NULL || __this->p_reverb_hdl == NULL) {
         return ;
     }
@@ -1027,13 +1067,12 @@ void mic_effect_reverb_parm_fill(REVERBN_PARM_SET *parm, u8 fade, u8 online)
             __this->fade.wet = __this->p_reverb_hdl->parm.wet;//值不更新, 通过外部按键更新， 如旋钮
         }
     }
-    memcpy(&__this->p_reverb_hdl->parm, &tmp, sizeof(REVERBN_PARM_SET));
     __this->update_mask |= BIT(MASK_REVERB);
     __this->parm.effect_run |= BIT(MIC_EFFECT_CONFIG_REVERB);
     pause_reverb(__this->p_reverb_hdl, 0);
+    update_reverb_parm(__this->p_reverb_hdl, &tmp);
 
     os_mutex_post(&__this->mutex);
-#endif
 }
 /*----------------------------------------------------------------------------*/
 /**@brief    echo 混响参数更新
@@ -1045,8 +1084,6 @@ void mic_effect_reverb_parm_fill(REVERBN_PARM_SET *parm, u8 fade, u8 online)
 void mic_effect_echo_parm_fill(ECHO_PARM_SET *parm, u8 fade, u8 online)
 {
 
-    log_info("%s %d\n", __FUNCTION__, __LINE__);
-#if 1
     if (__this == NULL || __this->p_echo_hdl == NULL) {
         return ;
     }
@@ -1070,12 +1107,11 @@ void mic_effect_echo_parm_fill(ECHO_PARM_SET *parm, u8 fade, u8 online)
             __this->fade.decayval = __this->p_echo_hdl->echo_parm_obj.decayval;///值不更新, 通过外部按键更新， 如旋钮
         }
     }
-    memcpy(&__this->p_echo_hdl->echo_parm_obj, &tmp, sizeof(ECHO_PARM_SET));
     __this->update_mask |= BIT(MASK_ECHO);
     __this->parm.effect_run |= BIT(MIC_EFFECT_CONFIG_ECHO);
     pause_echo(__this->p_echo_hdl, 0);
+    update_echo_parm(__this->p_echo_hdl, &tmp);
     os_mutex_post(&__this->mutex);
-#endif
 }
 /*----------------------------------------------------------------------------*/
 /**@brief    变声参数直接更新
@@ -1097,7 +1133,7 @@ void set_pitch_para(u32 shiftv, u32 sr, u8 effect, u32 formant_shift)
     p_pitch_parm.formant_shift = formant_shift;
 
     printf("\n\n\nshiftv[%d],sr[%d],effect[%d],formant_shift[%d] \n\n", p_pitch_parm.shiftv, p_pitch_parm.sr, p_pitch_parm.effect_v, p_pitch_parm.formant_shift);
-    update_pict_parm(__this->p_pitch_hdl, &p_pitch_parm);
+    update_picth_parm(__this->p_pitch_hdl, &p_pitch_parm);
 
 }
 PITCH_SHIFT_PARM picth_mode_table[] = {
@@ -1118,9 +1154,6 @@ PITCH_SHIFT_PARM picth_mode_table[] = {
 /*----------------------------------------------------------------------------*/
 void mic_effect_pitch_parm_fill(PITCH_PARM_SET2 *parm, u8 fade, u8 online)
 {
-
-    log_info("%s %d\n", __FUNCTION__, __LINE__);
-#if 1
     if (__this == NULL || __this->p_pitch_hdl == NULL) {
         return ;
     }
@@ -1129,18 +1162,21 @@ void mic_effect_pitch_parm_fill(PITCH_PARM_SET2 *parm, u8 fade, u8 online)
         pause_pitch(__this->p_pitch_hdl, 1);
         return ;
     }
-    mic_effect_pitch_parm_printf(parm);
+    mic_effect_pitch2_parm_printf(parm);
 
     os_mutex_pend(&__this->mutex, 0);
-    PITCH_SHIFT_PARM *pitch = &__this->p_pitch_hdl->parm;
-    pitch->effect_v = parm->effect_v;
-    pitch->formant_shift = parm->formant_shift;
-    pitch->shiftv = parm->pitch;
+    PITCH_SHIFT_PARM p_parm;
+    p_parm.sr = MIC_EFFECT_SAMPLERATE;
+    p_parm.effect_v = parm->effect_v;
+    p_parm.formant_shift = parm->formant_shift;
+    p_parm.shiftv = parm->pitch;
+
     __this->update_mask |= BIT(MASK_PITCH);
     __this->parm.effect_run |= BIT(MIC_EFFECT_CONFIG_PITCH);
     pause_pitch(__this->p_pitch_hdl, 0);
+    update_picth_parm(__this->p_pitch_hdl, &p_parm);
+
     os_mutex_post(&__this->mutex);
-#endif
 }
 
 /*----------------------------------------------------------------------------*/
@@ -1163,14 +1199,20 @@ void mic_effect_noisegate_parm_fill(NOISE_PARM_SET *parm, u8 fade, u8 online)
     mic_effect_noisegate_parm_printf(parm);
 
     os_mutex_pend(&__this->mutex, 0);
-    NOISEGATE_PARM *noisegate = &__this->p_noisegate_hdl->parm;
-    noisegate->attackTime = parm->attacktime;
-    noisegate->releaseTime = parm->releasetime;
-    noisegate->threshold = parm->threadhold;
-    noisegate->low_th_gain = parm->gain;
+
+
+    NOISEGATE_PARM noisegate;
+    memcpy(&noisegate, &__this->p_noisegate_hdl->parm, sizeof(NOISEGATE_PARM));
+    noisegate.attackTime = parm->attacktime;
+    noisegate.releaseTime = parm->releasetime;
+    noisegate.threshold = parm->threadhold;
+    noisegate.low_th_gain = parm->gain;
+
+
     __this->update_mask |= BIT(MASK_NOISEGATE);
     __this->parm.effect_run |= BIT(MIC_EFFECT_CONFIG_NOISEGATE);
     pause_noisegate(__this->p_noisegate_hdl, 0);
+    update_noisegate(__this->p_noisegate_hdl, &noisegate);
     os_mutex_post(&__this->mutex);
 }
 /*----------------------------------------------------------------------------*/
@@ -1182,7 +1224,6 @@ void mic_effect_noisegate_parm_fill(NOISE_PARM_SET *parm, u8 fade, u8 online)
 /*----------------------------------------------------------------------------*/
 void mic_effect_shout_wheat_parm_fill(SHOUT_WHEAT_PARM_SET *parm, u8 fade, u8 online)
 {
-    log_info("%s %d\n", __FUNCTION__, __LINE__);
     if (__this == NULL || __this->filt == NULL || parm == NULL) {
         return ;
     }
@@ -1200,7 +1241,6 @@ void mic_effect_shout_wheat_parm_fill(SHOUT_WHEAT_PARM_SET *parm, u8 fade, u8 on
 }
 void mic_effect_low_sound_parm_fill(LOW_SOUND_PARM_SET *parm, u8 fade, u8 online)
 {
-    log_info("%s %d\n", __FUNCTION__, __LINE__);
     if (__this == NULL || __this->filt == NULL || parm == NULL) {
         return ;
     }
@@ -1218,7 +1258,6 @@ void mic_effect_low_sound_parm_fill(LOW_SOUND_PARM_SET *parm, u8 fade, u8 online
 }
 void mic_effect_high_sound_parm_fill(HIGH_SOUND_PARM_SET *parm, u8 fade, u8 online)
 {
-    log_info("%s %d\n", __FUNCTION__, __LINE__);
     if (__this == NULL || __this->filt == NULL || parm == NULL) {
         return ;
     }
@@ -1244,7 +1283,6 @@ void mic_effect_high_sound_parm_fill(HIGH_SOUND_PARM_SET *parm, u8 fade, u8 onli
 /*----------------------------------------------------------------------------*/
 void mic_effect_mic_gain_parm_fill(EFFECTS_MIC_GAIN_PARM *parm, u8 fade, u8 online)
 {
-    /* log_info("%s %d\n", __FUNCTION__, __LINE__); */
     if (__this == NULL || parm == NULL) {
         return ;
     }
@@ -1290,40 +1328,55 @@ void mic_eq_drc_update()
         __this->eq_drc->eq->updata = 1;
     }
     local_irq_enable();
-    putchar('P');
 }
 
 
-void mic_high_bass_coeff_cal_init(BFILT_API_STRUCT *filt, u16 sample_rate)
+BFILT_API_STRUCT *mic_high_bass_coeff_cal_init(u32 sample_rate)
 {
-#if 1
-    printf("\n--func=%s\n", __FUNCTION__);
-    log_info("%s %d\n", __FUNCTION__, __LINE__);
-    filt->func_api = get_bfiltTAB_func_api();
-    filt->ptr = zalloc(filt->func_api->needbuf());
-    filt->func_api->open(filt->ptr);
+    BFILT_API_STRUCT *filt = zalloc(sizeof(BFILT_API_STRUCT));
+    if (!filt) {
+        return NULL;
+    }
+    bfilt_open_parm parm = {0};
+    parm.sr = sample_rate;
+    filt->hdl = audio_bfilt_open(&parm);
 
     memcpy(&filt->shout_wheat, &effect_shout_wheat_default, sizeof(SHOUT_WHEAT_PARM_SET));
     memcpy(&filt->low_sound, &effect_low_sound_default, sizeof(LOW_SOUND_PARM_SET));
     memcpy(&filt->high_sound, &effect_high_sound_default, sizeof(HIGH_SOUND_PARM_SET));
-    // 运算buf, 中心频率，带宽设置， 滤波器类型，采样率，滤波器index
-    filt->func_api->init(filt->ptr, filt->shout_wheat.center_frequency, filt->shout_wheat.bandwidth, TYPE_BANDPASS, sample_rate, 0); //喊麦滤波器
-    filt->func_api->init(filt->ptr, filt->low_sound.cutoff_frequency, 1024, TYPE_LOWPASS, sample_rate, 1);//低音滤波器
-    filt->func_api->init(filt->ptr, filt->high_sound.cutoff_frequency, 1024, TYPE_HIGHPASS, sample_rate, 2);//高音滤波器
 
-    filt->func_api->cal_coef(filt->ptr, get_outval_addr(0), 0, 0);
-    filt->func_api->cal_coef(filt->ptr, get_outval_addr(1), 0, 1);
-    filt->func_api->cal_coef(filt->ptr, get_outval_addr(2), 0, 2);
+    audio_bfilt_update_parm u_parm = {0};
+    u_parm.freq = filt->shout_wheat.center_frequency;
+    u_parm.bandwidth = filt->shout_wheat.bandwidth;
+    u_parm.iir_type = TYPE_BANDPASS;
+    u_parm.filt_num = 0;
+    u_parm.filt_tar_tab  = get_outval_addr(u_parm.filt_num);
+    u_parm.gain = 0;
+    audio_bfilt_cal_coeff(filt->hdl, &u_parm);//喊麦滤波器
 
-#endif
+    u_parm.freq = filt->low_sound.cutoff_frequency;
+    u_parm.bandwidth = 1024;
+    u_parm.iir_type = TYPE_LOWPASS;
+    u_parm.filt_num = 1;
+    u_parm.filt_tar_tab  = get_outval_addr(u_parm.filt_num);
+    u_parm.gain = 0;
+    audio_bfilt_cal_coeff(filt->hdl, &u_parm);//低音滤波器
 
+    u_parm.freq = filt->high_sound.cutoff_frequency;
+    u_parm.bandwidth = 1024;
+    u_parm.iir_type = TYPE_HIGHPASS;
+    u_parm.filt_num = 2;
+    u_parm.filt_tar_tab  = get_outval_addr(u_parm.filt_num);
+    u_parm.gain = 0;
+    audio_bfilt_cal_coeff(filt->hdl, &u_parm);//高音滤波器
+    return filt;
 }
 void mic_high_bass_coeff_cal_uninit(BFILT_API_STRUCT *filt)
 {
+
     local_irq_disable();
-    if (filt && filt->ptr) {
-        free(filt->ptr);
-        filt->ptr = NULL;
+    if (filt && filt->hdl) {
+        audio_bfilt_close(filt->hdl);
     }
     if (filt) {
         free(filt);
@@ -1332,25 +1385,50 @@ void mic_high_bass_coeff_cal_uninit(BFILT_API_STRUCT *filt)
     local_irq_enable();
 }
 
-__attribute__((weak))int mic_eq_get_filter_info(struct audio_eq *eq, int sr, struct audio_eq_filter_info *info)
-{
-    log_info("mic_eq_get_filter_info \n");
-    int *coeff = NULL;
+#if !MIC_EFFECT_EQ_EN
+static const struct eq_seg_info your_audio_out_eq_tab[] = {
+    {0, EQ_IIR_TYPE_HIGH_PASS, 60, (-12) *(1 << 20), (int)(0.4f * (1 << 24))},
+    {1, EQ_IIR_TYPE_BAND_PASS, 150, (-1.9) *(1 << 20), (int)(0.7f * (1 << 24))},
+    {2, EQ_IIR_TYPE_BAND_PASS, 300, (-0.3) *(1 << 20), (int)(0.7f * (1 << 24))},
+    {3, EQ_IIR_TYPE_BAND_PASS, 500, (0.2) *(1 << 20), (int)(0.7f * (1 << 24))},
+    {4, EQ_IIR_TYPE_BAND_PASS, 1000, (0.5) *(1 << 20), (int)(0.7f * (1 << 24))},
+    {5, EQ_IIR_TYPE_BAND_PASS, 2000, (1) *(1 << 20), (int)(0.7f * (1 << 24))},
+    {6, EQ_IIR_TYPE_BAND_PASS, 3000, (1.5) *(1 << 20), (int)(0.7f * (1 << 24))},
+    {7, EQ_IIR_TYPE_BAND_PASS, 5000, (0.5) *(1 << 20), (int)(0.7f * (1 << 24))},
+    {8, EQ_IIR_TYPE_BAND_PASS, 10000, (-0.5) *(1 << 20), (int)(0.7f * (1 << 24))},
+    {9, EQ_IIR_TYPE_LOW_PASS, 16000, (-0.3) *(1 << 20), (int)(0.7f * (1 << 24))},
+};
+float your_eq_coeff_tab[10][5];
 
-    coeff = outval;
-    info->L_coeff = info->R_coeff = (void *)coeff;
+__attribute__((weak))int mic_eq_get_filter_info(void *eq, int sr, struct audio_eq_filter_info *info)
+{
+    log_info("mic_eq_get_filter_info fff \n");
+#if 1  //使用高低音系数表
+    info->L_coeff = info->R_coeff = (void *)outval;
     info->L_gain = info->R_gain = 0;
     info->nsection = 3;
+#else  //使用指定EQ系数表
+    local_irq_disable();
+    u8 nsection = ARRAY_SIZE(your_audio_out_eq_tab);
+    for (int i = 0; i < nsection; i++) {
+        eq_seg_design(&your_audio_out_eq_tab[i], sr, &your_eq_coeff_tab[i]);
+    }
+    local_irq_enable();
+    info->L_coeff = info->R_coeff = (void *)your_eq_coeff_tab;//系数指针赋值
+    info->L_gain = info->R_gain = 1;//总增益填写，用户可修改（-20~20db）
+    info->nsection = nsection;//eq段数，根据提供给的系数表来填写，例子是2
+#endif
+
     return 0;
 }
-
+#endif
 
 void *mic_eq_drc_open(u32 sample_rate, u8 ch_num)
 {
 
 #if TCFG_EQ_ENABLE
 
-    printf("sample_rate %d %d\n", sample_rate, ch_num);
+    log_i("sample_rate %d %d\n", sample_rate, ch_num);
     struct audio_eq_drc *eq_drc = NULL;
     struct audio_eq_drc_parm effect_parm = {0};
 
@@ -1424,6 +1502,9 @@ void mic_mode_switch(u8 eff_mode)
         // 音效直通
         pause_echo(__this->p_echo_hdl, 1);
         pause_pitch(__this->p_pitch_hdl, 1);
+        if (__this->p_howling_hdl) {
+            pause_howling(__this->p_howling_hdl, 1);
+        }
         break;
     case KARAOKE_MIC_KTV://KTV
         puts("KTV\n");

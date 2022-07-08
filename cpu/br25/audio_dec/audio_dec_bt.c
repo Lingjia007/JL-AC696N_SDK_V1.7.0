@@ -28,7 +28,7 @@
 /*限幅器上限*/
 #define LIMITER_THR	 -10000 /*-12000 = -12dB,放大1000倍,(-10000参考)*/
 /*小于CONST_NOISE_GATE的当成噪声处理,防止清0近端声音*/
-#define LIMITER_NOISE_GATE  -30000 /*-12000 = -12dB,放大1000倍,(-30000参考)*/
+#define LIMITER_NOISE_GATE  -50000 /*-12000 = -12dB,放大1000倍,(-30000参考)*/
 /*低于噪声门限阈值的增益 */
 #define LIMITER_NOISE_GAIN  (0 << 30) /*(0~1)*2^30*/
 #endif/*TCFG_ESCO_LIMITER*/
@@ -61,14 +61,12 @@ struct a2dp_dec_hdl {
     vbass_hdl *vbass;               //虚拟低音句柄
 #endif
     struct audio_wireless_sync *sync;
-#if TCFG_USER_TWS_ENABLE
     u8 closing;
     u8 preempted;
     u8 slience;
     int slience_time;
     u32 slience_end_time;
     struct audio_stream_entry *slience_entry;
-#endif
 };
 
 struct esco_dec_hdl {
@@ -88,6 +86,7 @@ struct esco_dec_hdl {
     void *limiter;			// 限福器
 #endif
     struct audio_wireless_sync *sync;
+    struct channel_switch *ch_switch;//声道变换
 };
 
 
@@ -96,6 +95,9 @@ struct esco_dec_hdl {
 
 struct a2dp_dec_hdl *bt_a2dp_dec = NULL;
 struct esco_dec_hdl *bt_esco_dec = NULL;
+
+static u8 a2dp_suspend = 0;
+static u16 drop_a2dp_timer = 0;
 
 extern s16 mix_buff[];
 
@@ -136,23 +138,24 @@ static void bt_dec_stream_run_stop(struct audio_decoder *decoder)
     audio_dac_stop(&dac_hdl);
 #endif /*AUDIO_DAC_MULTI_CHANNEL_ENABLE*/
 }
-#if TCFG_USER_TWS_ENABLE
+
 static int audio_dec_slience_data_handler(struct audio_stream_entry *entry,
         struct audio_data_frame *in,
         struct audio_data_frame *out)
 {
-    out->data_len = in->data_len;
     out->data = in->data;
-    if (in->data_len - in->offset > 0) {
+    out->data_len = in->data_len;
+
+    if (in->offset == 0) {
         if (bt_a2dp_dec->slience == 0) {
             bt_a2dp_dec->slience_end_time = jiffies + msecs_to_jiffies(bt_a2dp_dec->slience_time);
-            memset(in->data + in->offset / 2, 0, in->data_len - in->offset);
+            memset(in->data, 0, in->data_len);
             bt_a2dp_dec->slience = 1;
         } else if (bt_a2dp_dec->slience == 1) {
             if (time_after(jiffies, bt_a2dp_dec->slience_end_time)) {
                 bt_a2dp_dec->slience = 2;
             }
-            memset(in->data + in->offset / 2, 0, in->data_len - in->offset);
+            memset(in->data, 0, in->data_len);
         }
     }
     return in->data_len;
@@ -171,6 +174,7 @@ static struct audio_stream_entry *audio_dec_slience_stream_entry(struct a2dp_dec
     dec->slience = 0;
     dec->slience_entry = entry;
     dec->slience_time = time;
+
     return entry;
 }
 
@@ -182,7 +186,6 @@ static void audio_dec_slience_entry_free(struct a2dp_dec_hdl *dec)
         dec->slience_entry = NULL;
     }
 }
-#endif
 
 
 /*----------------------------------------------------------------------------*/
@@ -198,11 +201,10 @@ static void a2dp_audio_res_close(void)
         log_i("bt_a2dp_dec->dec.start == 0");
         return ;
     }
-#if TCFG_USER_TWS_ENABLE
+
     if (!bt_a2dp_dec->closing) {
         bt_a2dp_dec->preempted = 1;
     }
-#endif
     bt_a2dp_dec->dec.start = 0;
     a2dp_decoder_close(&bt_a2dp_dec->dec);
     a2dp_eq_drc_close(bt_a2dp_dec->eq_drc);
@@ -214,9 +216,8 @@ static void a2dp_audio_res_close(void)
         default_dac.entry.prob_handler = NULL;
         bt_dec_stream_run_stop(&bt_a2dp_dec->dec.decoder);
     }
-#if TCFG_USER_TWS_ENABLE
+
     audio_dec_slience_entry_free(bt_a2dp_dec);
-#endif
 
 #if AUDIO_SURROUND_CONFIG
     surround_close(bt_a2dp_dec->surround);
@@ -295,6 +296,14 @@ static void a2dp_dec_out_stream_resume(void *p)
 
     audio_decoder_resume(&dec->dec.decoder);
 }
+
+/*----------------------------------------------------------------------------*/
+/**@brief    a2dp接受回调
+   @param
+   @return
+   @note	 蓝牙库里面接受到了a2dp音频
+*/
+/*----------------------------------------------------------------------------*/
 void a2dp_rx_notice_to_decode(void)
 {
     if (bt_a2dp_dec && bt_a2dp_dec->dec.start) {
@@ -302,6 +311,14 @@ void a2dp_rx_notice_to_decode(void)
     }
 }
 
+/*----------------------------------------------------------------------------*/
+/**@brief    a2dp解码输出到dac时的预处理
+   @param    *entry: 数据流节点
+   @param    *in: 输入数据
+   @return
+   @note	 应用在没有使用mixer情况下传输sync标志
+*/
+/*----------------------------------------------------------------------------*/
 static int a2dp_to_dac_probe_handler(struct audio_stream_entry *entry,  struct audio_data_frame *in)
 {
     if (!in->stop/* && in->data_len*/) {
@@ -312,6 +329,55 @@ static int a2dp_to_dac_probe_handler(struct audio_stream_entry *entry,  struct a
 
     return 0;
 }
+
+#if 0
+// 解码输出数据流节点数据处理回调示例
+static int demo_decoder_data_handler(struct audio_stream_entry *entry,
+                                     struct audio_data_frame *in,
+                                     struct audio_data_frame *out)
+{
+    struct audio_decoder *decoder = container_of(entry, struct audio_decoder, entry);
+    // 自定义数据处理
+    // ...
+    put_buf(in->data, 16);
+    // 输出到数据流示例。
+    // 如果不使用audio_stream流程，输出后，需要把实际输出长度更新到decoder->process_len
+    decoder->process_len = 0;
+    audio_stream_run(&decoder->entry, in);
+    int wlen = decoder->process_len;
+    return wlen;
+}
+#endif
+
+#if 0
+// 数据流预处理回调示例
+static int demo_stream_mix_prob_handler(struct audio_stream_entry *entry,  struct audio_data_frame *in)
+{
+    // 该函数中如果返回负数，数据流将截止运行，解码会被挂起
+    // 对数据进行处理，如打印一下数据
+    /* put_buf(in->data, in->data_len); */
+    put_buf(in->data, 16);
+    /* memset(in->data, 0, in->data_len); */
+    return 0;
+}
+#endif
+
+#if 0
+// 保存原来的数据流数据处理
+static void *demo_data_handler_save;
+// 数据流data_handler处理
+static int demo_new_data_handler(struct audio_stream_entry *entry,
+                                 struct audio_data_frame *in,
+                                 struct audio_data_frame *out)
+{
+    // 对数据进行处理
+    put_buf(in->data, 8);
+    // 调用原来的接口输出，这里就可以保存一下是否输出完，就可以做比较多的处理了
+    int wlen = ((int (*)(struct audio_stream_entry *, struct audio_data_frame *, struct audio_data_frame *))demo_data_handler_save)(entry, in, out);
+    return wlen;
+}
+#endif
+
 /*----------------------------------------------------------------------------*/
 /**@brief    开始a2dp解码
    @param
@@ -333,38 +399,47 @@ static int a2dp_dec_start(void)
 
     log_i("a2dp_dec_start: in\n");
 
+    // 打开a2dp解码
     err = a2dp_decoder_open(&dec->dec, &decode_task);
     if (err) {
         goto __err1;
     }
+    // 使能事件回调
     audio_decoder_set_event_handler(&dec->dec.decoder, a2dp_dec_event_handler, 0);
 
+    // 获取解码格式
     err = audio_decoder_get_fmt(&dec->dec.decoder, &fmt);
     if (err) {
         goto __err2;
     }
 
+    // 设置输出声道数和声道类型
     ch_num = audio_output_channel_num();
     ch_type = audio_output_channel_type();
     a2dp_decoder_set_output_channel(&dec->dec, ch_num, ch_type);
 
     if (AUDIO_DEC_BT_MIXER_EN) {
         audio_mode_main_dec_open(AUDIO_MODE_MAIN_STATE_DEC_A2DP);
+        // 配置mixer通道参数
         audio_mixer_ch_open_head(&dec->mix_ch, &mixer); // 挂载到mixer最前面
         audio_mixer_ch_set_src(&dec->mix_ch, 1, 0);
         audio_mixer_ch_set_no_wait(&dec->mix_ch, 1, 20); // 超时自动丢数
-        audio_mixer_ch_sample_sync_enable(&dec->mix_ch, 1);
+        audio_mixer_ch_sample_sync_enable(&dec->mix_ch, 1); // 标志为sync通道
         audio_mixer_ch_set_sample_rate(&dec->mix_ch, fmt->sample_rate);
     }
 
+    // eq、drc音效
     dec->eq_drc = a2dp_eq_drc_open(fmt->sample_rate, ch_num);
 
 #if AUDIO_SURROUND_CONFIG
+    //环绕音效
     dec->surround = surround_open_demo(ch_num);
 #endif
 #if AUDIO_VBASS_CONFIG
+    //虚拟低音
     dec->vbass = vbass_open_demo(fmt->sample_rate, ch_num);
 #endif
+    // sync初始化
     if (AUDIO_DEC_BT_MIXER_EN) {
         dec->sync = a2dp_output_sync_open(fmt->sample_rate, audio_mixer_get_sample_rate(&mixer), ch_num);
     } else {
@@ -373,6 +448,27 @@ static int a2dp_dec_start(void)
 
     /*使能同步，配置延时时间*/
     a2dp_decoder_stream_sync_enable(&dec->dec, dec->sync->context, fmt->sample_rate, CONFIG_A2DP_DELAY_TIME);
+
+#if 0
+    // 获取解码输出数据示例
+    // 可以重新实现data_handler，在data_handler中再调用数据流输出
+    // 或者可以查看紧接着dec->dec.decoder.entry之后的数据流预处理数据
+    dec->dec.decoder.entry.data_handler = demo_decoder_data_handler;
+#endif
+#if 0
+    // 获取节点数据示例1
+    // 获取传入数据流节点中的数据仅需实现prob_handler接口就可以了
+    // 该方式仅用于查看节点数据，或者做一些清零之类的简单动作
+    // 这里以获取传入mix节点的数据为例
+    dec->mix_ch.entry.prob_handler = demo_stream_mix_prob_handler;
+#endif
+#if 0
+    // 获取节点数据示例2
+    // 可以用变量保存原来的数据处理接口，然后重新赋值新的数据处理
+    // 这里以获取mix节点的数据为例
+    demo_data_handler_save = (void *)dec->mix_ch.entry.data_handler;
+    dec->mix_ch.entry.data_handler = demo_new_data_handler;
+#endif
 
     // 数据流串联
     struct audio_stream_entry *entries[8] = {NULL};
@@ -403,18 +499,17 @@ static int a2dp_dec_start(void)
         entries[entry_cnt++] = &dec->vbass->entry;
     }
 #endif
-#if TCFG_USER_TWS_ENABLE
-    if (dec->preempted) {
-        dec->preempted = 0;
-        entries[entry_cnt++] = audio_dec_slience_stream_entry(dec, 1000);
-    }
-#endif
-
-
 #if SYS_DIGVOL_GROUP_EN
     void *dvol_entry = sys_digvol_group_ch_open("music_a2dp", -1, NULL);
     entries[entry_cnt++] = dvol_entry;
 #endif // SYS_DIGVOL_GROUP_EN
+
+#if TCFG_USER_TWS_ENABLE
+    if (dec->preempted) {
+        dec->preempted = 0;
+        entries[entry_cnt++] = audio_dec_slience_stream_entry(dec, 700);
+    }
+#endif
 
     if (AUDIO_DEC_BT_MIXER_EN) {
         entries[entry_cnt++] = &dec->mix_ch.entry;
@@ -422,13 +517,16 @@ static int a2dp_dec_start(void)
         default_dac.entry.prob_handler = a2dp_to_dac_probe_handler;
         entries[entry_cnt++] = &default_dac.entry;
     }
+    // 创建数据流，把所有节点连接起来
     dec->stream = audio_stream_open(dec, a2dp_dec_out_stream_resume);
     audio_stream_add_list(dec->stream, entries, entry_cnt);
 
+    // 设置音频输出类型
     audio_output_set_start_volume(APP_AUDIO_STATE_MUSIC);
 
     log_i("dec->ch:%d, fmt->channel:%d\n", dec->dec.ch, fmt->channel);
 
+    // 关闭丢数
     a2dp_drop_frame_stop();
 #if TCFG_USER_TWS_ENABLE
     if (tws_network_audio_was_started()) {
@@ -438,6 +536,7 @@ static int a2dp_dec_start(void)
     }
 #endif
 
+    // 开始解码
     dec->dec.start = 1;
     err = audio_decoder_start(&dec->dec.decoder);
     if (err) {
@@ -530,6 +629,20 @@ int a2dp_dec_open(int media_type)
 
     log_i("a2dp_dec_open: %d\n", media_type);
 
+    if (a2dp_suspend) {
+#if (TCFG_USER_TWS_ENABLE)
+        if (tws_api_get_role() == TWS_ROLE_MASTER)
+#endif//TCFG_USER_TWS_ENABLE
+        {
+            if (drop_a2dp_timer == 0) {
+                drop_a2dp_timer = sys_timer_add(NULL,
+                                                a2dp_media_clear_packet_before_seqn, 100);
+            }
+        }
+        return 0;
+    }
+
+
     dec = zalloc(sizeof(*dec));
     if (!dec) {
         return -ENOMEM;
@@ -553,9 +666,9 @@ int a2dp_dec_open(int media_type)
     }
 
     bt_a2dp_dec = dec;
-    dec->wait.priority = 1;
-    dec->wait.preemption = 0;
-    dec->wait.snatch_same_prio = 1;
+    dec->wait.priority = 1;		// 解码优先级
+    dec->wait.preemption = 0;	// 不使能直接抢断解码
+    dec->wait.snatch_same_prio = 1;	// 可抢断同优先级解码
     dec->wait.handler = a2dp_wait_res_handler;
     audio_decoder_task_add_wait(&decode_task, &dec->wait);
 
@@ -576,12 +689,15 @@ int a2dp_dec_open(int media_type)
 /*----------------------------------------------------------------------------*/
 int a2dp_dec_close(void)
 {
+    if (drop_a2dp_timer) {
+        sys_timer_del(drop_a2dp_timer);
+        drop_a2dp_timer = 0;
+    }
     if (!bt_a2dp_dec) {
         return 0;
     }
-#if TCFG_USER_TWS_ENABLE
     bt_a2dp_dec->closing = 1;
-#endif
+
     if (bt_a2dp_dec->dec.start) {
         a2dp_audio_res_close();
     }
@@ -589,6 +705,81 @@ int a2dp_dec_close(void)
     clock_set_cur();
     log_i("a2dp_dec_close: exit\n");
     return 1;
+}
+
+
+
+/*----------------------------------------------------------------------------*/
+/**@brief    a2dp挂起
+   @param    *p: 私有参数
+   @return   0: 成功
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+int a2dp_tws_dec_suspend(void *p)
+{
+    r_printf("a2dp_tws_dec_suspend\n");
+    /*mem_stats();*/
+
+    if (a2dp_suspend) {
+        return -EINVAL;
+    }
+    a2dp_suspend = 1;
+
+    if (bt_a2dp_dec) {
+        a2dp_dec_close();
+        a2dp_media_clear_packet_before_seqn(0);
+#if (TCFG_USER_TWS_ENABLE)
+        if (tws_api_get_role() == 0)
+#endif//TCFG_USER_TWS_ENABLE
+        {
+            drop_a2dp_timer = sys_timer_add(NULL, a2dp_media_clear_packet_before_seqn, 100);
+        }
+    }
+
+    int err = audio_decoder_fmt_lock(&decode_task, AUDIO_CODING_AAC);
+    if (err) {
+        log_e("AAC_dec_lock_faild\n");
+    }
+
+    return err;
+}
+
+
+/*----------------------------------------------------------------------------*/
+/**@brief    a2dp挂起激活
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+void a2dp_tws_dec_resume(void)
+{
+    r_printf("a2dp_tws_dec_resume\n");
+
+    if (a2dp_suspend) {
+        a2dp_suspend = 0;
+
+        if (drop_a2dp_timer) {
+            sys_timer_del(drop_a2dp_timer);
+            drop_a2dp_timer = 0;
+        }
+
+        audio_decoder_fmt_unlock(&decode_task, AUDIO_CODING_AAC);
+
+        int type = a2dp_media_get_codec_type();
+        printf("codec_type: %d\n", type);
+        if (type >= 0) {
+#if (TCFG_USER_TWS_ENABLE)
+            if (tws_api_get_role() == 0)
+#endif//TCFG_USER_TWS_ENABLE
+            {
+                a2dp_media_clear_packet_before_seqn(0);
+            }
+            /* a2dp_resume_time = jiffies + msecs_to_jiffies(80); */
+            a2dp_dec_open(type);
+        }
+    }
 }
 
 
@@ -767,7 +958,13 @@ static int esco_dec_data_handler(struct audio_stream_entry *entry,
 
     }
 
-    int wlen = esco_decoder_output_handler(&dec->dec, in);
+    out->no_subsequent = 1;
+
+    struct audio_data_frame out_frame;
+    memcpy(&out_frame, in, sizeof(struct audio_data_frame));
+    audio_stream_run(&decoder->entry, &out_frame);
+    int wlen = decoder->process_len;
+    /* int wlen = esco_decoder_output_handler(&dec->dec, in); */
 
     if (in->data_len != wlen) {
         dec->remain = 1;
@@ -854,6 +1051,7 @@ static void esco_audio_res_close(void)
     esco_decoder_close(&bt_esco_dec->dec);
     esco_eq_drc_close(bt_esco_dec->eq_drc);
     spectrum_switch_demo(1);//打开频谱计算
+    channel_switch_close(&bt_esco_dec->ch_switch);
     esco_output_sync_close(bt_esco_dec->sync);
     bt_esco_dec->sync = NULL;
     if (AUDIO_DEC_BT_MIXER_EN) {
@@ -911,10 +1109,21 @@ static void esco_dec_out_stream_resume(void *p)
     audio_decoder_resume(&dec->dec.decoder);
 }
 
+/*----------------------------------------------------------------------------*/
+/**@brief    esco接受回调
+   @param
+   @return
+   @note	 蓝牙库里面接受到了esco音频
+*/
+/*----------------------------------------------------------------------------*/
 void esco_rx_notice_to_decode(void)
 {
     if (bt_esco_dec && bt_esco_dec->dec.start) {
-        audio_decoder_resume(&bt_esco_dec->dec.decoder);
+        /* audio_decoder_resume(&bt_esco_dec->dec.decoder); */
+        if (bt_esco_dec->dec.wait_resume) {
+            bt_esco_dec->dec.wait_resume = 0;
+            audio_decoder_resume(&bt_esco_dec->dec.decoder);
+        }
     }
 }
 
@@ -933,11 +1142,12 @@ static int esco_dec_start()
     if (!bt_esco_dec) {
         return -EINVAL;
     }
+    // 打开esco解码
     err = esco_decoder_open(&dec->dec, &decode_task);
     if (err) {
         goto __err1;
     }
-
+    // 使能事件回调
     audio_decoder_set_event_handler(&dec->dec.decoder, esco_dec_event_handler, 0);
 
 #if TCFG_ESCO_USE_SPEC_MIX_LEN
@@ -950,17 +1160,32 @@ static int esco_dec_start()
 
     if (AUDIO_DEC_BT_MIXER_EN) {
         audio_mode_main_dec_open(AUDIO_MODE_MAIN_STATE_DEC_ESCO);
+        // 配置mixer通道参数
         audio_mixer_ch_open_head(&dec->mix_ch, &mixer); // 挂载到mixer最前面
         audio_mixer_ch_set_src(&dec->mix_ch, 1, 0);
         audio_mixer_ch_set_no_wait(&dec->mix_ch, 1, 10); // 超时自动丢数
         audio_mixer_ch_sample_sync_enable(&dec->mix_ch, 1);
         audio_mixer_ch_set_sample_rate(&dec->mix_ch, dec->dec.sample_rate);
+        audio_mixer_ch_set_aud_ch_out(&dec->mix_ch, 0, BIT(0) | BIT(1));
+    } else {
+        if (dec->dec.ch_num != dec->dec.out_ch_num) {
+            u8 out_ch_type = AUDIO_CH_DIFF;
+            if (dec->dec.out_ch_num == 4) {
+                out_ch_type = AUDIO_CH_QUAD;
+            } else if (dec->dec.out_ch_num == 2) {
+                out_ch_type = AUDIO_CH_LR;
+            }
+            dec->ch_switch = channel_switch_open(out_ch_type, 512);
+        }
+
     }
 
-    dec->eq_drc = esco_eq_drc_open(dec->dec.sample_rate, dec->dec.out_ch_num);
+    // eq、drc音效
+    dec->eq_drc = esco_eq_drc_open(dec->dec.sample_rate, dec->dec.ch_num);
     spectrum_switch_demo(0);//关闭频谱计算
     dec->dec.decoder.entry.data_handler = esco_dec_data_handler;
 
+    // sync初始化
     if (AUDIO_DEC_BT_MIXER_EN) {
         dec->sync = esco_output_sync_open(dec->dec.sample_rate, audio_mixer_get_sample_rate(&mixer), dec->dec.ch_num);
     } else {
@@ -984,6 +1209,9 @@ static int esco_dec_start()
     if (dec->sync) {
         entries[entry_cnt++] = dec->sync->resample_entry;
     }
+    if (dec->ch_switch) {
+        entries[entry_cnt++] = &dec->ch_switch->entry;
+    }
 
 #if SYS_DIGVOL_GROUP_EN
     void *dvol_entry = sys_digvol_group_ch_open("call_esco", -1, NULL);
@@ -997,16 +1225,20 @@ static int esco_dec_start()
         default_dac.entry.prob_handler = esco_to_dac_probe_handler;
         entries[entry_cnt++] = &default_dac.entry;
     }
+    // 创建数据流，把所有节点连接起来
     dec->stream = audio_stream_open(dec, esco_dec_out_stream_resume);
     audio_stream_add_list(dec->stream, entries, entry_cnt);
 
+    // 设置音频输出类型
     audio_output_set_start_volume(APP_AUDIO_STATE_CALL);
 
 #if TCFG_ESCO_PLC
+    // 丢包修护
     dec->plc = esco_plc_init();
 #endif
 
 #if TCFG_ESCO_LIMITER
+    // 限福器
     dec->limiter = esco_limiter_init(dec->dec.sample_rate);
 #endif /* TCFG_ESCO_LIMITER */
 
@@ -1017,6 +1249,7 @@ static int esco_dec_start()
     }
 #endif
     lmp_private_esco_suspend_resume(2);
+    // 开始解码
     dec->dec.start = 1;
     err = audio_decoder_start(&dec->dec.decoder);
     if (err) {
@@ -1043,6 +1276,7 @@ __err3:
     dec->dec.start = 0;
     esco_eq_drc_close(dec->eq_drc);
     spectrum_switch_demo(1);//打开频谱计算
+    channel_switch_close(&dec->ch_switch);
     if (AUDIO_DEC_BT_MIXER_EN) {
         audio_mixer_ch_close(&dec->mix_ch);
     } else {
@@ -1141,9 +1375,9 @@ int esco_dec_open(void *param, u8 mute)
         clock_add(DEC_CVSD_CLK);
     }
 
-    dec->wait.priority = 2;
-    dec->wait.preemption = 0;
-    dec->wait.snatch_same_prio = 1;
+    dec->wait.priority = 2;		// 解码优先级
+    dec->wait.preemption = 0;	// 不使能直接抢断解码
+    dec->wait.snatch_same_prio = 1;	// 可抢断同优先级解码
     dec->wait.handler = esco_wait_res_handler;
     err = audio_decoder_task_add_wait(&decode_task, &dec->wait);
     if (bt_esco_dec->dec.start == 0) {

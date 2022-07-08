@@ -101,6 +101,9 @@ void timer(void *p)
     /* DEBUG_SINGAL_1S(1); */
     sys_timer_dump_time();
     /* DEBUG_SINGAL_1S(0);*/
+
+    /* void os_system_info_output(void); */
+    /* os_system_info_output(); */
 }
 
 u8 power_reset_src = 0;
@@ -212,6 +215,8 @@ void setup_arch()
 
     power_reset_src = power_reset_source_dump();
 
+    //Register debugger interrupt
+    request_irq(0, 2, exception_irq_handler, 0);
     request_irq(1, 2, exception_irq_handler, 0);
 
     debug_init();
@@ -225,3 +230,27 @@ void setup_arch()
 }
 
 /*-----------------------------------------------------------*/
+
+
+
+/* --------------------------------------------------------------------------*/
+/**
+ * @brief 通过遍历链表获取当前已创建的任务
+ */
+/* ----------------------------------------------------------------------------*/
+extern const char *pcTaskName(void *pxTCB);
+struct list_head *tl_head = (struct list_head *)0x31df8;
+struct task_list {
+    struct list_head entry;
+    void *task;
+};
+void task_name_loop(void)
+{
+    struct task_list *p;
+    list_for_each_entry(p, tl_head, entry) {
+        printf("task : %s", pcTaskName(p->task));
+    }
+}
+
+
+

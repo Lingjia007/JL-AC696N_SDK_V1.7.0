@@ -8,7 +8,7 @@
 #include "res/resfile.h"
 #include "syscfg_id.h"
 
-#if (TCFG_SPI_LCD_ENABLE)
+#if (TCFG_UI_ENABLE && TCFG_SPI_LCD_ENABLE)
 #include "ui/ui_sys_param.h"
 
 struct SYS_INFO {
@@ -29,10 +29,9 @@ typedef struct _UI_SYS_PARAM {
 
 //背光亮度
 static const char table_system_lcd_value[] = {
-    30,
-    60,
-    80,
     100,
+    60,
+    30,
 };
 
 //背光时间
@@ -94,7 +93,11 @@ void sys_param_init(void)
         memset(__this, 0, sizeof(UI_SYS_PARAM)); //暂时默认都为0；
         set_sys_param_default();
         sys_param_write2vm();
+    } else {
+        __this->display.backlight_brightness = 0;//屏幕亮度重新开机不设置，默认高亮
+        sys_param_write2vm();
     }
+
     if (__this->cur_auto_close_time && (!system_auto_close_timer)) {
         //每次重新开机把上次设置的自动关机时间设置进去
         system_auto_close_timer = sys_s_hi_timerout_add(NULL, sys_enter_soft_poweroff, (table_system_auto_close[__this->cur_auto_close_time ] * 1000));
@@ -206,6 +209,11 @@ u16 get_backlight_time(void)
     return table_system_lcd_protect[__this->display.backlight_time];
 }
 
+__attribute__((weak))
+void LCD_Set_Brightness(u16 percentage)
+{
+
+}
 
 void set_backlight_brightness(u16 brightness)
 {
@@ -213,8 +221,18 @@ void set_backlight_brightness(u16 brightness)
     if (brightness >= sizeof(table_system_lcd_value) / sizeof(table_system_lcd_value[0])) {
         return;
     }
-
     __this->display.backlight_brightness = brightness;
+    brightness = table_system_lcd_value[brightness];
+
+    if (brightness) {
+#if (TCFG_LCD_OLED_ENABLE && TCFG_SPI_LCD_ENABLE)
+        extern void OLED_Set_Brightness(u8 percentage);
+        OLED_Set_Brightness(brightness);
+#else
+        LCD_Set_Brightness(brightness);
+#endif
+    }
+
     sys_param_write2vm();
 }
 

@@ -10,7 +10,6 @@
 #include "system/task.h"
 #include "smartbox/config.h"
 #include "smartbox/event.h"
-#include "btstack_rcsp_user.h"
 #include "btstack_3th_protocol_user.h"
 #include "smartbox_rcsp_manage.h"
 #include "smartbox_setting_opt.h"
@@ -107,11 +106,13 @@ void smartbox_init(void)
     }
 
     btstack_3th_protocol_user_init(&bt_rcsp_callback);
-    bt_rcsp_3th_pro_lib_init();
 
     //set_jl_mtu_resv();
     ///设置rcsp最大发送buf， 即MTU
     set_jl_mtu_send(264);
+
+    //如果支持大文件传输可以通过修改接收buf大小优化传输速度
+    set_jl_rcsp_recieve_buf_size(4 * 1024);
 
     u32 size = rcsp_protocol_need_buf_size();
     u8 *ptr = zalloc(size);

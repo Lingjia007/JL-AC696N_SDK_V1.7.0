@@ -15,6 +15,7 @@
 #include "system/includes.h"
 
 
+const int config_spi_code_user_cache = 0;
 #if TCFG_SD0_SD1_USE_THE_SAME_HW
 const int sd0_sd1_use_the_same_hw = 1;
 #else

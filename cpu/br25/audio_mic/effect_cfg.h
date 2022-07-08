@@ -233,7 +233,7 @@ typedef enum {
 
 
 
-int mic_eq_get_filter_info(struct audio_eq *eq, int sr, struct audio_eq_filter_info *info);
+int mic_eq_get_filter_info(void *eq, int sr, struct audio_eq_filter_info *info);
 
 u16 effect_cfg_get_cur_mode(void);
 void effect_cfg_change_mode(u16 mode);

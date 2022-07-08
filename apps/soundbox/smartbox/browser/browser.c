@@ -407,6 +407,14 @@ void smartbox_browser_stop(void)
     ///删除线程，释放资源
     task_kill(FILE_BROWSE_TASK_NAME);
     if (browser) {
+        struct __dev *dev;
+        dev = dev_manager_find_spec(smartbox_browser_dev_remap(browser->dev_handle), 0);
+        if (dev != NULL) {
+            if ((strcmp(dev_manager_get_logo(dev), "sd0") == 0) || (strcmp(dev_manager_get_logo(dev), "sd1") == 0)) {
+                struct imount *mount_hdl = dev_manager_get_mount_hdl(dev);
+                dev_ioctl(mount_hdl->dev.fd, IOCTL_SET_ACTIVE_STATUS, 0);
+            }
+        }
         free(browser);
         browser = NULL;
     }

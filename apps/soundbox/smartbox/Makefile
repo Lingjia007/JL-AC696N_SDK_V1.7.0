@@ -13,6 +13,7 @@ objs += \
 	$(ROOT)/apps/$(APP_CASE)/smartbox/cmd_data_deal/cmd_user.o \
 	$(ROOT)/apps/$(APP_CASE)/smartbox/config.o \
 	$(ROOT)/apps/$(APP_CASE)/smartbox/smartbox.o \
+	$(ROOT)/apps/$(APP_CASE)/smartbox/smartbox_task.o \
 	$(ROOT)/apps/$(APP_CASE)/smartbox/event.o \
 	$(ROOT)/apps/$(APP_CASE)/smartbox/cmd_data_deal/command.o \
 	$(ROOT)/apps/$(APP_CASE)/smartbox/feature.o \
@@ -26,3 +27,4 @@ include $(ROOT)/apps/$(APP_CASE)/smartbox/bt_manage/Makefile
 include $(ROOT)/apps/$(APP_CASE)/smartbox/smartbox_setting/Makefile
 include $(ROOT)/apps/$(APP_CASE)/smartbox/smartbox_setting_opt/Makefile
 include $(ROOT)/apps/$(APP_CASE)/smartbox/smartbox_update/Makefile
+include $(ROOT)/apps/$(APP_CASE)/smartbox/file_transfer/Makefile

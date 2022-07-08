@@ -22,5 +22,6 @@ typedef struct  _RS_STUCT_API_ {
 } RS_STUCT_API;
 
 RS_STUCT_API *get_rs16_context();
+RS_STUCT_API *get_rsfast_context();
 
 #endif

@@ -182,7 +182,7 @@ int dev_status_event_filter(struct sys_event *event)
             err = dev_manager_add(add);
             if (!err) {
 #if (MUSIC_DEV_ONLINE_START_AFTER_MOUNT_EN)
-                music_task_dev_online_start(add);
+                music_task_dev_online_start();
 #endif
 #if (TCFG_DEV_UPDATE_IF_NOFILE_ENABLE == 0)
                 if (app_check_curr_task(APP_PC_TASK) == false) {

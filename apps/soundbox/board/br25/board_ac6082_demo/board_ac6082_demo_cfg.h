@@ -518,8 +518,12 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_LOWPOWER_LOWPOWER_SEL			0//SLEEP_EN                     //SNIFF状态下芯片是否进入powerdown
 /*强VDDIO等级配置,可选：
     VDDIOM_VOL_20V    VDDIOM_VOL_22V    VDDIOM_VOL_24V    VDDIOM_VOL_26V
-    VDDIOM_VOL_30V    VDDIOM_VOL_30V    VDDIOM_VOL_32V    VDDIOM_VOL_36V*/
+    VDDIOM_VOL_30V    VDDIOM_VOL_30V    VDDIOM_VOL_32V    VDDIOM_VOL_34V*/
+#if ((TCFG_SD0_ENABLE) ||(TCFG_SD1_ENABLE))
 #define TCFG_LOWPOWER_VDDIOM_LEVEL			VDDIOM_VOL_34V    //VDDIO 设置的值要和vbat的压差要大于300mv左右，否则会出现DAC杂音
+#else
+#define TCFG_LOWPOWER_VDDIOM_LEVEL			VDDIOM_VOL_32V    //VDDIO 设置的值要和vbat的压差要大于300mv左右，否则会出现DAC杂音
+#endif
 /*弱VDDIO等级配置，可选：
     VDDIOW_VOL_21V    VDDIOW_VOL_24V    VDDIOW_VOL_28V    VDDIOW_VOL_32V*/
 #define TCFG_LOWPOWER_VDDIOW_LEVEL			VDDIOW_VOL_28V               //弱VDDIO等级配置
@@ -530,7 +534,7 @@ DAC硬件上的连接方式,可选的配置：
 //EQ配置，使用在线EQ时，EQ文件和EQ模式无效。有EQ文件时，使能TCFG_USE_EQ_FILE,默认不用EQ模式切换功能
 #define TCFG_EQ_ENABLE                      1     //支持EQ功能,EQ总使能
 #if TCFG_EQ_ENABLE
-#define TCFG_EQ_ONLINE_ENABLE               0     //支持在线EQ调试
+#define TCFG_EQ_ONLINE_ENABLE               0     //支持在线EQ调试,sdk默认使用uart串口调试，如需使用spp调试，需使能 APP_ONLINE_DEBUG(二选一)
 #define TCFG_BT_MUSIC_EQ_ENABLE             1      //支持蓝牙音乐EQ
 #define TCFG_PHONE_EQ_ENABLE                1      //支持通话近端EQ
 #define TCFG_MUSIC_MODE_EQ_ENABLE           1     //支持音乐模式EQ
@@ -564,9 +568,16 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_ONLINE_TX_PORT					IO_PORT_DP                 //EQ调试TX口选择
 #define TCFG_ONLINE_RX_PORT					IO_PORT_DM                 //EQ调试RX口选择
 
+/*在线调试，需要打开SPP和在线调试功能*/
+#define APP_ONLINE_DEBUG                    0
 
 /***********************************非用户配置区***********************************/
 #if TCFG_EQ_ONLINE_ENABLE
+#if APP_ONLINE_DEBUG
+#undef TCFG_ONLINE_ENABLE
+#define TCFG_ONLINE_ENABLE  0
+#endif
+
 #if (TCFG_USE_EQ_FILE == 0)
 #undef TCFG_USE_EQ_FILE
 #define TCFG_USE_EQ_FILE                    1    //开在线调试时，打开使用离线配置文件宏定义
@@ -607,18 +618,20 @@ DAC硬件上的连接方式,可选的配置：
 #endif//TCFG_AEC_ENABLE
 #endif
 
+#define TCFG_REVERB_SAMPLERATE_DEFUAL (44100)
+#define MIC_EFFECT_SAMPLERATE			(16000L)
+
 #if TCFG_MIC_EFFECT_ENABLE
 #undef MIC_SamplingFrequency
 #define     MIC_SamplingFrequency         1
 #undef MIC_AUDIO_RATE
-#define     MIC_AUDIO_RATE              16000
+#define     MIC_AUDIO_RATE              MIC_EFFECT_SAMPLERATE
 #endif
 
 
-#define TCFG_REVERB_SAMPLERATE_DEFUAL (44100)
-
-
-#define TCFG_LOUDSPEAKER_ENABLE            DISABLE //不能与TCFG_MIC_EFFECT_ENABLE同时打开
+/*********扩音器功能使用mic_effect.c混响流程，功能选配在effect_reg.c中 ***********/
+/*********配置MIC_EFFECT_CONFIG宏定义即可********************************/
+#define TCFG_LOUDSPEAKER_ENABLE            DISABLE //扩音器功能使能
 
 //*********************************************************************************//
 //                                  g-sensor配置                                   //
@@ -636,8 +649,6 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_SYS_LVD_EN						1   //电量检测使能
 #define TCFG_POWER_ON_NEED_KEY				0	  //是否需要按按键开机配置
 #define TWFG_APP_POWERON_IGNORE_DEV         0//上电忽略挂载设备，0时不忽略，非0则n毫秒忽略
-
-#define TCFG_PREVENT_TASK_FILL				1	// 防止task占满cpu
 
 //*********************************************************************************//
 //                                  蓝牙配置                                       //
@@ -698,6 +709,10 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_TONE2TWS_ENABLE				0
 #endif
 
+#if (APP_ONLINE_DEBUG && !USER_SUPPORT_PROFILE_SPP)
+#error "NEED ENABLE USER_SUPPORT_PROFILE_SPP!!!"
+#endif
+
 
 //*********************************************************************************//
 //                                  REC 配置                                       //
@@ -751,6 +766,7 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_DEC_MIDI_ENABLE                DISABLE
 #define TCFG_DEC_G726_ENABLE                DISABLE
 #define TCFG_DEC_MTY_ENABLE					DISABLE
+#define TCFG_DEC_WTGV2_ENABLE				DISABLE
 
 //关闭一些不要的解码
 #define TCFG_DEC_SBC_CLOSE
@@ -793,9 +809,9 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_RTC_ENABLE						TCFG_APP_RTC_EN
 
 #if TCFG_RTC_ENABLE
-#define TCFG_USE_FAKE_RTC                   ENABLE
+#define TCFG_USE_VIRTUAL_RTC                   ENABLE
 #else
-#define TCFG_USE_FAKE_RTC                   DISABLE
+#define TCFG_USE_VIRTUAL_RTC                   DISABLE
 #endif
 
 //*********************************************************************************//

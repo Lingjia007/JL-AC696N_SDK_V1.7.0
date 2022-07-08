@@ -42,8 +42,9 @@ void vol_sys_tab_init(void)
             /* g_printf("i=%d j=%d  k=%d",i,j,k); */
             if (i % 2) {
             } else {
-                j--;
-                if (max_vol - j > k) {
+                //忽略多余的级数
+                if (j > 0) {
+                    j--;
                     continue;
                 }
             }

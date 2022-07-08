@@ -5,6 +5,7 @@
 #include "app_online_cfg.h"
 #include "online_db/online_db_deal.h"
 #include "application/audio_eq_drc_apply.h"
+#include "config/config_interface.h"
 
 /* #define LOG_TAG     "[APP-EQ]" */
 /* #define LOG_ERROR_ENABLE */
@@ -19,6 +20,14 @@ const u8 audio_eq_ver[4] 			= {0, 7, 2, 0};
 //通话宽频上下行eq曲线也对应放到phone_eq_tab_normal、ul_eq_tab_normal
 //EQ_FILE_CP_TO_CUSTOM 1使能时，同时板极文件中 TCFG_USE_EQ_FILE 配 0
 #define EQ_FILE_CP_TO_CUSTOM  0
+
+
+/*************************非用户配置区*************************/
+#if TCFG_EQ_ONLINE_ENABLE
+#undef EQ_FILE_CP_TO_CUSTOM
+#define EQ_FILE_CP_TO_CUSTOM  0
+#endif
+/*************************************************************/
 
 #if (TCFG_EQ_ENABLE != 0)
 
@@ -518,6 +527,34 @@ static void eq_file_cp_to_custon_mode_fun(EQ_CFG *eq_cfg)
 }
 #endif
 
+
+/*----------------------------------------------------------------------------*/
+/**@brief    在线调试，应答接口
+   @param    *packet
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+int ci_send_cmd(void *priv, u32 id, u8 *packet, int size)
+{
+    EQ_CFG *eq_cfg = (EQ_CFG *)priv;
+    ASSERT(eq_cfg);
+    if (eq_cfg->app) {
+#if APP_ONLINE_DEBUG
+        if (EQ_CONFIG_ID == id) {
+            app_online_db_ack(eq_cfg->parse_seq, packet, size);
+        }
+#endif
+    } else {
+#if TCFG_ONLINE_ENABLE
+        ci_send_packet(id, packet, size);
+#endif
+    }
+    return 0;
+}
+
+
 int eq_init(void)
 {
     audio_eq_init();
@@ -580,7 +617,7 @@ int eq_init(void)
     parm.eq_tool_tab = eq_tool_tab;
     parm.eq_mode_use_idx = (u8 *)eq_mode_use_idx;
 
-    parm.eq_type_tab = (void *)get_eq_mode_tab();;
+    parm.eq_type_tab = (void *)get_eq_mode_tab();
 #if TCFG_USER_EQ_MODE_NUM
     parm.type_num = TCFG_USER_EQ_MODE_NUM;//EQ_MODE_MAX;
 #endif
@@ -589,6 +626,8 @@ int eq_init(void)
 
     EQ_CFG *eq_cfg = eq_cfg_open(&parm);
     if (eq_cfg) {
+        eq_cfg->priv = eq_cfg;
+        eq_cfg->send_cmd = ci_send_cmd;
 #if APP_ONLINE_DEBUG
         if (eq_cfg->app) {
             app_online_db_register_handle(DB_PKT_TYPE_EQ, eq_app_online_parse);

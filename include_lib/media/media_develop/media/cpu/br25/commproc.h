@@ -2,7 +2,6 @@
 #define _COMMPROC_H_
 
 #include "generic/typedef.h"
-//#include "media/audio_dev.h"
 
 //aec_cfg:
 typedef struct __AEC_CONFIG {
@@ -74,12 +73,10 @@ struct aec_s_attr {
     u8 output_way;    // 0:dac  1:fm
     u8 ANS_mode;
     u8 fm_tx_start;
+    u8 aec_tail_length;/*AEC复杂等级:2~10,default：5*/
 
     float AEC_RefEngThr;
     float AEC_DT_AggressiveFactor;
-    //float AES_AggressFactor;
-    //float AES_RefEngThr;
-
 };
 
 /*双工通话接口*/
@@ -97,5 +94,11 @@ u32 aec_spx_output_read(s16 *buf, u16 npoint);
 s32 aec_spx_fill_in_data(void *dat, u16 len);
 s32 aec_spx_fill_ref_data(void *dat, u16 len);
 void aec_spx_toggle(u8 toggle);
+
+int sms_init(struct aec_s_attr *attr);
+int sms_exit();
+int sms_fill_in_data(u8 *dat, u16 len);
+int sms_fill_ref_data(u8 *dat, u16 len);
+void sms_toggle(u8 toggle);
 
 #endif

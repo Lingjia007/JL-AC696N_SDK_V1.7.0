@@ -46,9 +46,6 @@ struct fm_dec_hdl {
 
 struct fm_dec_hdl *fm_dec = NULL;	// fm解码句柄
 
-#if TCFG_FM_REC_EN
-static u32 fm_enc_magic = 0;		// fm录音id标记
-#endif
 
 //////////////////////////////////////////////////////////////////////////////
 void *fm_eq_drc_open(u16 sample_rate, u8 ch_num);
@@ -142,9 +139,6 @@ static int fm_dec_data_handler(struct audio_stream_entry *entry,
         return 0;
     }
     audio_stream_run(&decoder->entry, in);
-#if TCFG_FM_REC_EN
-    pcm2file_enc_write_pcm(dec->enc, in->data, decoder->process_len);
-#endif
     return decoder->process_len;
 }
 
@@ -177,6 +171,13 @@ static void fm_dec_resume(void)
     }
 }
 
+/*----------------------------------------------------------------------------*/
+/**@brief    计算fm输入采样率
+   @param
+   @return   采样率
+   @note
+*/
+/*----------------------------------------------------------------------------*/
 AT(.fm_data_code)
 static int audio_fm_input_sample_rate(void *priv)
 {
@@ -235,10 +236,13 @@ int fm_dec_start(void)
 
 #if TCFG_PCM_ENC2TWS_ENABLE
     {
-        // localtws
+        // localtws使用sbc等编码转发
         struct audio_fmt enc_f;
         memcpy(&enc_f, &dec->pcm_dec.decoder.fmt, sizeof(struct audio_fmt));
         enc_f.coding_type = AUDIO_CODING_SBC;
+        if (dec->pcm_dec.ch_num == 2) { // 如果是双声道数据，localtws在解码时才变成对应声道
+            enc_f.channel = 2;
+        }
         int ret = localtws_enc_api_open(&enc_f, LOCALTWS_ENC_FLAG_STREAM);
         if (ret == true) {
             dec->pcm_dec.dec_no_out_sound = 1;
@@ -246,6 +250,14 @@ int fm_dec_start(void)
             p_mixer = &g_localtws.mixer;
             // 关闭资源等待。最终会在localtws解码处等待
             audio_decoder_task_del_wait(&decode_task, &dec->wait);
+            if (dec->pcm_dec.output_ch_num != enc_f.channel) {
+                dec->pcm_dec.output_ch_num = dec->pcm_dec.decoder.fmt.channel = enc_f.channel;
+                if (enc_f.channel == 2) {
+                    dec->pcm_dec.output_ch_type = AUDIO_CH_LR;
+                } else {
+                    dec->pcm_dec.output_ch_type = AUDIO_CH_DIFF;
+                }
+            }
         }
     }
 #endif
@@ -278,11 +290,14 @@ int fm_dec_start(void)
 
 
     entries[entry_cnt++] = &dec->mix_ch.entry;
+    // 创建数据流，把所有节点连接起来
     dec->stream = audio_stream_open(dec, fm_dec_out_stream_resume);
     audio_stream_add_list(dec->stream, entries, entry_cnt);
 
+    // 设置音频输出音量
     audio_output_set_start_volume(APP_AUDIO_STATE_MUSIC);
 
+    // 开始解码
     dec->start = 1;
     err = audio_decoder_start(&dec->pcm_dec.decoder);
     if (err) {
@@ -336,9 +351,6 @@ static void __fm_dec_close(void)
     if (fm_dec && fm_dec->start) {
         fm_dec->start = 0;
 
-#if TCFG_FM_REC_EN
-        fm_pcm_enc_stop();
-#endif
         pcm_decoder_close(&fm_dec->pcm_dec);
 
         local_irq_disable();
@@ -519,89 +531,6 @@ int fm_dec_push_restart(void)
     os_taskq_post_type(os_current_task(), Q_CALLBACK, ARRAY_SIZE(argv), argv);
     return true;
 }
-
-/***********************inein pcm enc******************************/
-#if TCFG_FM_REC_EN
-
-/*----------------------------------------------------------------------------*/
-/**@brief    fm录音事件处理
-   @param    *decoder: 编码器句柄
-   @param    argc: 参数个数
-   @param    *argv: 参数
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-static void fm_pcm_enc_event_handler(struct audio_encoder *encoder, int argc, int *argv)
-{
-    log_i("fm_pcm_enc_event_handler, argv[]:%d, %d ", argv[0], argv[1]);
-    fm_pcm_enc_stop();
-}
-
-/*----------------------------------------------------------------------------*/
-/**@brief    fm录音停止
-   @param
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-void fm_pcm_enc_stop(void)
-{
-    void *ptr;
-    if (fm_dec && fm_dec->enc) {
-        ptr = fm_dec->enc;
-        fm_dec->enc = NULL;
-        fm_enc_magic++;
-        pcm2file_enc_close(ptr);
-    }
-}
-
-/*----------------------------------------------------------------------------*/
-/**@brief    fm录音开始
-   @param
-   @return   0：成功
-   @return   非0：失败
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-int fm_pcm_enc_start(void)
-{
-    void *ptr;
-    if (!fm_dec) {
-        return -1;
-    }
-    fm_pcm_enc_stop();
-    struct audio_fmt fmt = {0};
-    fmt.coding_type = AUDIO_CODING_MP3;
-    /* fmt.coding_type = AUDIO_CODING_WAV; */
-    fmt.bit_rate = 128;
-    fmt.channel = fm_dec->fmt.channel;
-    fmt.sample_rate = fm_dec->fmt.sample_rate;
-    fm_dec->enc = pcm2file_enc_open(&fmt, dev_manager_find_active(0));
-    if (!fm_dec->enc) {
-        return -1;
-    }
-    pcm2file_enc_set_evt_handler(fm_dec->enc, fm_pcm_enc_event_handler, fm_enc_magic);
-    pcm2file_enc_start(fm_dec->enc);
-    return 0;
-}
-
-/*----------------------------------------------------------------------------*/
-/**@brief    检测fm是否在录音
-   @param
-   @return   true：正录音
-   @return   false：不在
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-bool fm_pcm_enc_check()
-{
-    if (fm_dec && fm_dec->enc) {
-        return true;
-    }
-    return false;
-}
-#endif /*TCFG_FM_REC_EN*/
 
 /*----------------------------------------------------------------------------*/
 /**@brief    FM模式 eq drc 打开

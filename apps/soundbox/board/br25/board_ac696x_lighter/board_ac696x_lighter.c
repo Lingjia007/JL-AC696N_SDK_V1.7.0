@@ -24,6 +24,7 @@
 #include "fm/fm_manage.h"
 #include "asm/power/p33.h"
 #include "ui_manage.h"
+#include "app_power_manage.h"
 
 #define LOG_TAG_CONST       BOARD
 #define LOG_TAG             "[BOARD]"
@@ -573,7 +574,7 @@ REGISTER_DEVICES(device_table) = {
     { "udisk0",   &mass_storage_ops , NULL},
 #endif
 #if TCFG_RTC_ENABLE
-#if TCFG_USE_FAKE_RTC
+#if TCFG_USE_VIRTUAL_RTC
     { "rtc",   &rtc_simulate_ops , (void *)&rtc_data},
 #else
     { "rtc",   &rtc_dev_ops , (void *)&rtc_data},
@@ -590,8 +591,9 @@ const struct low_power_param power_param = {
     .vddiom_lev     = TCFG_LOWPOWER_VDDIOM_LEVEL,          //强VDDIO等级,可选：2.0V  2.2V  2.4V  2.6V  2.8V  3.0V  3.2V  3.6V
     .vddiow_lev     = TCFG_LOWPOWER_VDDIOW_LEVEL,          //弱VDDIO等级,可选：2.1V  2.4V  2.8V  3.2V
 	.osc_type       = OSC_TYPE_BT_OSC ,
-#if TCFG_USE_FAKE_RTC
-	.fake_rtc  = 1,
+#if TCFG_USE_VIRTUAL_RTC
+	.virtual_rtc  = 1,
+    .virtual_rtc_interval = 500,                           //ms,虚拟时钟起中断间隔
 #endif
 };
 
@@ -727,11 +729,18 @@ void board_init()
     adc_init();
     cfg_file_parse(0);
 
-
 #if TCFG_CHARGE_ENABLE
     extern int charge_init(const struct dev_node *node, void *arg);
     charge_init(NULL, (void *)&charge_data);
 #endif
+
+    if (!get_charge_online_flag()) {
+        check_power_on_voltage();
+    }
+
+/* #if (TCFG_SD0_ENABLE || TCFG_SD1_ENABLE) */
+	/* sdpg_config(1); */
+/* #endif */
 
 #if TCFG_FM_ENABLE
 	fm_dev_init(&fm_dev_data);
@@ -861,10 +870,6 @@ void board_power_init(void)
     log_info("Power init : %s", __FILE__);
 
     power_init(&power_param);
-
-/* #if (TCFG_SD0_ENABLE || TCFG_SD1_ENABLE) */
-	/* sdpg_config(1); */
-/* #endif */
 
     power_set_callback(TCFG_LOWPOWER_LOWPOWER_SEL, sleep_enter_callback, sleep_exit_callback, board_set_soft_poweroff);
 

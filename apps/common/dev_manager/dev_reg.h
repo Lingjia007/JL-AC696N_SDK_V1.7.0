@@ -9,9 +9,7 @@ struct __dev_reg {
     char *logo;//设备选择使用的逻辑盘符
     char *name;//设备名称，底层匹配设备节点使用
     char *storage_path;//设备路径，文件系统mount时使用
-    char *bs_storage_path;//设备浏览使用的设备路径，供文件浏览文件系统mount使用
     char *root_path;//设备文件系统根目录
-    char *bs_root_path;//文件浏览设备文件系统根目录
     char *fs_type;//文件系统类型,如：fat, sdfile
 };
 

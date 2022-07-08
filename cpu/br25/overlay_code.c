@@ -11,19 +11,20 @@ struct code_type {
 };
 
 ////用于区分 overlay code 和 bss
-u32 aec_bss_id sec(.aec_bss_id) = 0xffffffff;
-u32 fm_bss_id sec(.fm_bss_id) = 0xffffffff;
-#ifdef CONFIG_MP3_WMA_LIB_SPECIAL
-u32 mp3_bss_id sec(.mp3_bss_id) = 0xffffffff;
-u32 wma_bss_id sec(.wma_bss_id) = 0xffffffff;
-#endif
+/*此处不使用这种用法，直接在overlay段中使用LONG(0xFFFFFFFF),避免印代码被优化掉，导致的坑*/
+/* u32 aec_bss_id sec(.aec_bss_id) = 0xffffffff; */
+/* u32 fm_bss_id sec(.fm_bss_id) = 0xffffffff; */
+/* #ifdef CONFIG_MP3_WMA_LIB_SPECIAL */
+/* u32 mp3_bss_id sec(.mp3_bss_id) = 0xffffffff; */
+/* u32 wma_bss_id sec(.wma_bss_id) = 0xffffffff; */
+/* #endif */
 
-u32 wav_bss_id sec(.wav_bss_id) = 0xffffffff;
-u32 ape_bss_id sec(.ape_bss_id) = 0xffffffff;
-u32 flac_bss_id sec(.flac_bss_id) = 0xffffffff;
-u32 m4a_bss_id sec(.m4a_bss_id) = 0xffffffff;
-u32 amr_bss_id sec(.amr_bss_id) = 0xffffffff;
-u32 dts_bss_id sec(.dts_bss_id) = 0xffffffff;
+/* u32 wav_bss_id sec(.wav_bss_id) = 0xffffffff; */
+/* u32 ape_bss_id sec(.ape_bss_id) = 0xffffffff; */
+/* u32 flac_bss_id sec(.flac_bss_id) = 0xffffffff; */
+/* u32 m4a_bss_id sec(.m4a_bss_id) = 0xffffffff; */
+/* u32 amr_bss_id sec(.amr_bss_id) = 0xffffffff; */
+/* u32 dts_bss_id sec(.dts_bss_id) = 0xffffffff; */
 
 extern int aec_addr, aec_begin, aec_size;
 extern int wav_addr, wav_begin, wav_size;

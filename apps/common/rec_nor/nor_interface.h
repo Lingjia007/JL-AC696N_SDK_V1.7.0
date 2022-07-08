@@ -39,5 +39,7 @@ typedef struct __NOR_REC_FILE {
 } NOR_REC_FILE;
 
 int get_rec_capacity(FILE *_file);
+void clear_norfs_allfile(struct imount *mt);
+void nor_get_data_info(FILE *_file, u32 *s_addr, u32 *part_size);
 
 #endif

@@ -15,7 +15,8 @@
 #include "audio_eq.h"
 #endif
 
-#if (defined(TCFG_SPI_LCD_ENABLE) && (TCFG_SPI_LCD_ENABLE))
+
+#if (TCFG_UI_ENABLE&&(CONFIG_UI_STYLE == STYLE_JL_SOUNDBOX))
 
 #define STYLE_NAME  JL
 
@@ -35,6 +36,7 @@ static int bt_status_handler(const char *type, u32 arg)
     if (ui_get_disp_status_by_id(BT_VOL_LAYOUT) == true) {
         return -1;
     }
+
 
     if (type && (!strcmp(type, "event"))) {
         switch (arg) {
@@ -58,9 +60,13 @@ static int bt_status_handler(const char *type, u32 arg)
         case BT_STATUS_A2DP_MEDIA_STOP:
             printf("%s %d\n", __func__, __LINE__);
             ui_pic_show_image_by_id(BT_STATUS_PIC, 1);
-            ui_text_show_index_by_id(BT_STATUS_TEXT, 1);
+            ui_text_show_index_by_id(BT_STATUS_TEXT, 3);
             break;
-
+        case BT_STATUS_TAKEING_PHONE:
+            printf("%s %d\n", __func__, __LINE__);
+            ui_pic_show_image_by_id(BT_STATUS_PIC, 1);
+            ui_text_show_index_by_id(BT_STATUS_TEXT, 4);
+            break;
         }
     }
     return 0;
@@ -126,21 +132,25 @@ REGISTER_UI_EVENT_HANDLER(ID_WINDOW_BT)
 static void bt_status_check(void *p)
 {
     u8 status = get_bt_connect_status();
-
+    u8 eq_mode = 0;
     if (status ==  BT_STATUS_WAITINT_CONN) {
         ui_pic_show_image_by_id(BT_STATUS_PIC, 0);
         ui_text_show_index_by_id(BT_STATUS_TEXT, 0);
     } else if (status == BT_STATUS_PLAYING_MUSIC) {
         ui_pic_show_image_by_id(BT_STATUS_PIC, 1);
         ui_text_show_index_by_id(BT_STATUS_TEXT, 2);
+    } else if (status == BT_STATUS_TAKEING_PHONE) {
+        ui_pic_show_image_by_id(BT_STATUS_PIC, 1);
+        ui_text_show_index_by_id(BT_STATUS_TEXT, 4);
     } else {
         ui_pic_show_image_by_id(BT_STATUS_PIC, 1);
         ui_text_show_index_by_id(BT_STATUS_TEXT, 1);
     }
+#if TCFG_EQ_ENABLE
+    eq_mode = eq_mode_get_cur();
+    ui_pic_show_image_by_id(BT_EQ, eq_mode);
+#endif
 }
-
-
-
 
 static int bt_layout_onchange(void *ctr, enum element_change_event e, void *arg)
 {
@@ -198,6 +208,10 @@ static int bt_layout_onkey(void *ctr, struct element_key_event *e)
     case KEY_MODE:
         ui_hide_main(ID_WINDOW_BT);
         ui_show_main(ID_WINDOW_SYS);
+        break;
+    case KEY_POWER_START:
+    case KEY_POWER:
+        power_off_deal(NULL, e->value - KEY_POWER_START);
         break;
     default:
         return false;
@@ -297,13 +311,13 @@ static int bt_vol_layout_onkey(void *ctr, struct element_key_event *e)
     switch (e->value) {
     case KEY_MENU:
         break;
-    case KEY_DOWN:
-    case KEY_VOLUME_INC:
-        app_task_put_key_msg(KEY_VOL_DOWN, 0);
-        break;
     case KEY_UP:
-    case KEY_VOLUME_DEC:
+    case KEY_VOLUME_INC:
         app_task_put_key_msg(KEY_VOL_UP, 0);
+        break;
+    case KEY_DOWN:
+    case KEY_VOLUME_DEC:
+        app_task_put_key_msg(KEY_VOL_DOWN, 0);
         break;
     default:
         return false;
@@ -372,6 +386,7 @@ static int bt_eq_menu_list_onkey(void *ctr, struct element_key_event *e)
         case 5:
 #if TCFG_EQ_ENABLE
             eq_mode_set(sel_item);
+            ui_pic_show_image_by_id(BT_EQ, sel_item);
 #endif
         case 6:
             ui_hide(BT_MENU_EQ_LAYOUT);
@@ -467,7 +482,7 @@ static void battery_timer(void *priv)
     int id = (int)(priv);
     static u8 percent = 0;
     static u8 percent_last = 0;
-    if (get_charge_online_flag()) { //充电时候图标动态效果
+    if (1 || get_charge_online_flag()) { //充电时候图标动态效果
         if (percent > get_vbat_percent()) {
             percent = 0;
         }

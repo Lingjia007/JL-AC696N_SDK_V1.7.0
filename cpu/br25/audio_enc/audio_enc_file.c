@@ -47,12 +47,14 @@ struct pcm2file_enc_hdl {
     cbuffer_t out_file_cbuf;
 
     void *whdl;
-    OS_SEM sem_wfile;
+    OS_SEM 	 sem_wfile;
+    OS_MUTEX mutex;
 
-    volatile u32 status : 1;
+    volatile u32 status : 2;
         volatile u32 enc_err : 1;
         volatile u32 encoding : 1;
         volatile u32 write_head_busy : 1;
+        volatile u32 input_busy : 1;
 
         u32 lost;
 
@@ -74,9 +76,13 @@ struct pcm2file_enc_hdl {
     u8 out_file_buf_overlay[PCM_ENC2FILE_FILE_LEN_OVERLAY] sec(.enc_file_mem);
 #endif/*RECORDER_MIX_EN*/
 
+    static void pcm2file_enc_suspend(struct pcm2file_enc_hdl *enc)
+{
+    audio_encoder_suspend(&enc->encoder, 0);
+}
 
 
-    static void pcm2file_enc_resume(struct pcm2file_enc_hdl *enc)
+static void pcm2file_enc_resume(struct pcm2file_enc_hdl *enc)
 {
     audio_encoder_resume(&enc->encoder);
 }
@@ -88,16 +94,26 @@ static void pcm2file_wfile_resume(struct pcm2file_enc_hdl *enc)
     enc_write_file_resume(enc->whdl);
 }
 
+void enc_change_status(void *hdl)
+{
+    struct pcm2file_enc_hdl *pcm2file = hdl;
+    if (pcm2file->status == 1) {
+        pcm2file->status = 2;
+    } else if (pcm2file->status == 2) {
+        pcm2file->status = 1;
+    }
+}
+
 // 写pcm数据
 int pcm2file_enc_write_pcm(void *priv, s16 *data, int len)
 {
     struct pcm2file_enc_hdl *enc = (struct pcm2file_enc_hdl *)priv;
-    if (!enc || enc->enc_err) {
+    if (!enc || enc->enc_err || enc->status == 0) {
         return 0;
     }
     u16 wlen = 0;
-    enc->encoding = 1;
-    if (enc->status) {
+    enc->input_busy = 1;
+    if (enc->status == 1) {
         wlen = cbuf_write(&enc->pcm_cbuf, data, len);
         if (!wlen) {
             enc->lost++;
@@ -115,8 +131,11 @@ int pcm2file_enc_write_pcm(void *priv, s16 *data, int len)
         if (cbuf_get_data_size(&enc->pcm_cbuf) >= 128) {
             pcm2file_enc_resume(enc);
         }
+    } else if (enc->status == 2) {
+        // 挂起录音编码器
+        pcm2file_enc_suspend(enc);
     }
-    enc->encoding = 0;
+    enc->input_busy = 0;
     return wlen;
 }
 
@@ -312,14 +331,16 @@ static void pcm2file_enc_w_put(void *hdl, s16 *frame)
 
     struct pcm2file_enc_hdl *enc = (struct pcm2file_enc_hdl *)hdl;
     u32 cur_sys_time = timer_get_ms();
+    os_mutex_pend(&enc->mutex, 0);
+    if (enc->status == 0) {
+        os_mutex_post(&enc->mutex);
+        return ;
+    }
     if (cur_sys_time - enc->head_update_tick >= UPDATA_WAV_HEAD_TIME) {
-        enc->write_head_busy = 1;
-        if (enc->status) {
-            updata_wav_head_info(&(enc->encoder), enc);
-        }
-        enc->write_head_busy = 0;
+        updata_wav_head_info(&(enc->encoder), enc);
         enc->head_update_tick = cur_sys_time;
     }
+    os_mutex_post(&enc->mutex);
 }
 
 const struct audio_enc_write_input pcm2file_enc_w_input = {
@@ -363,8 +384,13 @@ int pcm2file_enc_get_time(void *hdl)
     if (!pcm2file) {
         return 0;
     }
-
+    os_mutex_pend(&pcm2file->mutex, 0);
+    if (pcm2file->status == 0) {
+        os_mutex_post(&pcm2file->mutex);
+        return 0;
+    }
     int ret = audio_encoder_ioctrl(&pcm2file->encoder, 1, AUDIO_ENCODER_IOCTRL_CMD_GET_TIME);
+    os_mutex_post(&pcm2file->mutex);
     return ret;
 }
 void *pcm2file_enc_open(struct audio_fmt *pfmt, char *logo, char *folder, char *filename)
@@ -417,6 +443,7 @@ void *pcm2file_enc_open(struct audio_fmt *pfmt, char *logo, char *folder, char *
     }
 
     os_sem_create(&pcm2file->sem_wfile, 0);
+    os_mutex_create(&pcm2file->mutex);
     cbuf_init(&pcm2file->out_file_cbuf, pcm2file->out_file_buf, out_file_buf_size);
 
     temp_filename = zalloc(strlen(filename) + 5);
@@ -454,6 +481,8 @@ void *pcm2file_enc_open(struct audio_fmt *pfmt, char *logo, char *folder, char *
     audio_encoder_set_output_buffs(&pcm2file->encoder, pcm2file->output_frame,
                                    sizeof(pcm2file->output_frame), 1);
 
+    pcm2file->input_busy = 0;
+
     return pcm2file;
 __out:
     if (pcm2file_used_overlay == 0) {
@@ -471,18 +500,17 @@ __out:
 }
 
 
-void pcm2file_enc_close(void *hdl)
+void pcm2file_enc_close(void **hdl)
 {
-    struct pcm2file_enc_hdl *pcm2file = hdl;
+    struct pcm2file_enc_hdl *pcm2file = *hdl;
     if (!pcm2file) {
         return;
     }
+    os_mutex_pend(&pcm2file->mutex, 0);
     pcm2file->status = 0;
-    while (pcm2file->encoding) {
-        os_time_dly(2);
-    }
-    while (pcm2file->write_head_busy) {
-        os_time_dly(2);
+    os_mutex_post(&pcm2file->mutex);
+    while (pcm2file->input_busy) {
+        os_time_dly(1);
     }
 
     audio_encoder_close(&pcm2file->encoder);
@@ -490,7 +518,6 @@ void pcm2file_enc_close(void *hdl)
     enc_write_file_close(pcm2file->whdl);
 
     printf("pcm2file_enc_close, lost:%d ", pcm2file->lost);
-
 
     if (pcm2file_used_overlay == 0) {
 #if PCM2FILE_ENC_BUF_COUNT
@@ -506,7 +533,10 @@ void pcm2file_enc_close(void *hdl)
         if (pcm2file->out_file_buf) {
             free(pcm2file->out_file_buf);
         }
+        OS_ENTER_CRITICAL();
         free(pcm2file);
+        *hdl = NULL;
+        OS_EXIT_CRITICAL();
     } else {
 #if PCM2FILE_ENC_BUF_COUNT
         printf("pcm_buf_max:%d,%d/100; out_file_max:%d,%d/100 ",

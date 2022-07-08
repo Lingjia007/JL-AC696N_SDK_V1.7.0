@@ -12,7 +12,7 @@
 //2、使能LRC_ENABLE_SAVE_LABEL_TO_FLASH
 //3、配置时间标签临时缓存buf大小LABEL_TEMP_BUF_LEN(2048表示可以解释最长包含1024个时间标签的歌词文件)
 //注意：如果flash空间不够， 只能不是能LRC_ENABLE_SAVE_LABEL_TO_FLASH,但是不兼容长歌词文件
-#define LRC_ENABLE_SAVE_LABEL_TO_FLASH		0  //是否使能保存歌词时间标签到flash， 1：保存， 0：不保存
+#define LRC_ENABLE_SAVE_LABEL_TO_FLASH		1  //是否使能保存歌词时间标签到flash， 1：保存， 0：不保存
 
 
 //宏定义区
@@ -23,6 +23,11 @@
 #define  ONCE_DIS_LENGTH      ALIGN_4BYTE(64)    ///显示歌词的缓存长度
 #define  LABEL_TEMP_BUF_LEN   ALIGN_4BYTE(2048)  ///暂用2K缓存时间标签
 
+
+#if(CONFIG_UI_STYLE == STYLE_JL_SOUNDBOX)
+#define LRC_TEXT_ID_FIR  MUSIC_FILE             //根据实际文本框的ID号修改
+#define LRC_TEXT_ID_SEC  MUSIC_LYRICS 			//根据实际文本框的ID号修改
+#endif
 
 extern int lrc_init(void);
 extern void lrc_exit(void);

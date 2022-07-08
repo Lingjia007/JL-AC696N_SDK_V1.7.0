@@ -181,6 +181,7 @@ __attribute__((used)) int *__errno()
 int main()
 {
 
+
 #if(CONFIG_CPU_BR25)
 
 #if (TCFG_DEC2TWS_ENABLE ||RECORDER_MIX_EN || TCFG_DRC_ENABLE || TCFG_USER_BLE_ENABLE || TCFG_DEC_APE_ENABLE || TCFG_DEC_FLAC_ENABLE || TCFG_DEC_DTS_ENABLE || TCFG_USER_EMITTER_ENABLE)
@@ -196,7 +197,6 @@ int main()
 #endif
 
 #endif
-
 
     wdt_close();
 

@@ -294,11 +294,11 @@ u32 file_bs_open_handle(FILE_BS_DEAL *fil_bs, u8 *ext_name)
     }
 
     printf("fil_bs->dev = %x\n", fil_bs->dev);
-    printf("%s, %s, %s, %d\n]", dev_manager_get_bs_root_path(fil_bs->dev), dev_manager_get_logo(fil_bs->dev), __FUNCTION__, __LINE__);
-    fset_ext_type(dev_manager_get_bs_root_path(fil_bs->dev), ext_name);
+    printf("%s, %s, %s, %d\n]", dev_manager_get_root_path(fil_bs->dev), dev_manager_get_logo(fil_bs->dev), __FUNCTION__, __LINE__);
+    fset_ext_type(dev_manager_get_root_path(fil_bs->dev), ext_name);
     printf("%s, %d\n]", __FUNCTION__, __LINE__);
 
-    total_dir = fopen_dir_info(dev_manager_get_bs_root_path(fil_bs->dev), &fil_bs->file, 0);
+    total_dir = fopen_dir_info(dev_manager_get_root_path(fil_bs->dev), &fil_bs->file, 0);
     printf("%s, %d\n]", __FUNCTION__, __LINE__);
     if (fil_bs->file == 0) {
         file_bs_puts("open bs fail\n");
@@ -425,13 +425,13 @@ void file_bs_test(void)
     /* } */
 
     int i, j, cnt, total;
-    total = file_bs_open_handle(fil_bs, "MP3");//open完后需要close
+    file_bs_open_handle(fil_bs, "MP3");//open完后需要close
     /* printf("\n root dir num: %d ", total); */
-    if (!total) {
-        printf("%s,%d, ", __func__, __LINE__);
-        printf("total dir is zero");
-        goto __exit;
-    }
+    /* if (!total) { */
+    /*     printf("%s,%d, ", __func__, __LINE__); */
+    /*     printf("total dir is zero"); */
+    /*     goto __exit; */
+    /* } */
 
     total = file_bs_entern_dir(fil_bs, dir_buf);
     /* printf("\n %s,%d, ", __func__, __LINE__); */

@@ -108,9 +108,12 @@ void exit_hook(void)
 {
     //退出发送数据后,是否需要打开升压输出
     if (sys_info.charge && (sys_info.temperature_limit == 0)) {
+        chargebox_check_output_short();
         chargebox_api_shutdown_port(EAR_L);
         chargebox_api_shutdown_port(EAR_R);
-        chargeIc_pwr_ctrl(1);
+        if (sys_info.current_limit == 0) {
+            chargeIc_pwr_ctrl(1);
+        }
     } else {
         chargebox_api_close_port(EAR_L);
         chargebox_api_close_port(EAR_R);

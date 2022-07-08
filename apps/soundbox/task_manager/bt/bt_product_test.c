@@ -135,6 +135,73 @@ void bt_fix_fre_api(u8 fre)
 
 }
 
+
+/*----------------------------------------------------------------------------*/
+/**@brief    蓝牙模式进入定频测试接收发射
+   @param      mode ：0 测试发射    1：测试接收
+   			  mac_addr:测试设置的地址
+			  fre：定频的频点   0=2402  1=2403
+			  packet_type：数据包类型
+
+				#define DH1_1        0
+				#define DH3_1        1
+				#define DH5_1        2
+				#define DH1_2        3
+				#define DH3_2        4
+				#define DH5_2        5
+
+
+			  payload：高8位 1 :single carrier  0:prbs9 (低8位无效)
+			  			           低8位 数据包内容  0x00  0x55 0xaa 0xff
+
+   @return
+   @note     量产的时候通过串口，发送设置的参数，设置发送接收的参数
+
+   关闭定频接收发射测试
+	void link_fix_txrx_disable();
+
+	更新接收结果
+	void bt_updata_fix_rx_result()
+
+struct link_fix_rx_result {
+    u32 rx_err_b;  //接收到err bit
+    u32 rx_sum_b;  //接收到正确bit
+    u32 rx_perr_p;  //接收到crc 错误 包数
+    u32 rx_herr_p;  //接收到crc 以外其他错误包数
+    u32 rx_invail_p; //接收到crc错误bit太多的包数，丢弃不统计到err bit中
+};
+
+*/
+
+/*----------------------------------------------------------------------------*/
+void bt_fix_txrx_api(u8 mode, u8 *mac_addr, u8 fre, u8 packet_type, u16 payload)
+{
+    bt_dut_api(0);
+    local_irq_disable();
+    link_fix_txrx_disable();
+    if (mode) {
+        link_fix_rx_enable(mac_addr, fre, packet_type, 0xffff);
+    } else {
+        link_fix_tx_enable(mac_addr, fre, packet_type, 0xffff);
+    }
+    local_irq_enable();
+}
+
+
+void bt_updata_fix_rx_result()
+{
+    struct link_fix_rx_result fix_rx_result;
+    link_fix_rx_update_result(&fix_rx_result);
+    printf("err_b:%d sum_b:%d perr:%d herr_b:%d invaile:%d  \n",
+           fix_rx_result.rx_err_b,
+           fix_rx_result.rx_sum_b,
+           fix_rx_result.rx_perr_p,
+           fix_rx_result.rx_herr_p,
+           fix_rx_result.rx_invail_p
+          );
+}
+
+
 extern void ble_fix_fre_api();
 /*----------------------------------------------------------------------------*/
 /**@brief    蓝牙量产串口控制处理

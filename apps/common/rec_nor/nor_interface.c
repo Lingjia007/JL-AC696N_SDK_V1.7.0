@@ -46,6 +46,18 @@ static int rec_norflash_get_capacity(void *device)
     return capacity;
 }
 
+static int rec_norflash_get_part_info(void *device, u32 *s_addr, u32 *size)
+{
+    u32 buf[2] = {0};
+    buf[0] = (u32)s_addr;
+    buf[1] = (u32)size;
+    int reg = dev_ioctl(device, IOCTL_GET_PART_INFO, (u32)buf);
+    if (reg) {
+        log_e("get part info err!!!!!!!!");
+    }
+    return reg;
+}
+
 static int get_ext_name(char *path, char *ext)
 {
     int len = strlen(path);
@@ -250,6 +262,26 @@ int get_rec_capacity(FILE *_file)
     return part_capacity;
 }
 
+static int nor_fs_fget_attrs(FILE *_file, struct vfs_attr *attr)
+{
+    struct imount *mt = _file->mt;
+    struct nor_fs_rec *private_data = (struct nor_fs_rec *)mt->part.private_data;
+    attr->fsize = private_data->recfile.len;
+    attr->sclust = private_data->recfile.addr;
+
+    return 0;
+}
+
+
+static int nor_fs_delete(FILE *_file)
+{
+    struct imount *mt = _file->mt;
+    struct nor_fs_rec *private_data = (struct nor_fs_rec *)mt->part.private_data;
+    recpfs_clear(&private_data->recfile);
+    return 0;
+}
+
+
 REGISTER_VFS_OPERATIONS(nor_rec_fs_vfs_ops) = {
     .fs_type         = "rec_fs",
     .mount           = nor_fs_mount,
@@ -264,16 +296,38 @@ REGISTER_VFS_OPERATIONS(nor_rec_fs_vfs_ops) = {
     .fclose          = nor_fs_close,
     .fscan  	     = NULL,
     .fscan_release 	 = NULL,
-    .fsel	         = NULL,
+    .fsel	         = nor_fs_delete,
     .fdelete	     = NULL,
     .fget_name       = NULL,
     .frename         = NULL,
     .fget_free_space = NULL,
     .fget_attr       = NULL,
     .fset_attr       = NULL,
-    .fget_attrs      = NULL,
+    .fget_attrs      = nor_fs_fget_attrs,
     .fset_vol        = NULL,
     .fmove           = NULL,
     .ioctl           = NULL,
 };
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void clear_norfs_allfile(struct imount *mt)
+{
+    struct nor_fs_rec *private_data = (struct nor_fs_rec *)mt->part.private_data;
+    recfile_idx_clear(&private_data->recfs);
+    private_data->recfs.total_file = 0;
+    private_data->recfs.index.index = 0;
+    private_data->recfs.index.sector = private_data->recfs.first_sector;
+}
+
+void nor_get_data_info(FILE *_file, u32 *s_addr, u32 *part_size)
+{
+    struct imount *mt = _file->mt;
+    struct nor_fs_rec *private_data = (struct nor_fs_rec *)mt->part.private_data;
+    u32 start_addr, size;
+    rec_norflash_get_part_info(private_data->recfs.device, &start_addr, &size);
+    *s_addr = start_addr + private_data->recfile.addr;
+    *part_size = size;
+}
+
 

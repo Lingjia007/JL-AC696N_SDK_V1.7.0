@@ -25,7 +25,18 @@
 const int config_btctler_modules        = (BT_MODULE_CLASSIC | BT_MODULE_LE);
 const int config_btctler_le_tws         = 1;
 const int CONFIG_BTCTLER_TWS_ENABLE     = 1;
+const int CONFIG_BTCTLER_FAST_CONNECT_ENABLE     = 0;
 const int CONFIG_TWS_AFH_ENABLE         = 1;
+const int CONFIG_TWS_POWER_BALANCE_ENABLE = 0;
+const int CONFIG_LOW_LATENCY_ENABLE = 0;
+const int ble_disable_wait_enable = 0;
+
+#elif TCFG_VIRTUAL_FAST_CONNECT_FOR_EMITTER
+const int config_btctler_modules        = (BT_MODULE_CLASSIC | BT_MODULE_LE);
+const int config_btctler_le_tws         = 1;
+const int CONFIG_BTCTLER_TWS_ENABLE     = 0;
+const int CONFIG_BTCTLER_FAST_CONNECT_ENABLE     = 1;
+const int CONFIG_TWS_AFH_ENABLE         = 0;
 const int CONFIG_TWS_POWER_BALANCE_ENABLE = 0;
 const int CONFIG_LOW_LATENCY_ENABLE = 0;
 const int ble_disable_wait_enable = 0;
@@ -43,6 +54,7 @@ const int config_btctler_modules        =     0
 
 const int config_btctler_le_tws         = 0;
 const int CONFIG_BTCTLER_TWS_ENABLE     = 0;
+const int CONFIG_BTCTLER_FAST_CONNECT_ENABLE     = 0;
 const int CONFIG_TWS_AFH_ENABLE         = 0;
 const int CONFIG_LOW_LATENCY_ENABLE     = 0;
 const int ble_disable_wait_enable = 1;
@@ -70,7 +82,7 @@ const u8 rx_fre_offset_adjust_enable = 1;
 
 const int config_bredr_fcc_fix_fre = 0;
 
-const int config_btctler_eir_version_info_len = 0;
+const int config_btctler_eir_version_info_len = 21;
 
 const int config_delete_link_key          = 1;           //配置是否连接失败返回PIN or Link Key Missing时删除linkKey
 
@@ -91,11 +103,13 @@ const int CONFIG_BREDR_INQUIRY   =  0;
 const int CONFIG_BREDR_INQUIRY   =  1;
 #endif
 
+const int CONFIG_ESCO_MUX_RX_BULK_ENABLE  =  0;
 const int CONFIG_INQUIRY_PAGE_OFFSET_ADJUST =  0;
 
 const int CONFIG_LMP_NAME_REQ_ENABLE  =  1;
 const int CONFIG_LMP_PASSKEY_ENABLE  =  1;
 const int CONFIG_LMP_MASTER_ESCO_ENABLE  =  1;
+const int CONFIG_WIFI_DETECT_ENABLE = 0;
 
 
 const int config_bt_function  =  BT_ENCTRY_TASK  ;
@@ -103,13 +117,22 @@ const int config_bt_function  =  BT_ENCTRY_TASK  ;
 
 #if ((AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT) && (TCFG_BD_NUM == 2))
 const int config_btctler_bredr_master = 1;
+#if USER_SUPPORT_DUAL_A2DP_SOURCE
+const int config_btctler_dual_a2dp  = 1;
+#else
+const int config_btctler_dual_a2dp  = 0;
+#endif
 #else
 ///bredr 强制 做 maseter
 const int config_btctler_bredr_master = 0;
+const int config_btctler_dual_a2dp  = 0;
 #endif
 
 ///afh maseter 使用app设置的map 通过USER_CTRL_AFH_CHANNEL 设置
 const int config_bredr_afh_user = 0;
+//bt PLL 温度跟随trim
+const int config_bt_temperature_pll_trim = 0;
+
 /*-----------------------------------------------------------*/
 
 /**
@@ -123,6 +146,11 @@ const uint64_t config_btctler_le_features = 0;
 #elif (TCFG_BLE_DEMO_SELECT == DEF_BLE_DEMO_CLIENT)
 const uint64_t config_btctler_le_features = LE_ENCRYPTION;
 const int config_btctler_le_roles    = (LE_SCAN | LE_INIT | LE_MASTER);
+
+#elif (TCFG_BLE_DEMO_SELECT == DEF_BLE_DEMO_MULTI)
+const uint64_t config_btctler_le_features = LE_ENCRYPTION;
+const int config_btctler_le_roles    = (LE_ADV | LE_SLAVE) | (LE_SCAN | LE_INIT | LE_MASTER);
+
 #else
 const int config_btctler_le_roles    = (LE_ADV | LE_SLAVE);
 const uint64_t config_btctler_le_features = LE_ENCRYPTION;
@@ -141,9 +169,14 @@ const int config_btctler_le_hw_nums = 2;
 #endif
 
 #else
+
+#if (TCFG_BLE_DEMO_SELECT == DEF_BLE_DEMO_MULTI)
+const int config_btctler_le_hw_nums = 2;
+#else
 const int config_btctler_le_hw_nums = 1;
 #endif
 
+#endif
 
 #if (TCFG_BLE_DEMO_SELECT == DEF_BLE_DEMO_CLIENT)
 // Master AFH
@@ -152,6 +185,15 @@ const int config_btctler_le_afh_en = 1;
 const int config_btctler_le_rx_nums = 8;
 const int config_btctler_le_acl_packet_length = 27;
 const int config_btctler_le_acl_total_nums = 5;
+
+
+#elif (TCFG_BLE_DEMO_SELECT == DEF_BLE_DEMO_MULTI)
+// Master AFH
+const int config_btctler_le_afh_en = 1;
+// LE RAM Control
+const int config_btctler_le_rx_nums = 12;
+const int config_btctler_le_acl_packet_length = 27;
+const int config_btctler_le_acl_total_nums = 12;
 
 #else
 // Master AFH
@@ -191,7 +233,7 @@ const int config_btctler_single_carrier_en = 1;   ////单模ble才设置
 const int config_btctler_single_carrier_en = 0;
 #endif
 
-
+const int sniff_support_reset_anchor_point = 0;   //sniff状态下是否支持reset到最近一次通信点，用于HID
 
 /**
  * @brief Log (Verbose/Info/Debug/Warn/Error)
@@ -217,7 +259,7 @@ const char log_tag_const_d_HCI_LMP AT(.LOG_TAG_CONST)  = CONFIG_DEBUG_LIB(0);
 const char log_tag_const_w_HCI_LMP AT(.LOG_TAG_CONST)  = CONFIG_DEBUG_LIB(1);
 const char log_tag_const_e_HCI_LMP AT(.LOG_TAG_CONST)  = CONFIG_DEBUG_LIB(1);
 
-const char log_tag_const_v_LMP AT(.LOG_TAG_CONST) = CONFIG_DEBUG_LIB(1);
+const char log_tag_const_v_LMP AT(.LOG_TAG_CONST) = CONFIG_DEBUG_LIB(0);
 const char log_tag_const_i_LMP AT(.LOG_TAG_CONST) = CONFIG_DEBUG_LIB(1);
 const char log_tag_const_d_LMP AT(.LOG_TAG_CONST) = CONFIG_DEBUG_LIB(1);
 const char log_tag_const_w_LMP AT(.LOG_TAG_CONST) = CONFIG_DEBUG_LIB(1);

@@ -43,6 +43,7 @@
 
 
 #if TCFG_APP_FM_EN
+static u8 fm_idle_flag = 1;
 //*----------------------------------------------------------------------------*/
 /**@brief    fm按键消息入口
    @param    无
@@ -53,6 +54,7 @@
 static int fm_key_event_opr(struct sys_event *event)
 {
     int ret = true;
+    u16 fre;
     struct key_event *key = &event->u.key;
 
     int key_event = event->u.key.event;
@@ -109,7 +111,12 @@ static int fm_key_event_opr(struct sys_event *event)
     case KEY_VOL_DOWN:
         fm_volume_down();
         break;
-
+    case KEY_FM_DEL_STATION:
+        extern u16 fm_get_cur_fre(void);
+        fre = fm_get_cur_fre();
+        delete_fm_point(VIRTUAL_FREQ(REAL_FREQ(fre)));
+        UI_MSG_POST("fm_fre", NULL);
+        break;
     default:
         ret = false;
         break;
@@ -159,6 +166,7 @@ static int fm_event_handler(struct sys_event *event)
 
 static void fm_app_init(void)
 {
+    fm_idle_flag = 0;
     sys_key_event_enable();
     ui_update_status(STATUS_FM_MODE);
     clock_idle(FM_IDLE_CLOCK);
@@ -178,6 +186,7 @@ static void fm_app_uninit(void)
     fm_manage_close();
     /* tone_play_stop(); */
     tone_play_stop_by_path(tone_table[IDEX_TONE_FM]);
+    fm_idle_flag = 1;
 }
 
 
@@ -207,11 +216,39 @@ static void  fm_tone_play_end_callback(void *priv, int flag)
    @note
 */
 /*----------------------------------------------------------------------------*/
+extern int bt_background_close_bt_hardward(u8 wait_flag);
+int fm_close_bt()
+{
+    int flag;
+    int msg[32];
+    //fm和蓝牙共用模拟，后台时需要进入的时候关闭蓝牙
+    flag = bt_background_close_bt_hardward(1);
+    if (flag != 0) {
+        //搞个消息获取驱动sys timer的执行
+        app_task_get_msg(msg, ARRAY_SIZE(msg), 1);
+    }
+    return flag;
+}
 void app_fm_task()
 {
     int msg[32];
+    /*
+    //fm和蓝牙共用模拟的时候，蓝牙后台时需要进入FM的时候关闭蓝牙,谁需要自己打开用
+    if (fm_close_bt() != 0) {
+        return;
+    }*/
     fm_app_init();
-    int err =  tone_play_with_callback_by_name(tone_table[IDEX_TONE_FM], 1, fm_tone_play_end_callback, (void *)IDEX_TONE_FM);
+#if TCFG_DEC2TWS_ENABLE
+    extern void set_tws_background_connected_flag(u8 flag);
+    extern u8 get_tws_background_connected_flag();
+    if (get_tws_background_connected_flag()) { //不播放提示音
+        fm_app_start();
+        set_tws_background_connected_flag(0);
+    } else
+#endif
+    {
+        tone_play_with_callback_by_name(tone_table[IDEX_TONE_FM], 1, fm_tone_play_end_callback, (void *)IDEX_TONE_FM);
+    }
 //    if (err) {
 //        ///提示音播放失败，直接启动播放
 //        fm_app_start();
@@ -236,6 +273,15 @@ void app_fm_task()
         }
     }
 }
+
+static u8 fm_idle_query(void)
+{
+    return fm_idle_flag;
+}
+REGISTER_LP_TARGET(fm_lp_target) = {
+    .name = "fm",
+    .is_idle = fm_idle_query,
+};
 
 #else
 

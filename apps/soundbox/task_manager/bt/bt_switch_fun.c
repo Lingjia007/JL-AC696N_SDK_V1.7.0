@@ -48,6 +48,7 @@
 #include "audio_dec.h"
 #include "tone_player.h"
 #include "dac.h"
+#include "app_protocol_api.h"
 
 
 #define LOG_TAG_CONST        BT
@@ -544,7 +545,38 @@ static u8 bt_background_exit()
 #endif
     return 0;
 }
-
+/*----------------------------------------------------------------------------*/
+/**@brief  蓝牙处于后台模式的时候关闭蓝牙。下次需要重新进入蓝牙初始化
+   @param
+   @return
+   @note 初版应用FM和蓝牙共用RF的情况下，进入FM需要关闭蓝牙
+*/
+/*----------------------------------------------------------------------------*/
+static u8 bt_nobackground_exit();
+int bt_background_close_bt_hardward(u8 wait_flag)
+{
+#if TCFG_BLUETOOTH_BACK_MODE
+    printf("exit flag %d, init flag %d\n", __this->exit_flag, __this->init_ok);
+    if (!__this->init_ok) {
+        __this->close_bt_hw_in_background = 0;
+        return 0;
+    }
+    if (!__this->exit_flag) {
+        __this->close_bt_hw_in_background = 0;
+        return 0;
+    }
+    if (__this->close_bt_hw_in_background == 0) {
+        __this->close_bt_hw_in_background = 1;
+        bt_nobackground_exit();
+    }
+    if (__this->exiting && wait_flag) {
+        putchar('k');
+        os_time_dly(10);
+        return -1;
+    }
+#endif
+    return 0;
+}
 /*----------------------------------------------------------------------------*/
 /**@brief  蓝牙后台模式关机，蓝牙关闭所有状态
    @param
@@ -647,6 +679,15 @@ void esco_check_state(void *priv)
 
 u8 bt_app_switch_exit_check()
 {
+    if ((get_call_status() == BT_CALL_OUTGOING)
+        || (get_call_status() == BT_CALL_ALERT)
+        || (get_call_status() == BT_CALL_INCOMING)
+        || (get_call_status() == BT_CALL_ACTIVE)
+       ) {
+        // 通话不退出
+        return 0;
+    }
+
     if (__this->exit_flag) {
         // 正在退出就不用重新设置
         // 避免快速调用两次导致发了两次pp，结束不了解码
@@ -701,6 +742,7 @@ u8 bt_app_switch_exit_check()
         app_var.goto_poweroff_flag = 0;
         return 0;
     }
+
 #endif
     return 1;
 }
@@ -725,6 +767,7 @@ int bt_app_exit(void)
     __this->ignore_discon_tone = 1;
     bt_drop_a2dp_frame_stop();
     /* __a2dp_drop_frame(NULL); */
+    app_protocol_exit(0);
     sys_key_event_disable();
     sys_event_clear(&clear_key_event);
     sys_auto_shut_down_disable();

@@ -16,11 +16,6 @@
 //Classic
 
 
-//Third-party
-#include "third_party/baidu/dma_protobuf.h"
-#include "third_party/baidu/dueros_dma.h"
-#include "third_party/baidu/dueros_dma_pb.h"
-#include "third_party/baidu/dueros_platform.h"
 
 
 //Common
@@ -305,6 +300,9 @@
 // last used HCI_EVENT in 2.1 is 0x3d
 // last used HCI_EVENT in 4.1 is 0x57
 
+//event definition for new vendor sub event
+#define HCI_EVENT_VENDOR_META							   0xF5
+#define HCI_SUBEVENT_VENDOR_TEST_MODE_CFG				   0x01
 
 #define HCI_EVENT_VENDOR_FRE_OFFSET_TRIM                   0xF6
 #define HCI_EVENT_VENDOR_ENCRY_COMPLETE                    0xF7
@@ -490,6 +488,9 @@
  */
 #define HCI_SUBEVENT_LE_CHANNEL_SELECTION_ALGORITHM                 0x14
 
+
+#define HCI_SUBEVENT_LE_VENDOR_INTERVAL_COMPLETE                    0xF0
+
 /**
  * @format
 */
@@ -562,5 +563,13 @@ extern const hci_cmd_t hci_le_set_ext_advertising_data;
 extern const hci_cmd_t hci_le_set_ext_advertise_enable;
 extern const hci_cmd_t hci_le_set_ext_scan_parameters;
 extern const hci_cmd_t hci_le_set_ext_scan_enable;
+
+enum VENDOR_REMOTE_TEST_VALUE {
+    VENDOR_TEST_DISCONNECTED = 0,
+    VENDOR_TEST_LEGACY_CONNECTED_BY_BT_CLASSIC,
+    VENDOR_TEST_LEGACY_CONNECTED_BY_BLE,
+    VENDOR_TEST_CONNECTED_WITH_TWS,
+};
+
 
 #endif

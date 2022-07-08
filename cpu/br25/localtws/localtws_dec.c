@@ -266,7 +266,14 @@ static int localtws_dec_start()
         return -EINVAL;
     }
 
+    struct audio_fmt fmt = {0};
+    localtws_media_get_info((u8 *)&dec->media_value, &fmt);
+    dec->local_dec.dec_type = fmt.coding_type;
+    dec->local_dec.sample_rate = fmt.sample_rate;
+    dec->local_dec.ch_num = fmt.channel;
+
     LOCALTWS_LOG("localtws_dec_start: in, type:0x%x \n", dec->local_dec.dec_type);
+    LOCALTWS_LOG("sr:%d, ch:%d, outch:%d \n", dec->local_dec.sample_rate, dec->local_dec.ch_num, dec->local_dec.output_ch_num);
 
     // 打开file解码器
     err = localtws_decoder_open(&dec->local_dec, &LOCALTWS_TASK);
@@ -285,7 +292,7 @@ static int localtws_dec_start()
     audio_mixer_ch_sample_sync_enable(&dec->mix_ch, 1);
     audio_mixer_ch_set_sample_rate(&dec->mix_ch, dec->local_dec.sample_rate);
 
-    dec->sync = audio_localtws_sync_open(dec->local_dec.sample_rate, audio_mixer_get_sample_rate(&mixer), dec->local_dec.ch_num);
+    dec->sync = audio_localtws_sync_open(dec->local_dec.sample_rate, audio_mixer_get_sample_rate(&mixer), dec->local_dec.output_ch_num);
     localtws_decoder_stream_sync_enable(&dec->local_dec, dec->sync->context, 200, is_tws_active_device);
 
     if (dec->local_dec.dec_type != AUDIO_CODING_SBC) {
@@ -441,8 +448,7 @@ static int localtws_dec_wait_res_handler(struct audio_res_wait *wait, int event)
 /*----------------------------------------------------------------------------*/
 int localtws_dec_open(u32 value)
 {
-    struct audio_fmt fmt = {0};
-    localtws_media_get_info((u8 *)&value, &fmt);
+
     if (localtws_dec && (localtws_dec->media_value != value)) {
         localtws_dec_close(0);
     }
@@ -477,9 +483,6 @@ int localtws_dec_open(u32 value)
     dec->id = rand32();
 
     dec->media_value = value;
-    dec->local_dec.dec_type = fmt.coding_type;
-    dec->local_dec.sample_rate = fmt.sample_rate;
-    dec->local_dec.ch_num = 2;
     dec->local_dec.ch_type = AUDIO_CH_MAX;
     dec->local_dec.output_ch_num = audio_output_channel_num();
     dec->local_dec.output_ch_type = audio_output_channel_type();

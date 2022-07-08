@@ -14,6 +14,9 @@
 
 #define USED_SPI_4LINE 1
 
+#define HIGHT_Brightness	80
+#define MEDIUM_Brightness	50
+#define LOW_Brightness		10
 
 static void OLED_BackLightCtrl(u8 on)
 {
@@ -181,6 +184,20 @@ void OLED_Set_Pos(unsigned char x, unsigned char y)
     OLED_WR_Byte(0xb0 + y, OLED_CMD);
     OLED_WR_Byte(((x & 0xf0) >> 4) | 0x10, OLED_CMD);
     OLED_WR_Byte((x & 0x0f) | 0x01, OLED_CMD);
+}
+
+void OLED_Set_Brightness(u8 percentage)
+{
+    if (percentage > HIGHT_Brightness) {
+        OLED_WR_Byte(0x81, OLED_CMD);
+        OLED_WR_Byte(0xEF, OLED_CMD);
+    } else if (percentage > MEDIUM_Brightness) {
+        OLED_WR_Byte(0x81, OLED_CMD);
+        OLED_WR_Byte(0x3F, OLED_CMD);
+    } else {
+        OLED_WR_Byte(0x81, OLED_CMD);
+        OLED_WR_Byte(0x0F, OLED_CMD);
+    }
 }
 
 //初始化SSD1306

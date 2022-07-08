@@ -153,6 +153,19 @@ static void wait_response_and_disconn_ble(void *priv)
     rcsp_printf("W");
     JL_rcsp_event_to_user(DEVICE_EVENT_FROM_RCSP, MSG_JL_DEV_DISCONNECT, NULL, 0);
 }
+extern u32 ex_cfg_fill_content_api(void);
+static void rcsp_update_private_param_fill(UPDATA_PARM *p)
+{
+    u32 exif_addr;
+
+    exif_addr = ex_cfg_fill_content_api();
+    memcpy(p->parm_priv, (u8 *)&exif_addr, sizeof(exif_addr));
+}
+
+static void rcsp_update_before_jump_handle(int type)
+{
+    cpu_reset();
+}
 
 #define SMARTBOX_UPDATE_WAIT_SPP_DISCONN_TIME		(1000)
 static bool check_edr_is_disconnct(void);
@@ -174,10 +187,14 @@ static void wait_response_and_disconn_spp(void *priv)
     wait_time = 0;
     if (RCSP_BLE == get_curr_device_type()) {
         rcsp_printf("BLE_APP_UPDATE\n");
-        update_mode_api(BLE_APP_UPDATA);
+        update_mode_api_v2(BLE_APP_UPDATA,
+                           rcsp_update_private_param_fill,
+                           rcsp_update_before_jump_handle);
     } else {
         rcsp_printf("SPP_APP_UPDATA\n");
-        update_mode_api(SPP_APP_UPDATA);
+        update_mode_api_v2(SPP_APP_UPDATA,
+                           rcsp_update_private_param_fill,
+                           rcsp_update_before_jump_handle);
     }
 }
 
@@ -426,6 +443,8 @@ static void rcsp_loader_download_result_handle(void *priv, u8 type, u8 cmd)
         //rcsp_db_update_fail_deal();
     }
 }
+
+
 
 extern void register_receive_fw_update_block_handle(void (*handle)(u8 state, u8 *buf, u16 len));
 extern void rcsp_update_data_api_register(u32(*data_send_hdl)(void *priv, u32 offset, u16 len), u32(*send_update_handl)(void *priv, u8 state));

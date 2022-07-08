@@ -519,6 +519,7 @@ static u8 update_dev_battery_level(void)
 
 
 #if	TCFG_USER_TWS_ENABLE
+    extern u8 get_tws_sibling_bat_persent(void);
     sibling_bat_level = get_tws_sibling_bat_persent();
 #endif
 

@@ -32,6 +32,7 @@
 #include "maskrom_stubs.ld"
 
 EXTERN(
+_start
 #include "sdk_used_list.c"
 );
 
@@ -84,7 +85,7 @@ SECTIONS
     {
         PROVIDE(flash_code_begin = .);
 
-        *startup.o(.text)
+        *(.startup.text)
 
         bank_stub_start = .;
         *(.bank.stub.*)
@@ -106,7 +107,7 @@ SECTIONS
         *(.m4a_dec_code)
         *(.m4a_dec_sparse_code)
         *(.m4a_dec_sparse_const)
-        *(.m4a_dec_ff_const)
+		*(.m4a_dec_ff_const)
 
         . = ALIGN(4);
         *(.aac_const)
@@ -146,11 +147,39 @@ SECTIONS
         KEEP(*(.fm_emitter_dev))
         fm_emitter_dev_end = .;
 
+		. = ALIGN(4);
+        adapter_idev_begin = .;
+        KEEP(*(.adapter_idev))
+        adapter_idev_end = .;
+
+		. = ALIGN(4);
+        adapter_odev_begin = .;
+        KEEP(*(.adapter_odev))
+        adapter_odev_end = .;
+
+		. = ALIGN(4);
+        adapter_enc_begin = .;
+        KEEP(*(.adapter_enc))
+        adapter_enc_end = .;
+
+
+		. = ALIGN(4);
+        adapter_decoder_begin = .;
+        KEEP(*(.adapter_decoder))
+        adapter_decoder_end = .;
+
+		. = ALIGN(4);
+        adapter_encoder_begin = .;
+        KEEP(*(.adapter_encoder))
+        adapter_encoder_end = .;
+
 #if (!TCFG_CODE_RUN_RAM_FM_MODE)
  	    *(.usr_timer_const)
 		*(.usr_timer_code)
     	*(.timer_const)
 		*(.timer_code)
+    	*(.cbuf_const)
+		*(.cbuf_code)
 		*(.fm_data_code)
 		*(.fm_data_const)
 		. = ALIGN(4);
@@ -175,6 +204,12 @@ SECTIONS
         *(.bfilt_code)
         *(.bfilt_table_maskroom)
        /********maskrom arithmetic end****/
+
+		. = ALIGN(4);
+        __VERSION_BEGIN = .;
+        KEEP(*(.sys.version))
+        __VERSION_END = .;
+        *(.noop_version)
 
         . = ALIGN(4);
 
@@ -276,8 +311,13 @@ SECTIONS
 
         . = ALIGN(4);
         *(.data*)
+#if TCFG_DEC_WAV_ENABLE
+           *(.wav_dec_data)
 
+			*(.wav_data)
+#endif
         . = ALIGN(4);
+
 		#include "btstack/btstack_lib_data.ld"
         . = ALIGN(4);
 		#include "system/system_lib_data.ld"
@@ -308,6 +348,10 @@ SECTIONS
 		#include "media/cpu/br25/media_lib_bss.ld"
         . = ALIGN(4);
 
+#if TCFG_DEC_WAV_ENABLE
+     	*(.wav_bss)
+		*(.wav_dec_bss)
+#endif
         *(.bss)
         . = ALIGN(4);
         *(.dts_dec_bss)
@@ -327,7 +371,7 @@ SECTIONS
         . = ALIGN(4);
 		*(.non_volatile_ram)
 		. = ALIGN(32);
-#if TCFG_VIR_UDISK_ENABLE == 1
+#if (USB_MEM_NO_USE_OVERLAY_EN)
         *(.usb_audio_play_dma)
         *(.usb_audio_rec_dma)
         *(.uac_rx)
@@ -335,8 +379,10 @@ SECTIONS
         *(.usb_msd_dma)
         *(.usb_hid_dma)
         *(.usb_iso_dma)
+        *(.usb_cdc_dma)
         *(.uac_var)
         *(.usb_config_var)
+        *(.cdc_var)
         . = ALIGN(32);
 #endif
 
@@ -357,10 +403,14 @@ SECTIONS
 		*(.usr_timer_code)
     	*(.timer_const)
 		*(.timer_code)
+    	*(.cbuf_const)
+		*(.cbuf_code)
 		*(.fm_data_code)
 		*(.fm_data_const)
 		. = ALIGN(4);
 #endif
+
+
 
 		*(.flushinv_icache)
         *(.os_critical_code)
@@ -388,6 +438,10 @@ SECTIONS
 	} > ram0
 
 
+	.vir_timer ALIGN(32):
+    {
+        *(.vir_rtc)
+    } > ram0
 
 	overlay_begin = .;
 	OVERLAY : NOCROSSREFS AT(0x200000) SUBALIGN(4)
@@ -398,7 +452,8 @@ SECTIONS
 			*(.cvsd_const)
 			*(.cvsd_code)
 
-			KEEP(*(.aec_bss_id))
+			LONG(0xFFFFFFFF);
+			/* KEEP(*(.aec_bss_id)) */
 			o_aec_end = .;
 
             *(.cvsd_codec)
@@ -464,7 +519,8 @@ SECTIONS
 			*(.mp3_const)
 			*(.mp3_code)
 #endif
-			KEEP(*(.mp3_bss_id))
+			LONG(0xFFFFFFFF);
+			/* KEEP(*(.mp3_bss_id)) */
 			o_mp3_end = .;
 
 			*(.mp3_mem)
@@ -485,7 +541,8 @@ SECTIONS
 			*(.wma_const)
 			*(.wma_code)
 #endif
-			KEEP(*(.wma_bss_id))
+			LONG(0xFFFFFFFF);
+			/* KEEP(*(.wma_bss_id)) */
 			o_wma_end = .;
 
 			*(.wma_mem)
@@ -496,23 +553,19 @@ SECTIONS
 		.overlay_wav
 		{
 
-			KEEP(*(.wav_bss_id))
+			LONG(0xFFFFFFFF);
+			/* KEEP(*(.wav_bss_id)) */
 			o_wav_end = .;
 
-			*(.wav_dec_data)
 
-			*(.wav_data)
-
-
-			*(.wav_bss)
-			*(.wav_dec_bss)
 			*(.wav_mem)
 			*(.wav_ctrl_mem)
 
 		}
 		.overlay_ape
         {
-			KEEP(*(.ape_bss_id))
+			LONG(0xFFFFFFFF);
+			/* KEEP(*(.ape_bss_id)) */
 			o_ape_end = .;
 
             *(.ape_mem)
@@ -524,7 +577,8 @@ SECTIONS
 		}
 		.overlay_flac
         {
-			KEEP(*(.flac_bss_id))
+			LONG(0xFFFFFFFF);
+			/* KEEP(*(.flac_bss_id)) */
 			o_flac_end = .;
 
             *(.flac_mem)
@@ -537,7 +591,8 @@ SECTIONS
 		}
 		.overlay_m4a
         {
-			KEEP(*(.m4a_bss_id))
+			LONG(0xFFFFFFFF);
+			/* KEEP(*(.m4a_bss_id)) */
 			o_m4a_end = .;
 
             *(.m4a_mem)
@@ -558,7 +613,8 @@ SECTIONS
 
 		.overlay_amr
         {
-			KEEP(*(.amr_bss_id))
+			LONG(0xFFFFFFFF);
+			/* KEEP(*(.amr_bss_id)) */
 			o_amr_end = .;
 
             *(.amr_mem)
@@ -566,7 +622,8 @@ SECTIONS
 		}
 		.overlay_dts
         {
-			KEEP(*(.dts_bss_id))
+			LONG(0xFFFFFFFF);
+			/* KEEP(*(.dts_bss_id)) */
 			o_dts_end = .;
 
             *(.dts_mem)
@@ -578,14 +635,15 @@ SECTIONS
 		.overlay_fm
 		{
 			*(.fm_code)
-			KEEP(*(.fm_bss_id))
+			LONG(0xFFFFFFFF);
+			/* KEEP(*(.fm_bss_id)) */
 			o_fm_end = .;
 			*(.fm_mem)
 			*(.linein_pcm_mem)
 		}
         .overlay_pc
 		{
-#if TCFG_VIR_UDISK_ENABLE == 0
+#if (!USB_MEM_NO_USE_OVERLAY_EN)
             *(.usb_audio_play_dma)
             *(.usb_audio_rec_dma)
             *(.uac_rx)
@@ -594,8 +652,10 @@ SECTIONS
             *(.usb_msd_dma)
             *(.usb_hid_dma)
             *(.usb_iso_dma)
+            *(.usb_cdc_dma)
             *(.uac_var)
             *(.usb_config_var)
+            *(.cdc_var)
 #endif
 		}
 

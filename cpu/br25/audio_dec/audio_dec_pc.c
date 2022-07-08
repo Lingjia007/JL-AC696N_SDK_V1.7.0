@@ -40,6 +40,7 @@ struct uac_dec_hdl {
 
     u32 cnt: 8;
     u32 state: 1;
+    u32 in_info;
     int check_data_timer;
 };
 
@@ -101,21 +102,6 @@ void uac_dec_relaese()
     local_irq_enable();
 }
 
-
-/*----------------------------------------------------------------------------*/
-/**@brief    pc同步跟随着变化
-   @param    in_rate: 跟随输入采样率
-   @param    out_rate: 跟随输出采样率
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-void audio_usb_set_src_by_dac_sync(int in_rate, int out_rate)
-{
-    struct uac_dec_hdl *dec = uac_dec;
-    if (dec && dec->start && (dec->pcm_dec.dec_no_out_sound == 0)) {
-        audio_buf_sync_follow_rate(&dec->mix_ch.sync, in_rate, out_rate);
-    }
-}
 
 /*----------------------------------------------------------------------------*/
 /**@brief    uac解码数据流激活
@@ -275,7 +261,6 @@ static void audio_pc_check_timer(void *priv)
         if (uac_dec->state) {
             uac_dec->state = 0;
             uac_dec->cnt = 0;
-
 #if TCFG_DEC2TWS_ENABLE
             if (uac_dec->pcm_dec.dec_no_out_sound) {
                 localtws_decoder_pause(0);
@@ -316,6 +301,13 @@ static void audio_pc_check_timer(void *priv)
 #endif
 }
 
+/*----------------------------------------------------------------------------*/
+/**@brief    计算pc输入采样率
+   @param
+   @return   采样率
+   @note
+*/
+/*----------------------------------------------------------------------------*/
 static int audio_pc_input_sample_rate(void *priv)
 {
     struct uac_dec_hdl *dec = (struct uac_dec_hdl *)priv;
@@ -371,10 +363,13 @@ static int uac_audio_start(void)
 
 #if TCFG_PCM_ENC2TWS_ENABLE
     {
-        // localtws
+        // localtws使用sbc等编码转发
         struct audio_fmt enc_f;
         memcpy(&enc_f, &dec->pcm_dec.decoder.fmt, sizeof(struct audio_fmt));
         enc_f.coding_type = AUDIO_CODING_SBC;
+        if (dec->pcm_dec.ch_num == 2) { // 如果是双声道数据，localtws在解码时才变成对应声道
+            enc_f.channel = 2;
+        }
         int ret = localtws_enc_api_open(&enc_f, LOCALTWS_ENC_FLAG_STREAM);
         if (ret == true) {
             dec->pcm_dec.dec_no_out_sound = 1;
@@ -382,6 +377,14 @@ static int uac_audio_start(void)
             p_mixer = &g_localtws.mixer;
             // 关闭资源等待。最终会在localtws解码处等待
             audio_decoder_task_del_wait(&decode_task, &dec->wait);
+            if (dec->pcm_dec.output_ch_num != enc_f.channel) {
+                dec->pcm_dec.output_ch_num = dec->pcm_dec.decoder.fmt.channel = enc_f.channel;
+                if (enc_f.channel == 2) {
+                    dec->pcm_dec.output_ch_type = AUDIO_CH_LR;
+                } else {
+                    dec->pcm_dec.output_ch_type = AUDIO_CH_DIFF;
+                }
+            }
         }
     }
 #endif
@@ -412,6 +415,7 @@ static int uac_audio_start(void)
 
 
     entries[entry_cnt++] = &dec->mix_ch.entry;
+    // 创建数据流，把所有节点连接起来
     dec->stream = audio_stream_open(dec, uac_dec_out_stream_resume);
     audio_stream_add_list(dec->stream, entries, entry_cnt);
 
@@ -426,6 +430,7 @@ static int uac_audio_start(void)
     bt_tws_sync_volume();
 #endif
 
+    // 开始解码
     dec->start = 1;
     err = audio_decoder_start(&dec->pcm_dec.decoder);
     if (err) {
@@ -534,6 +539,7 @@ static int usb_audio_play_open(void *_info)
     localtws_globle_set_dec_restart(uac_dec_push_restart);
 #endif
 
+    dec->in_info = (u32)_info;
     dec->pcm_dec.sample_rate = (u32)_info & 0xFFFFFF;
     dec->pcm_dec.ch_num = (u32)_info >> 24;
     dec->pcm_dec.output_ch_num = audio_output_channel_num();
@@ -589,7 +595,7 @@ int uac_dec_restart(int id)
     if ((!uac_dec) || (id != uac_dec->id)) {
         return -1;
     }
-    int _info = (uac_dec->pcm_dec.ch_num << 24) | uac_dec->pcm_dec.sample_rate;
+    int _info = uac_dec->in_info;//(uac_dec->pcm_dec.ch_num << 24) | uac_dec->pcm_dec.sample_rate;
     usb_audio_play_close(NULL);
     int err = usb_audio_play_open((void *)_info);
     return err;

@@ -9,6 +9,8 @@
 #include "rcsp_adv_tws_sync.h"
 #include "rcsp_adv_opt.h"
 
+#include "adv_anc_voice_key.h"
+
 #if (RCSP_ADV_EN)
 #if RCSP_ADV_KEY_SET_ENABLE
 
@@ -95,6 +97,7 @@ enum ADV_KEY_TYPE {
     ADV_KEY_TYPE_INC_VOICE,
     ADV_KEY_TYPE_DESC_VOICE,
     ADV_KEY_TYPE_TAKE_PHOTO,
+    ADV_KEY_TYPE_ANC_VOICE = 0xFF,
 };
 
 static u8 get_adv_key_opt(u8 key_action, u8 channel)
@@ -109,7 +112,6 @@ static u8 get_adv_key_opt(u8 key_action, u8 channel)
     if (sizeof(_s_info.key_setting) == opt) {
         return -1;
     }
-
     switch (_s_info.key_setting[opt + 2]) {
     case ADV_KEY_TYPE_NULL:
         //opt = KEY_NULL;
@@ -150,6 +152,10 @@ static u8 get_adv_key_opt(u8 key_action, u8 channel)
     case ADV_KEY_TYPE_TAKE_PHOTO:
         opt = KEY_HID_CONTROL;
         break;
+    case ADV_KEY_TYPE_ANC_VOICE:
+        update_anc_voice_key_opt();
+        opt = KEY_NULL;
+        break;
     }
     return opt;
 }
@@ -159,7 +165,6 @@ void set_key_event_by_rcsp_info(struct sys_event *event, u8 *key_event)
     if (0 == get_adv_key_event_status()) {
         return;
     }
-
     u8 key_action = 0;
     struct key_event *key = &event->u.key;
     switch (key->event) {

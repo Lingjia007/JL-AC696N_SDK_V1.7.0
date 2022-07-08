@@ -66,7 +66,7 @@
 
 static u8 linein_last_onoff = (u8) - 1;
 static u8 linein_bt_back_flag = 0;
-
+static u8 linein_idle_flag = 1;
 
 ///*----------------------------------------------------------------------------*/
 /**@brief   当前出于非linein 模式时候linein的在common消息处理
@@ -208,6 +208,7 @@ static void  line_tone_play_end_callback(void *priv, int flag)
 /*----------------------------------------------------------------------------*/
 static void linein_app_init(void)
 {
+    linein_idle_flag = 0;
     UI_SHOW_WINDOW(ID_WINDOW_LINEIN);//打开ui主页
     UI_SHOW_MENU(MENU_AUX, 0, 0, NULL);
     sys_key_event_enable();//开启按键
@@ -230,6 +231,7 @@ static void linein_task_close(void)
     linein_stop();
     /* tone_play_stop(); */
     tone_play_stop_by_path(tone_table[IDEX_TONE_LINEIN]);
+    linein_idle_flag = 1;
 }
 
 
@@ -305,8 +307,18 @@ void app_linein_task()
 
     linein_app_init();//初始化时钟和开启ui
 
-    err = tone_play_with_callback_by_name(tone_table[IDEX_TONE_LINEIN], 1,
-                                          line_tone_play_end_callback, (void *)IDEX_TONE_LINEIN);
+#if TCFG_DEC2TWS_ENABLE
+    extern void set_tws_background_connected_flag(u8 flag);
+    extern u8 get_tws_background_connected_flag();
+    if (get_tws_background_connected_flag()) { //不播放提示音
+        app_task_put_key_msg(KEY_LINEIN_START, 0);
+        set_tws_background_connected_flag(0);
+    } else
+#endif
+    {
+        err = tone_play_with_callback_by_name(tone_table[IDEX_TONE_LINEIN], 1,
+                                              line_tone_play_end_callback, (void *)IDEX_TONE_LINEIN);
+    }
 //    if (err) { //
 //        ///提示音播放失败，直接推送KEY_MUSIC_PLAYER_START启动播放
 //        app_task_put_key_msg(KEY_LINEIN_START, 0);
@@ -331,6 +343,15 @@ void app_linein_task()
         }
     }
 }
+
+static u8 linein_idle_query(void)
+{
+    return linein_idle_flag;
+}
+REGISTER_LP_TARGET(linein_lp_target) = {
+    .name = "linein",
+    .is_idle = linein_idle_query,
+};
 
 #else
 

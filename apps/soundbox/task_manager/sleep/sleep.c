@@ -117,9 +117,9 @@ static void sleep_task_start(void)
     sys_key_event_enable();
 
     clock_idle(REC_IDLE_CLOCK);
-    power_off_timer = sys_timeout_add(NULL, sleep_power_off, 10000);
-    led_blink_timer1 = sys_timeout_add(NULL, poweroff_led_blink1, 8000);
-    led_blink_timer2 = sys_timeout_add(NULL, poweroff_led_blink2, 9500);
+    power_off_timer = sys_timeout_add(NULL, sleep_power_off, 30000);
+    led_blink_timer1 = sys_timeout_add(NULL, poweroff_led_blink1, 28000);
+    led_blink_timer2 = sys_timeout_add(NULL, poweroff_led_blink2, 29500);
     power_on_timer = sys_timeout_add(NULL, poweron_led_blink, 500);
 }
 

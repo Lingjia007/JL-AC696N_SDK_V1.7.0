@@ -1,6 +1,7 @@
 #include "effect_reg.h"
 #include "app_config.h"
 
+/**********************混响功能选配*********************************/
 #if (TCFG_MIC_EFFECT_ENABLE)
 #if (TCFG_MIC_EFFECT_SEL == MIC_EFFECT_REVERB)
 #define MIC_EFFECT_CONFIG 	  	  0	\
@@ -9,35 +10,62 @@
 								| BIT(MIC_EFFECT_CONFIG_NOISEGATE) \
 								| BIT(MIC_EFFECT_CONFIG_DVOL) \
 								| BIT(MIC_EFFECT_CONFIG_EQ) \
-								| BIT(MIC_EFFECT_CONFIG_FILT) \
 
 
 #define MIC_EFFECT_TOOL_CONFIG_ARRAY	reverb_tool_attr
 #elif (TCFG_MIC_EFFECT_SEL == MIC_EFFECT_ECHO)
+/*说明：1、无损解码 不能与变声 MIC_EFFECT_CONFIG_PITCH 同开
+ * 		2、无损解码 不能与啸叫抑制 MIC_EFFECT_CONFIG_HOWLING 同开
+ *      3、mic采样率与DAC 采样率不一致时需打开软件变采样 MIC_EFFECT_CONFIG_SOFT_SRC
+ */
+
 #define MIC_EFFECT_CONFIG 	  	  0	\
 								| BIT(MIC_EFFECT_CONFIG_ECHO) \
 								| BIT(MIC_EFFECT_CONFIG_NOISEGATE) \
-								| BIT(MIC_EFFECT_CONFIG_PITCH) \
 								| BIT(MIC_EFFECT_CONFIG_DVOL)\
-								| BIT(MIC_EFFECT_CONFIG_SOFT_SRC)\
-								| BIT(MIC_EFFECT_CONFIG_HOWLING) \
+								/* | BIT(MIC_EFFECT_CONFIG_PITCH) \ */
+/* | BIT(MIC_EFFECT_CONFIG_HOWLING) \ */
 
 #define MIC_EFFECT_TOOL_CONFIG_ARRAY	echo_tool_attr
 #endif//
+/*********************************************************************/
+
+/**********************扩音器功能选配*********************************/
+#if (TCFG_LOUDSPEAKER_ENABLE)
+#undef MIC_EFFECT_CONFIG
+#if (TCFG_MIC_EFFECT_SEL == MIC_EFFECT_REVERB)
+#define MIC_EFFECT_CONFIG     0\
+										| BIT(MIC_EFFECT_CONFIG_HOWLING) \
+										| BIT(MIC_EFFECT_CONFIG_SOFT_SRC)\
+										/* | BIT(MIC_EFFECT_CONFIG_REVERB) \ */
+/* | BIT(MIC_EFFECT_CONFIG_PITCH) \ */
+/* | BIT(MIC_EFFECT_CONFIG_EQ) \ */
 
 
+#elif (TCFG_MIC_EFFECT_SEL == MIC_EFFECT_ECHO)
+#define MIC_EFFECT_CONFIG     0\
+										| BIT(MIC_EFFECT_CONFIG_HOWLING) \
+										| BIT(MIC_EFFECT_CONFIG_SOFT_SRC)\
+										/* | BIT(MIC_EFFECT_CONFIG_ECHO) \ */
+/* | BIT(MIC_EFFECT_CONFIG_PITCH) \ */
+/* | BIT(MIC_EFFECT_CONFIG_DVOL)\ */
+/* | BIT(MIC_EFFECT_CONFIG_NOISEGATE) \ */
+/* | BIT(MIC_EFFECT_CONFIG_EQ) \ */
 
+#endif
+#endif
+/*********************************************************************/
 
 const struct __mic_effect_parm effect_parm_default = {
-    .effect_config = MIC_EFFECT_CONFIG,///混响通路支持哪些功能
+    .effect_config = MIC_EFFECT_CONFIG, ///混响通路支持哪些功能
     .effect_run = MIC_EFFECT_CONFIG,///混响打开之时， 默认打开的功能
     .sample_rate = MIC_EFFECT_SAMPLERATE,
 };
 
 const struct __mic_stream_parm effect_mic_stream_parm_default = {
-    .mic_gain			= 0,
+    .mic_gain			= 4,
     .sample_rate 		= MIC_EFFECT_SAMPLERATE,//采样率
-    .point_unit  		= 64,//一次处理数据的数据单元， 单位点 4对齐(要配合mic起中断点数修改)
+    .point_unit  		= ((MIC_EFFECT_SAMPLERATE / 1000) * 4), //一次处理数据的数据单元， 单位点 4对齐(要配合mic起中断点数修改)
     .dac_delay			= 9,//dac硬件混响延时， 单位ms
 };
 
@@ -74,7 +102,7 @@ const ECHO_PARM_SET effect_echo_parm_default = {
     .delay = 200,				//回声的延时时间 0-300ms
     .decayval = 50,				// 0-70%
     .direct_sound_enable = 1,	//直达声使能  0/1
-    .filt_enable = 1,			//发散滤波器使能
+    .filt_enable = 0,			//发散滤波器使能
 };
 
 
@@ -177,7 +205,7 @@ struct __effect_mode_cfg effect_tool_parm = {
     .debug_en = 1,
     .mode_max = ARRAY_SIZE(MIC_EFFECT_TOOL_CONFIG_ARRAY),
     .sample_rate = MIC_EFFECT_SAMPLERATE,
-    .attr = MIC_EFFECT_TOOL_CONFIG_ARRAY,
+    .attr = (struct __effect_mode_attr *)MIC_EFFECT_TOOL_CONFIG_ARRAY,
     .file_path = SDFILE_RES_ROOT_PATH"effects_cfg.bin",
 };
 

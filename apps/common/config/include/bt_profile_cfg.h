@@ -6,7 +6,7 @@
 #include "btcontroller_modules.h"
 
 
-#if (DUEROS_DMA_EN || TRANS_DATA_EN || RCSP_BTMATE_EN || RCSP_ADV_EN || GMA_EN || SMART_BOX_EN || TME_EN ||ANCS_CLIENT_EN || XM_MMA_EN)
+#if (TRANS_DATA_EN || RCSP_BTMATE_EN || RCSP_ADV_EN || SMART_BOX_EN || ANCS_CLIENT_EN)
 #define    BT_FOR_APP_EN             1
 #else
 #define    BT_FOR_APP_EN             0
@@ -14,7 +14,7 @@
 
 
 ///---sdp service record profile- 用户选择支持协议--///
-#if (BT_FOR_APP_EN || APP_ONLINE_DEBUG)
+#if (BT_FOR_APP_EN || APP_ONLINE_DEBUG || AI_APP_PROTOCOL)
 #undef USER_SUPPORT_PROFILE_SPP
 #define USER_SUPPORT_PROFILE_SPP    1
 #endif
@@ -23,22 +23,16 @@
 #define DEF_BLE_DEMO_NULL                 0 //ble 没有使能
 #define DEF_BLE_DEMO_ADV                  1 //only adv,can't connect
 #define DEF_BLE_DEMO_TRANS_DATA           2 //
-#define DEF_BLE_DEMO_DUEROS_DMA           3 //
 #define DEF_BLE_DEMO_RCSP_DEMO            4 //
 #define DEF_BLE_DEMO_ADV_RCSP             5
-#define DEF_BLE_DEMO_GMA                  6
 #define DEF_BLE_DEMO_CLIENT               7 //
-#define DEF_BLE_TME_ADV					  8
 #define DEF_BLE_ANCS_ADV				  9
-#define DEF_BLE_DEMO_MI 				  10
+#define DEF_BLE_DEMO_MULTI                11 //
 
 //配置选择的demo
 #if TCFG_USER_BLE_ENABLE
 
-#if DUEROS_DMA_EN
-#define TCFG_BLE_DEMO_SELECT          DEF_BLE_DEMO_DUEROS_DMA
-
-#elif (SMART_BOX_EN | RCSP_BTMATE_EN)
+#if (SMART_BOX_EN | RCSP_BTMATE_EN)
 #define TCFG_BLE_DEMO_SELECT          DEF_BLE_DEMO_RCSP_DEMO
 
 #elif TRANS_DATA_EN
@@ -47,20 +41,19 @@
 #elif RCSP_ADV_EN
 #define TCFG_BLE_DEMO_SELECT          DEF_BLE_DEMO_ADV_RCSP
 
-#elif GMA_EN
-#define TCFG_BLE_DEMO_SELECT          DEF_BLE_DEMO_GMA
 
-#elif TME_EN
-#define TCFG_BLE_DEMO_SELECT		  DEF_BLE_TME_ADV
 
 #elif BLE_CLIENT_EN
 #define TCFG_BLE_DEMO_SELECT          DEF_BLE_DEMO_CLIENT
 
+#elif TRANS_MULTI_BLE_EN
+#define TCFG_BLE_DEMO_SELECT          DEF_BLE_DEMO_MULTI
+
 #elif ANCS_CLIENT_EN
 #define TCFG_BLE_DEMO_SELECT          DEF_BLE_ANCS_ADV
 
-#elif XM_MMA_EN
-#define TCFG_BLE_DEMO_SELECT          DEF_BLE_DEMO_MI
+#elif AI_APP_PROTOCOL
+#define TCFG_BLE_DEMO_SELECT          DEF_BLE_DEMO_NULL
 
 #else
 #define TCFG_BLE_DEMO_SELECT          DEF_BLE_DEMO_ADV
@@ -71,7 +64,7 @@
 #endif
 
 //配对加密使能
-#define TCFG_BLE_SECURITY_EN          0
+#define TCFG_BLE_SECURITY_EN          config_le_sm_support_enable
 
 
 

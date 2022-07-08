@@ -90,10 +90,16 @@ enum {
 
     DONGLE_ENC_CLK,
 
+    LCD_UI_CLK,
     SCAN_DISK_CLK,
     SPECTRUM_CLK,
 
     LOCALTWS_CLK,
+
+    AI_SPEECH_CLK,
+    SMARTBOX_ACTION_CLK,
+
+    ADAPTER_PROCESS_CLK,
 
     ENUM_MAX_CLK = 63	,
 };

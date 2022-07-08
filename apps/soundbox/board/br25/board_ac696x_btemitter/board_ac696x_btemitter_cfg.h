@@ -503,8 +503,12 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_LOWPOWER_LOWPOWER_SEL			0//SLEEP_EN                     //SNIFF状态下芯片是否进入powerdown
 /*强VDDIO等级配置,可选：
     VDDIOM_VOL_20V    VDDIOM_VOL_22V    VDDIOM_VOL_24V    VDDIOM_VOL_26V
-    VDDIOM_VOL_30V    VDDIOM_VOL_30V    VDDIOM_VOL_32V    VDDIOM_VOL_36V*/
+    VDDIOM_VOL_30V    VDDIOM_VOL_30V    VDDIOM_VOL_32V    VDDIOM_VOL_34V*/
+#if ((TCFG_SD0_ENABLE) ||(TCFG_SD1_ENABLE))
 #define TCFG_LOWPOWER_VDDIOM_LEVEL			VDDIOM_VOL_34V    //VDDIO 设置的值要和vbat的压差要大于300mv左右，否则会出现DAC杂音
+#else
+#define TCFG_LOWPOWER_VDDIOM_LEVEL			VDDIOM_VOL_32V    //VDDIO 设置的值要和vbat的压差要大于300mv左右，否则会出现DAC杂音
+#endif
 /*弱VDDIO等级配置，可选：
     VDDIOW_VOL_21V    VDDIOW_VOL_24V    VDDIOW_VOL_28V    VDDIOW_VOL_32V*/
 #define TCFG_LOWPOWER_VDDIOW_LEVEL			VDDIOW_VOL_28V               //弱VDDIO等级配置
@@ -515,7 +519,7 @@ DAC硬件上的连接方式,可选的配置：
 //EQ配置，使用在线EQ时，EQ文件和EQ模式无效。有EQ文件时，使能TCFG_USE_EQ_FILE,默认不用EQ模式切换功能
 #define TCFG_EQ_ENABLE                      0     //支持EQ功能,EQ总使能
 #if TCFG_EQ_ENABLE
-#define TCFG_EQ_ONLINE_ENABLE               0     //支持在线EQ调试
+#define TCFG_EQ_ONLINE_ENABLE               0     //支持在线EQ调试,sdk默认使用uart串口调试，如需使用spp调试，需使能 APP_ONLINE_DEBUG(二选一)
 #define TCFG_BT_MUSIC_EQ_ENABLE             1      //支持蓝牙音乐EQ
 #define TCFG_PHONE_EQ_ENABLE                1      //支持通话近端EQ
 #define TCFG_MUSIC_MODE_EQ_ENABLE           1     //支持音乐模式EQ
@@ -550,8 +554,16 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_ONLINE_TX_PORT					IO_PORT_DP                 //EQ调试TX口选择
 #define TCFG_ONLINE_RX_PORT					IO_PORT_DM                 //EQ调试RX口选择
 
+/*在线调试，需要打开SPP和在线调试功能*/
+#define APP_ONLINE_DEBUG                    0
+
 /***********************************非用户配置区***********************************/
 #if TCFG_EQ_ONLINE_ENABLE
+#if APP_ONLINE_DEBUG
+#undef TCFG_ONLINE_ENABLE
+#define TCFG_ONLINE_ENABLE  0
+#endif
+
 #if (TCFG_USE_EQ_FILE == 0)
 #undef TCFG_USE_EQ_FILE
 #define TCFG_USE_EQ_FILE                    1    //开在线调试时，打开使用离线配置文件宏定义
@@ -591,18 +603,20 @@ DAC硬件上的连接方式,可选的配置：
 #endif//TCFG_AEC_ENABLE
 #endif
 
+#define TCFG_REVERB_SAMPLERATE_DEFUAL (44100)
+#define MIC_EFFECT_SAMPLERATE			(16000L)
+
 #if TCFG_MIC_EFFECT_ENABLE
 #undef MIC_SamplingFrequency
 #define     MIC_SamplingFrequency         1
 #undef MIC_AUDIO_RATE
-#define     MIC_AUDIO_RATE              16000
+#define     MIC_AUDIO_RATE              MIC_EFFECT_SAMPLERATE
 #endif
 
 
-#define TCFG_REVERB_SAMPLERATE_DEFUAL (44100)
-
-
-#define TCFG_LOUDSPEAKER_ENABLE            DISABLE //不能与TCFG_MIC_EFFECT_ENABLE同时打开
+/*********扩音器功能使用mic_effect.c混响流程，功能选配在effect_reg.c中 ***********/
+/*********配置MIC_EFFECT_CONFIG宏定义即可********************************/
+#define TCFG_LOUDSPEAKER_ENABLE            DISABLE //扩音器功能使能
 
 //*********************************************************************************//
 //                                  g-sensor配置                                   //
@@ -620,8 +634,6 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_SYS_LVD_EN						1   //电量检测使能
 #define TCFG_POWER_ON_NEED_KEY				0	  //是否需要按按键开机配置
 #define TWFG_APP_POWERON_IGNORE_DEV         4000//上电忽略挂载设备，0时不忽略，非0则n毫秒忽略
-
-#define TCFG_PREVENT_TASK_FILL				1	// 防止task占满cpu
 
 //*********************************************************************************//
 //                                  蓝牙配置                                       //
@@ -643,13 +655,25 @@ DAC硬件上的连接方式,可选的配置：
 #define USER_SUPPORT_PROFILE_HFP_AG 0
 
 
+#if TCFG_USER_EMITTER_ENABLE
+#define USER_SUPPORT_DUAL_A2DP_SOURCE              0
+#else
+#define USER_SUPPORT_DUAL_A2DP_SOURCE              0
+#endif
+
+
+#define TCFG_VIRTUAL_FAST_CONNECT_FOR_EMITTER     0
 
 #if TCFG_USER_TWS_ENABLE
 #define TCFG_BD_NUM						    1   //连接设备个数配置
 #define TCFG_AUTO_STOP_PAGE_SCAN_TIME       0   //配置一拖二第一台连接后自动关闭PAGE SCAN的时间(单位分钟)
 #define TCFG_USER_ESCO_SLAVE_MUTE           0   //对箱通话slave出声音
 #else
+#if USER_SUPPORT_DUAL_A2DP_SOURCE
+#define TCFG_BD_NUM						    2   //连接设备个数配置
+#else
 #define TCFG_BD_NUM						    1   //连接设备个数配置
+#endif
 #define TCFG_AUTO_STOP_PAGE_SCAN_TIME       0 //配置一拖二第一台连接后自动关闭PAGE SCAN的时间(单位分钟)
 #define TCFG_USER_ESCO_SLAVE_MUTE           0   //对箱通话slave出声音
 #endif
@@ -682,6 +706,12 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_DEC2TWS_ENABLE					0
 #define TCFG_PCM_ENC2TWS_ENABLE				0
 #define TCFG_TONE2TWS_ENABLE				0
+#endif
+
+
+
+#if (APP_ONLINE_DEBUG && !USER_SUPPORT_PROFILE_SPP)
+#error "NEED ENABLE USER_SUPPORT_PROFILE_SPP!!!"
 #endif
 
 
@@ -729,6 +759,7 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_DEC_MIDI_ENABLE                DISABLE
 #define TCFG_DEC_G726_ENABLE                DISABLE
 #define TCFG_DEC_MTY_ENABLE					DISABLE
+#define TCFG_DEC_WTGV2_ENABLE				DISABLE
 
 
 #define TCFG_DEC_ID3_V1_ENABLE				DISABLE
@@ -756,7 +787,7 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_CODE_RUN_RAM_FM_MODE 					DISABLE_THIS_MOUDLE  	//FM模式 代码跑ram
 #else
 #define TCFG_CODE_RUN_RAM_FM_MODE 					ENABLE_THIS_MOUDLE  	//FM模式 代码跑ram
-#endif /*(((TCFG_USER_TWS_ENABLE) || (RECORDER_MIX_EN) || (TCFG_MIC_EFFECT_ENABLE)))*/
+#endif
 #else
 #define TCFG_CODE_RUN_RAM_FM_MODE 					DISABLE_THIS_MOUDLE 	//FM模式 代码跑ram
 #endif /*(TCFG_FM_INSIDE_ENABLE && TCFG_FM_ENABLE)*/
@@ -781,9 +812,9 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_RTC_ENABLE						TCFG_APP_RTC_EN
 
 #if TCFG_RTC_ENABLE
-#define TCFG_USE_FAKE_RTC                   ENABLE
+#define TCFG_USE_VIRTUAL_RTC                   ENABLE
 #else
-#define TCFG_USE_FAKE_RTC                   DISABLE
+#define TCFG_USE_VIRTUAL_RTC                   DISABLE
 #endif
 
 //*********************************************************************************//
@@ -866,6 +897,19 @@ DAC硬件上的连接方式,可选的配置：
 #define AUDIO_EQUALLOUDNESS_CONFIG  0  //等响度
 #define AUDIO_VBASS_CONFIG  0  //虚拟低音
 #define AUDIO_SURROUND_CONFIG  0  //环绕音效
+
+
+
+//*********************************************************************************//
+//                               解码独立任务设置，需要消耗额外的ram，慎用！
+//*********************************************************************************//
+#if (TCFG_MIC_EFFECT_ENABLE && (TCFG_DEC_APE_ENABLE || TCFG_DEC_FLAC_ENABLE || TCFG_DEC_DTS_ENABLE))
+#define TCFG_AUDIO_DEC_OUT_TASK				1	// 解码使用单独任务做输出
+#else
+#define TCFG_AUDIO_DEC_OUT_TASK				0	// 解码使用单独任务做输出
+#endif
+
+
 //*********************************************************************************//
 //                                 编译警告                                         //
 //*********************************************************************************//
@@ -887,8 +931,8 @@ DAC硬件上的连接方式,可选的配置：
 #error "对箱支持音源转发，请关闭录音等功能 !!!"
 #endif// (TCFG_DEC2TWS_ENABLE && (TCFG_APP_RECORD_EN || TCFG_APP_RTC_EN ||TCFG_DRC_ENABLE))
 
-#if (TCFG_MIC_EFFECT_ENABLE && (TCFG_DEC_APE_ENABLE || TCFG_DEC_FLAC_ENABLE || TCFG_DEC_DTS_ENABLE))
-#error "无损格式+混响暂时不支持同时打开 !!!"
+#if (TCFG_DRC_ENABLE && TCFG_MIC_EFFECT_ENABLE && (TCFG_DEC_APE_ENABLE || TCFG_DEC_FLAC_ENABLE || TCFG_DEC_DTS_ENABLE))
+#error "无损格式+混响暂时不支持DRC !!!"
 #endif//(TCFG_MIC_EFFECT_ENABLE && (TCFG_DEC_APE_ENABLE || TCFG_DEC_FLAC_ENABLE || TCFG_DEC_DTS_ENABLE))
 
 
@@ -915,6 +959,9 @@ DAC硬件上的连接方式,可选的配置：
 #error "发射只支持 mp3 wma wav 三种格式 !!!"
 #endif//(TCFG_MIC_EFFECT_ENABLE && (TCFG_DEC_APE_ENABLE || TCFG_DEC_FLAC_ENABLE || TCFG_DEC_DTS_ENABLE))
 
+#if (((TCFG_USER_TWS_ENABLE) || (RECORDER_MIX_EN) || (TCFG_MIC_EFFECT_ENABLE)) && (TCFG_CODE_RUN_RAM_FM_MODE))
+#error "复杂功能不支持 FM 代码放ram跑！！！"
+#endif
 
 ///<<<<所有宏定义不要在编译警告后面定义！！！！！！！！！！！！！！！！！！！！！！！！！！
 ///<<<<所有宏定义不要在编译警告后面定义！！！！！！！！！！！！！！！！！！！！！！！！！！

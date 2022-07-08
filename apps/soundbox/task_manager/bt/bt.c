@@ -89,6 +89,10 @@
 #include "audio_dec.h"
 #include "tone_player.h"
 #include "dac.h"
+#include "soundbox.h"
+#include "le_client_demo.h"
+#include "multi_demo/le_multi_common.h"
+#include "app_protocol_api.h"
 
 
 #define LOG_TAG_CONST        BT
@@ -109,6 +113,7 @@ struct app_bt_opr app_bt_hdl = {
     .esco_dump_packet = ESCO_DUMP_PACKET_CALL,
     .hid_mode = 0,
     .wait_exit = 0,
+    .close_bt_hw_in_background = 0,
 };
 
 #define __this 	(&app_bt_hdl)
@@ -139,10 +144,14 @@ void bt_var_init()
 /*----------------------------------------------------------------------------*/
 void bredr_handle_register()
 {
-#if TRANS_DATA_EN
+#if (USER_SUPPORT_PROFILE_SPP==1)
+#if APP_ONLINE_DEBUG
+    extern void online_spp_init(void);
     spp_data_deal_handle_register(user_spp_data_handler);
+    online_spp_init();
 #else
     spp_data_deal_handle_register(spp_data_handler);
+#endif
 #endif
 
 #if BT_SUPPORT_MUSIC_VOL_SYNC
@@ -167,7 +176,189 @@ void bredr_handle_register()
     ////获取歌曲信息回调
     /* bt_music_info_handle_register(user_get_bt_music_info); */
 
+    BT_BREDR_HANDLE_REG();
 }
+
+#if TRANS_MULTI_BLE_EN && TRANS_MULTI_BLE_MASTER_NUMS
+//指定搜索uuid
+//指定搜索uuid
+static const target_uuid_t  jl_search_uuid_table[] = {
+
+    // for uuid16
+    // PRIMARY_SERVICE, ae30
+    // CHARACTERISTIC,  ae01, WRITE_WITHOUT_RESPONSE | DYNAMIC,
+    // CHARACTERISTIC,  ae02, NOTIFY,
+
+    {
+        .services_uuid16 = 0xae30,
+        .characteristic_uuid16 = 0xae01,
+        .opt_type = ATT_PROPERTY_WRITE_WITHOUT_RESPONSE,
+    },
+
+    {
+        .services_uuid16 = 0xae30,
+        .characteristic_uuid16 = 0xae02,
+        .opt_type = ATT_PROPERTY_NOTIFY,
+    },
+
+    //for uuid128,sample
+    //	PRIMARY_SERVICE, 0000F530-1212-EFDE-1523-785FEABCD123
+    //	CHARACTERISTIC,  0000F531-1212-EFDE-1523-785FEABCD123, NOTIFY,
+    //	CHARACTERISTIC,  0000F532-1212-EFDE-1523-785FEABCD123, WRITE_WITHOUT_RESPONSE | DYNAMIC,
+    /*
+    	{
+    		.services_uuid16 = 0,
+    		.services_uuid128 =       {0x00,0x00,0xF5,0x30 ,0x12,0x12 ,0xEF, 0xDE ,0x15,0x23 ,0x78,0x5F,0xEA ,0xBC,0xD1,0x23} ,
+    		.characteristic_uuid16 = 0,
+    		.characteristic_uuid128 = {0x00,0x00,0xF5,0x31 ,0x12,0x12 ,0xEF, 0xDE ,0x15,0x23 ,0x78,0x5F,0xEA ,0xBC,0xD1,0x23},
+    		.opt_type = ATT_PROPERTY_NOTIFY,
+    	},
+
+    	{
+    		.services_uuid16 = 0,
+    		.services_uuid128 =       {0x00,0x00,0xF5,0x30 ,0x12,0x12 ,0xEF, 0xDE ,0x15,0x23 ,0x78,0x5F,0xEA ,0xBC,0xD1,0x23} ,
+    		.characteristic_uuid16 = 0,
+    		.characteristic_uuid128 = {0x00,0x00,0xF5,0x32 ,0x12,0x12 ,0xEF, 0xDE ,0x15,0x23 ,0x78,0x5F,0xEA ,0xBC,0xD1,0x23},
+    		.opt_type = ATT_PROPERTY_WRITE_WITHOUT_RESPONSE,
+    	},
+    */
+
+};
+
+
+static void ble_report_data_deal(att_data_report_t *report_data, target_uuid_t *search_uuid)
+{
+    log_info("conn_handle:%04x,report_data:%02x,%02x,%d,len(%d)", report_data->conn_handle, report_data->packet_type,
+             report_data->value_handle, report_data->value_offset, report_data->blob_length);
+
+    log_info_hexdump(report_data->blob, report_data->blob_length);
+
+    /* if (search_uuid == NULL) { */
+    /* log_info("not_match handle"); */
+    /* return; */
+    /* } */
+
+    switch (report_data->packet_type) {
+    case GATT_EVENT_NOTIFICATION:  //notify
+        break;
+
+    case GATT_EVENT_INDICATION://indicate
+    case GATT_EVENT_CHARACTERISTIC_VALUE_QUERY_RESULT://read
+        break;
+
+    case GATT_EVENT_LONG_CHARACTERISTIC_VALUE_QUERY_RESULT://read long
+        break;
+
+    default:
+        break;
+    }
+}
+
+static struct ble_client_operation_t *ble_client_api;
+static const u8 test_remoter_name1[] = "AC897N_MX(BLE)";//
+static u16 ble_client_write_handle;
+static u16 ble_client_timer = 0;
+
+static const client_match_cfg_t match_dev01 = {
+    .create_conn_mode = BIT(CLI_CREAT_BY_NAME),
+    .compare_data_len = sizeof(test_remoter_name1) - 1, //去结束符
+    .compare_data = test_remoter_name1,
+    .bonding_flag = 0,
+};
+
+/* static const client_match_cfg_t match_dev02 = { */
+/* .create_conn_mode = BIT(CLI_CREAT_BY_NAME), */
+/* .compare_data_len = sizeof(test_remoter_name2) - 1, //去结束符 */
+/* .compare_data = test_remoter_name2, */
+/* .bonding_flag = 1, */
+/* }; */
+
+static void client_test_write(void)
+{
+    static u32 count = 0;
+    int i, ret = 0;
+    u16 tmp_handle;
+
+    count++;
+    for (i = 0; i < SUPPORT_MAX_CLIENT; i++) {
+        tmp_handle = mul_dev_get_conn_handle(i, MULTI_ROLE_CLIENT);
+
+        if (tmp_handle) {
+            ret = ble_client_api->opt_comm_send_ext(tmp_handle, ble_client_write_handle, &count, 16, ATT_OP_WRITE_WITHOUT_RESPOND);
+            log_info("test_write:%04x,%d", tmp_handle, ret);
+        }
+    }
+
+    /* int ret = ble_client_api->opt_comm_send(ble_client_write_handle, &count, 16, ATT_OP_WRITE_WITHOUT_RESPOND); */
+    /* log_info("test_write:%x", ret); */
+}
+
+
+static void client_event_callback(le_client_event_e event, u8 *packet, int size)
+{
+    switch (event) {
+    case CLI_EVENT_MATCH_DEV: {
+        client_match_cfg_t *match_dev = packet;
+        log_info("match_name:%s\n", match_dev->compare_data);
+    }
+    break;
+
+    case CLI_EVENT_MATCH_UUID: {
+        opt_handle_t *opt_hdl = packet;
+        if (opt_hdl->search_uuid == &jl_search_uuid_table[0]) {
+            ble_client_write_handle = opt_hdl->value_handle;
+            log_info("match_uuid22\n");
+        }
+    }
+    break;
+
+    case CLI_EVENT_SEARCH_PROFILE_COMPLETE:
+        log_info("CLI_EVENT_SEARCH_PROFILE_COMPLETE\n");
+        if ((!ble_client_timer) && ble_client_write_handle) {
+            log_info("test timer_add\n");
+            ble_client_timer = sys_timer_add(0, client_test_write, 500);
+        }
+        break;
+
+    case CLI_EVENT_CONNECTED:
+        break;
+
+    case CLI_EVENT_DISCONNECT:
+        if (ble_client_timer) {
+            sys_timeout_del(ble_client_timer);
+        }
+        ble_client_timer = 0;
+        ble_client_write_handle = 0;
+        break;
+
+    default:
+        break;
+    }
+}
+
+
+static const client_conn_cfg_t client_conn_config = {
+    .match_dev_cfg[0] = &match_dev01,
+    .match_dev_cfg[1] = NULL,
+    .match_dev_cfg[2] = NULL,
+    /* .match_dev_cfg[1] = &match_dev02, */
+    .report_data_callback = ble_report_data_deal,
+    /* .search_uuid_cnt = 0, //配置不搜索profile，加快回连速度 */
+    .search_uuid_cnt = (sizeof(jl_search_uuid_table) / sizeof(target_uuid_t)),
+    .search_uuid_table = jl_search_uuid_table,
+    .security_en = 0, //支持加密使能,对应配置 config_le_sm_support_enable
+    .event_callback = client_event_callback,
+};
+
+static void ble_client_config_init(void)
+{
+    ble_client_api = ble_get_client_operation_table();
+    ble_client_api->init_config(0, &client_conn_config);
+    /* client_clear_bonding_info();//for test */
+}
+
+#endif
+
 
 
 /*----------------------------------------------------------------------------*/
@@ -179,7 +370,7 @@ void bredr_handle_register()
 /*----------------------------------------------------------------------------*/
 void bt_function_select_init()
 {
-    set_idle_period_slot(1600);
+    /* set_idle_period_slot(1600); */
     ////设置协议栈支持设备数
     __set_user_ctrl_conn_num(TCFG_BD_NUM);
     ////msbc功能使能
@@ -270,6 +461,11 @@ void bt_function_select_init()
         printf_buf((void *)bt_get_mac_addr(), 6);
         printf_buf((void *)tmp_ble_addr, 6);
     }
+
+#if TRANS_MULTI_BLE_EN && TRANS_MULTI_BLE_MASTER_NUMS
+    ble_client_config_init();
+#endif
+
 #endif // TCFG_USER_BLE_ENABLE
 
 #if (CONFIG_BT_MODE != BT_NORMAL)
@@ -300,6 +496,11 @@ static int bt_connction_status_event_handler(struct bt_event *bt)
         break;
     case BT_STATUS_INIT_OK:
         log_info("BT_STATUS_INIT_OK\n");
+        app_protocol_init(DEMO_HANDLER_ID);
+        app_protocol_init(GMA_HANDLER_ID);
+        app_protocol_init(DMA_HANDLER_ID);
+        app_protocol_init(TME_HANDLER_ID);
+        app_protocol_init(MMA_HANDLER_ID);
         bt_status_init_ok(bt);
 #if(TCFG_TEST_BOX_ENABLE || TCFG_CHARGESTORE_ENABLE)
         chargestore_set_bt_init_ok(1);
@@ -424,6 +625,14 @@ static int bt_hci_event_handler(struct bt_event *bt)
     //对应原来的蓝牙连接上断开处理函数  ,bt->value=reason
     log_debug("------------------------bt_hci_event_handler reason %x %x", bt->event, bt->value);
 
+
+#if TCFG_VIRTUAL_FAST_CONNECT_FOR_EMITTER
+    extern u8 bt_fast_conn_hci_event_filter(struct bt_event * bt);
+    if (bt_fast_conn_hci_event_filter(bt) == 0) {
+        return 0;
+    }
+#endif
+
     if (bt_hci_event_filter(bt) == 0) {
         return 0;
     }
@@ -447,10 +656,16 @@ static int bt_hci_event_handler(struct bt_event *bt)
         log_info(" HCI_EVENT_USER_PASSKEY_REQUEST \n");
         ///<可以开始输入6位passkey
         break;
-    case HCI_EVENT_USER_PRESSKEY_NOTIFICATION:
-        log_info(" HCI_EVENT_USER_PRESSKEY_NOTIFICATION %x\n", bt->value);
+
+    case HCI_EVENT_REMOTE_KEYPRESS_NOTIFICATION:
+        log_info(" HCI_EVENT_REMOTE_KEYPRESS_NOTIFICATION %x\n", bt->value);
         ///<可用于显示输入passkey位置 value 0:start  1:enrer  2:earse   3:clear  4:complete
         break;
+
+    case HCI_EVENT_USER_PRESSKEY_NOTIFICATION:
+        log_info(" HCI_EVENT_USER_PRESSKEY_NOTIFICATION %x\n", bt->value);
+        break;
+
     case HCI_EVENT_PIN_CODE_REQUEST :
         log_info("HCI_EVENT_PIN_CODE_REQUEST  \n");
         bt_send_pair(1);
@@ -536,8 +751,18 @@ int bt_background_event_handler_filter(struct sys_event *event)
             if (app_var.goto_poweroff_flag) {
                 break;
             }
+
+            if (__this->close_bt_hw_in_background) {
+                //需要后台关闭蓝牙硬件的就不返回蓝牙了
+                printf("close_bt_hw_in_background not go back\n");
+                break;
+            }
 #if BACKGROUND_GOBACK
+#if USER_SUPPORT_DUAL_A2DP_SOURCE
+            /* ret = 1; */
+#else
             ret = 1;
+#endif
 #else
             //判断断开的是sink设备，默认切换蓝牙
             if (event->u.bt.value) {
@@ -552,7 +777,11 @@ int bt_background_event_handler_filter(struct sys_event *event)
         case BT_STATUS_SECOND_CONNECTED:
         case BT_STATUS_FIRST_CONNECTED:
 #if BACKGROUND_GOBACK
+#if USER_SUPPORT_DUAL_A2DP_SOURCE
+            /* ret = 1; */
+#else
             ret = 1;
+#endif
 #else
             bt_status_connect_background(&event->u.bt);
 #endif
@@ -560,7 +789,11 @@ int bt_background_event_handler_filter(struct sys_event *event)
 
         case BT_STATUS_START_CONNECTED:
 #if BACKGROUND_GOBACK
+#if USER_SUPPORT_DUAL_A2DP_SOURCE
+            /* ret = 1; */
+#else
             ret = 1;
+#endif
 #endif
             break;
 
@@ -599,7 +832,11 @@ int bt_background_event_handler_filter(struct sys_event *event)
         case HCI_EVENT_IO_CAPABILITY_REQUEST:
             clock_add_set(BT_CONN_CLK);
 #if BACKGROUND_GOBACK
+#if USER_SUPPORT_DUAL_A2DP_SOURCE
+            /* ret = 1; */
+#else
             ret = 1;
+#endif
 #endif
             break;
         default:
@@ -676,7 +913,6 @@ int bt_background_event_handler(struct sys_event *event)
    @note
 */
 /*----------------------------------------------------------------------------*/
-u8 map_test[10];
 int bt_key_event_handler(struct sys_event *event)
 {
     int ret = true;
@@ -811,6 +1047,7 @@ int bt_key_event_handler(struct sys_event *event)
 /*----------------------------------------------------------------------------*/
 int bt_sys_event_office(struct sys_event *event)
 {
+    u8 ret = false;
     if ((u32)event->arg == SYS_BT_EVENT_TYPE_CON_STATUS) {
         bt_connction_status_event_handler(&event->u.bt);
     } else if ((u32)event->arg == SYS_BT_EVENT_TYPE_HCI_STATUS) {
@@ -820,7 +1057,7 @@ int bt_sys_event_office(struct sys_event *event)
     }
 #if TCFG_USER_TWS_ENABLE
     else if (((u32)event->arg == SYS_BT_EVENT_FROM_TWS)) {
-        bt_tws_connction_status_event_handler(&event->u.bt);
+        ret = bt_tws_connction_status_event_handler(&event->u.bt);
     }
 #endif
     else if (((u32)event->arg == SYS_BT_EVENT_FROM_KEY)) {
@@ -830,7 +1067,7 @@ int bt_sys_event_office(struct sys_event *event)
             break;
         }
     }
-    return false;
+    return ret;
 }
 
 
@@ -852,11 +1089,20 @@ static int bt_sys_event_handler(struct sys_event *event)
         ret = bt_sys_event_office(event);
         break;
     case SYS_DEVICE_EVENT:
+#if APP_ONLINE_DEBUG
+        if ((u32)event->arg == DEVICE_EVENT_ONLINE_DATA) {
+            //putchar('%');
+            extern void app_online_event_handle(int evt_value);
+            app_online_event_handle(event->u.dev.value);
+        }
+#endif /* #if TCFG_EARTCH_EVENT_HANDLE_ENABLE */
+
         break;
     default:
         return false;
     }
     // SYS_EVENT_HANDLER_SPECIFIC(event);
+    app_protocol_sys_event_handler(event);
     return ret;
 }
 
@@ -906,13 +1152,27 @@ void app_bt_task()
     tone2tws_bt_task_start(!__this->cmd_flag);
 #endif
 
-    if (!__this->cmd_flag) { //蓝牙后台拉回蓝牙模式不播放提示音
+    extern u8 get_tws_background_connected_flag();
+    if (!__this->cmd_flag && (!get_tws_background_connected_flag())) { //蓝牙后台拉回蓝牙模式不播放提示音
         tone_play_with_callback_by_name(tone_table[IDEX_TONE_BT_MODE], 1, bt_tone_play_end_callback, (void *)IDEX_TONE_BT_MODE);
         //协议栈初始化在提示音结束进行
     } else {
         //后台返回的情况没有播放提示音，需要在这里进行协议栈的resume
         bt_task_start();
     }
+#if TCFG_DEC2TWS_ENABLE
+    extern void set_tws_background_connected_flag(u8 flag);
+    if (get_tws_background_connected_flag()) {
+        int state = tws_api_get_tws_state();
+        if (state & TWS_STA_SIBLING_CONNECTED) {
+            if (tws_api_get_role() == TWS_ROLE_MASTER) {
+                app_task_switch_back();
+            } else {
+                set_tws_background_connected_flag(0);
+            }
+        }
+    }
+#endif
 
     while (1) {
         app_task_get_msg(msg, ARRAY_SIZE(msg), 1);

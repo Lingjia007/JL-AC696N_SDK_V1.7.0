@@ -5,6 +5,6 @@
 #include "system/includes.h"
 
 void *dev_update_get_parm(int type);
-void dev_update_check(char *logo);
+u16  dev_update_check(char *logo);
 
 #endif//__DEV_UPDATE_H__

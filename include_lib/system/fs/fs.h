@@ -75,6 +75,9 @@ enum {
     FS_IOCTL_GET_ENCFOLDER_INFO, //获取录音文件信息
 
     FS_IOCTL_GET_OUTFLASH_ADDR, //获取外置flash实际物理地址（暂时用于手表case,特殊fat系统）
+    FS_IOCTL_FLUSH_WBUF,
+
+    FS_IOCTL_SAVE_FAT_TABLE,
 };
 
 
@@ -182,6 +185,7 @@ struct vfs_operations {
     int (*fpos)(FILE *);
     int (*fcopy)(FILE *, FILE *);
     int (*fget_name)(FILE *, u8 *name, int len);
+    int (*fget_path)(FILE *, struct vfscan *, u8 *name, int len, u8 is_relative_path);
     int (*frename)(FILE *, const char *path);
     int (*fclose)(FILE *);
     int (*fdelete)(FILE *);
@@ -274,6 +278,8 @@ int fdelete_by_name(const char *fname);
 
 int fget_free_space(const char *path, u32 *space);
 
+int fget_path(FILE *file, struct vfscan *fscan, u8 *name, int len, u8 is_relative_path);
+
 /* arg:
  * -t  文件类型
  * -r  包含子目录
@@ -326,7 +332,7 @@ int fenter_dir_info(FILE *file, void *dir_dj); //进入目录
 int fexit_dir_info(FILE *file); //退出
 int fget_dir_info(FILE *file, u32 start_num, u32 total_num, void *buf_info); ////获取目录信息
 
-int fget_fat_outflash_addr(FILE *file, void *buf_info);//获取外置flash实际物理地址（暂时用于手表case,特殊fat系统）
+int fget_fat_outflash_addr(FILE *file, char *name, void *buf_info);//获取外置flash实际物理地址（暂时用于手表case,特殊fat系统）
 
 int fget_file_byname_indir(FILE *file, FILE **newFile, void *ext_name); //由歌曲名称获得歌词
 
@@ -336,8 +342,6 @@ int fmk_dir(const char *path, char *folder, u8 mode); //创建目录
 
 int fget_encfolder_info(const char *path, char *folder, char *ext, u32 *last_num, u32 *total_num); //获取录音文件信息
 
-int fget_name_type(char *path, int len); //判断是不是unicode码
-
 int fname_to_path(char *result, const char *path, const char *fname, int len); //把路径和文件名拼接
 
 int get_last_num(void); //录音获取最后序号。
@@ -345,6 +349,8 @@ int get_last_num(void); //录音获取最后序号。
 void set_bp_info(u32 clust, u32 fsize, u32 *flag); //扫描前设置断点参数，需要put_bp_info对应释放buf.
 void put_bp_info(void);
 
+int fsave_fat_table(FILE *file, u16 btr, u8 *buf);
+int f_flush_wbuf(const char *path);
 #endif  /* VFS_ENABLE */
 
 #endif  /* __FS_H__ */

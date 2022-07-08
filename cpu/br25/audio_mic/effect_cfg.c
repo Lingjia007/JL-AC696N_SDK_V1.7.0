@@ -43,33 +43,7 @@ static EFFECT_CFG *p_effects_cfg = NULL;
 
 extern int eq_seg_design(struct eq_seg_info *seg, int sample_rate, int *coeff);
 extern void mic_eq_drc_update();
-
-
-
-/* static const struct eq_seg_info eq_tab_normal[EQ_SECTION_MAX_DEFAULT] = { */
-static const struct eq_seg_info eq_tab_normal[] = {
-    {0, EQ_IIR_TYPE_BAND_PASS, 31,    0 << 20, (int)(0.7f * (1 << 24))},
-    /* {1, EQ_IIR_TYPE_BAND_PASS, 62,    0 << 20, (int)(0.7f * (1 << 24))},
-     {2, EQ_IIR_TYPE_BAND_PASS, 125,   0 << 20, (int)(0.7f * (1 << 24))},
-     {3, EQ_IIR_TYPE_BAND_PASS, 250,   0 << 20, (int)(0.7f * (1 << 24))},
-     {4, EQ_IIR_TYPE_BAND_PASS, 500,   0 << 20, (int)(0.7f * (1 << 24))},
-     {5, EQ_IIR_TYPE_BAND_PASS, 1000,  0 << 20, (int)(0.7f * (1 << 24))},
-     {6, EQ_IIR_TYPE_BAND_PASS, 2000,  0 << 20, (int)(0.7f * (1 << 24))},
-     {7, EQ_IIR_TYPE_BAND_PASS, 4000,  0 << 20, (int)(0.7f * (1 << 24))},
-     {8, EQ_IIR_TYPE_BAND_PASS, 8000,  0 << 20, (int)(0.7f * (1 << 24))},
-     {9, EQ_IIR_TYPE_BAND_PASS, 16000, 0 << 20, (int)(0.7f * (1 << 24))},
-
-     {10, EQ_IIR_TYPE_BAND_PASS, 16000, 0 << 20, (int)(0.7f * (1 << 24))},
-     {11, EQ_IIR_TYPE_BAND_PASS, 16000, 0 << 20, (int)(0.7f * (1 << 24))},
-     {12, EQ_IIR_TYPE_BAND_PASS, 16000, 0 << 20, (int)(0.7f * (1 << 24))},
-     {13, EQ_IIR_TYPE_BAND_PASS, 16000, 0 << 20, (int)(0.7f * (1 << 24))},
-     {14, EQ_IIR_TYPE_BAND_PASS, 16000, 0 << 20, (int)(0.7f * (1 << 24))},
-     {15, EQ_IIR_TYPE_BAND_PASS, 16000, 0 << 20, (int)(0.7f * (1 << 24))},
-     {16, EQ_IIR_TYPE_BAND_PASS, 16000, 0 << 20, (int)(0.7f * (1 << 24))},
-     {17, EQ_IIR_TYPE_BAND_PASS, 16000, 0 << 20, (int)(0.7f * (1 << 24))},
-     {18, EQ_IIR_TYPE_BAND_PASS, 16000, 0 << 20, (int)(0.7f * (1 << 24))},
-     {19, EQ_IIR_TYPE_BAND_PASS, 16000, 0 << 20, (int)(0.7f * (1 << 24))},*/
-};
+void cal_center_freq(float *tab, u8 total_section);
 
 
 static void eq_coeff_set(int sr, u8 ch)
@@ -109,7 +83,7 @@ int *get_outval_addr(u8 mode)
 {
     return &__this->EQ_Coeff_table[EFFECT_EQ_SECTION_MAX * 5 + mode * 5];
 }
-int mic_eq_get_filter_info(struct audio_eq *eq, int sr, struct audio_eq_filter_info *info)
+int mic_eq_get_filter_info(void *eq, int sr, struct audio_eq_filter_info *info)
 {
     log_info("mic_eq_get_filter_info \n");
     int *coeff = NULL;
@@ -143,6 +117,65 @@ int mic_eq_get_filter_info(struct audio_eq *eq, int sr, struct audio_eq_filter_i
     info->nsection = mic_effect_eq_section_num();
     return 0;
 }
+/*
+struct eq_seg_info {
+    u16 index;
+    u16 iir_type; ///<EQ_IIR_TYPE
+    int freq;     //
+    int gain;    //gain*(1<<20)  float gain(-12~12)
+    int q;       //q*(1<<24)    float q(0.3~30)
+};
+*/
+/*----------------------------------------------------------------------------*/
+/**@brief    mic eq设置接口
+   @param   详见struct eq_seg_info结构体
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+
+int mic_eq_set_info(struct eq_seg_info *info)
+{
+    struct __effect_mode *cur_mode = &__this->mode[__this->cur_mode_id];
+    if (!cur_mode) {
+        return -1;
+    }
+
+    if (info) {
+        u16 index = info->index;
+        if (index > EFFECT_EQ_SECTION_MAX) {
+            log_e("index err %d\n", index);
+            return -1;
+        }
+        memcpy(&cur_mode->parm.eq.val.seg[index], info, sizeof(struct eq_seg_info));
+        cur_mode->eq_design_mask |= BIT(index);
+        cur_mode->parm.eq.update = 1;
+        mic_eq_drc_update();
+    }
+    return 0;
+}
+
+/*----------------------------------------------------------------------------*/
+/**@brief    mic eq信息获取接口
+   @param   index:获取第几段eq
+   @return  返回struct eq_seg_info结构体
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+struct eq_seg_info *mic_eq_get_info(u16 index)
+{
+    struct __effect_mode *cur_mode = &__this->mode[__this->cur_mode_id];
+    if (!cur_mode) {
+        return NULL;
+    }
+    if (index > EFFECT_EQ_SECTION_MAX) {
+        log_e("index err %d\n", index);
+        return NULL;
+    }
+    return (struct eq_seg_info *)&cur_mode->parm.eq.val.seg[index];
+}
+
+
 #endif
 
 ////根据命令设置参数
@@ -203,8 +236,7 @@ static int effect_cfg_update_parm(void *priv, u16 mode_index, u16 cmd_index, u8 
             if (seg.index == (u16) - 1) {
                 memcpy(&cur_mode->global_gain, &seg.iir_type, sizeof(float));
             }
-            put_buf(&cur_mode->global_gain, 4);
-            log_i("cur_mode->global_gain %f\n", cur_mode->global_gain);
+            /* log_i("cur_mode->global_gain %x\n", *(int *)&cur_mode->global_gain); */
             if (seg.index >= EFFECT_EQ_SECTION_MAX) {
                 if (seg.index != (u16) - 1) {
                     log_e("eq seg inex err!!\n");
@@ -462,11 +494,18 @@ static void effect_tool_change_mode(u16 mode)
 static void effect_eq_default_init()
 {
 #if TCFG_EQ_ENABLE
+    struct eq_seg_info eq_tab_normal[] = {
+        {0, EQ_IIR_TYPE_BAND_PASS, 31,    0 << 20, (int)(0.7f * (1 << 24))}
+    };
+
     for (int i = 0; i < __this->mode_cfg->mode_max; i++) {
         struct __effect_mode *cur_mode = &__this->mode[i];
         cur_mode->seg_num = EFFECT_EQ_SECTION_MAX;
         cur_mode->global_gain = 0;
+        float tab[EFFECT_EQ_SECTION_MAX];
+        cal_center_freq(tab, cur_mode->seg_num);//自定义系数表的中心频率重计算
         for (int j = 0; j < cur_mode->seg_num; j++) {
+            eq_tab_normal[0].freq = (int)tab[j];
             memcpy(&cur_mode->parm.eq.val.seg[j],
                    &eq_tab_normal[0],
                    sizeof(struct eq_seg_info));

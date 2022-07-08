@@ -17,7 +17,7 @@
 
 
 ///打印是否时间打印信息
-const int config_printf_time         = 1;
+const int config_printf_time         = 0;
 
 ///异常中断，asser打印开启
 #ifdef CONFIG_RELEASE_ENABLE
@@ -25,6 +25,8 @@ const int config_asser         = 0;
 #else
 const int config_asser         = 1;
 #endif
+
+const int config_system_info   = 0;
 
 //================================================//
 //                  SDFILE 精简使能               //
@@ -42,6 +44,15 @@ const int SDFILE_VFS_REDUCE_ENABLE = 0;
 const int VIRFAT_FLASH_ENABLE = 1;
 #else
 const int VIRFAT_FLASH_ENABLE = 0;
+#endif
+
+//================================================//
+//                  dev使用异步读使能             //
+//================================================//
+#ifdef TCFG_DEVICE_BULK_READ_ASYNC_ENABLE
+const int device_bulk_read_async_enable = 1;
+#else
+const int device_bulk_read_async_enable = 0;
 #endif
 
 /**

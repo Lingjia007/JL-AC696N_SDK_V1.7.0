@@ -18,7 +18,7 @@
 #include "audio_eq.h"
 #endif
 
-#if (TCFG_SPI_LCD_ENABLE)
+#if (TCFG_UI_ENABLE&&(CONFIG_UI_STYLE == STYLE_JL_SOUNDBOX))
 #if (TCFG_APP_RTC_EN)
 
 #define STYLE_NAME  JL
@@ -48,7 +48,7 @@ static void battery_timer(void *priv)
     int id = (int)(priv);
     static u8 percent = 0;
     static u8 percent_last = 0;
-    if (get_charge_online_flag()) { //充电时候图标动态效果
+    if (1 || get_charge_online_flag()) { //充电时候图标动态效果
         if (percent > get_vbat_percent()) {
             percent = 0;
         }
@@ -362,7 +362,7 @@ static int clock_vol_layout_onkey(void *ctr, struct element_key_event *e)
     case KEY_MENU:
         break;
 
-    case KEY_DOWN:
+    case KEY_UP:
     case KEY_VOLUME_INC:
         app_audio_volume_up(1);
         vol = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);
@@ -371,7 +371,7 @@ static int clock_vol_layout_onkey(void *ctr, struct element_key_event *e)
         num.number[0] = vol;
         ui_number_update_by_id(CLOCK_VOL_NUM, &num);
         break;
-    case KEY_UP:
+    case KEY_DOWN:
     case KEY_VOLUME_DEC:
         app_audio_volume_down(1);
         vol = app_audio_get_volume(APP_AUDIO_CURRENT_STATE);

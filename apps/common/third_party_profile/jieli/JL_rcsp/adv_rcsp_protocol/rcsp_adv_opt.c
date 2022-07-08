@@ -15,8 +15,11 @@
 #include "adv_work_setting.h"
 #include "adv_eq_setting.h"
 #include "adv_high_low_vol.h"
+#include "adv_anc_voice_key.h"
 #include "bt_tws.h"
 #include "btstack/avctp_user.h"
+
+#include "adv_anc_voice.h"
 
 #if (RCSP_ADV_EN)
 static u16 adv_setting_event_flag = (u16) - 1;
@@ -53,6 +56,10 @@ void update_info_from_adv_vm_info(void)
     if (get_adv_setting_event_flag() & BIT(ATTR_TYPE_KEY_SETTING)) {
         deal_key_setting(NULL, 1, 0);
     }
+
+    if (get_adv_setting_event_flag() & BIT(ATTR_TYPE_ANC_VOICE_KEY)) {
+        deal_anc_voice_key_setting(NULL, 1, 0);
+    }
 #endif
 
 #if RCSP_ADV_LED_SET_ENABLE
@@ -82,6 +89,12 @@ void update_info_from_adv_vm_info(void)
 #if RCSP_ADV_HIGH_LOW_SET
     if (get_adv_setting_event_flag() & BIT(ATTR_TYPE_HIGH_LOW_VOL)) {
         deal_high_low_vol(NULL, 1, 0);
+    }
+#endif
+
+#if (RCSP_ADV_ANC_VOICE)
+    if (get_adv_setting_event_flag() & BIT(ATTR_TYPE_ANC_VOICE)) {
+        deal_anc_voice(NULL, 1, 0);
     }
 #endif
 
@@ -128,6 +141,12 @@ void adv_setting_init(void)
     if (adv_read_data_from_vm(CFG_RCSP_ADV_KEY_SETTING, key_setting_info, sizeof(key_setting_info))) {
         set_key_setting(key_setting_info);
         deal_key_setting(NULL, 0, 0);
+    }
+
+    u8 key_anc_voice_mode[4] = {0};
+    if (adv_read_data_from_vm(CFG_RCSP_ADV_ANC_VOICE_KEY, key_anc_voice_mode, sizeof(key_anc_voice_mode))) {
+        set_anc_voice_key_mode(key_anc_voice_mode);
+        deal_anc_voice_key_setting(NULL, 0, 0);
     }
 #endif
 
@@ -177,6 +196,18 @@ void adv_setting_init(void)
         deal_high_low_vol(NULL, 0, 0);
     }
 #endif
+
+#if (RCSP_ADV_ANC_VOICE)
+    u8 anc_voice_setting[25] = {0};
+    if (anc_voice_setting_init()) {
+        if (adv_read_data_from_vm(CFG_RCSP_ADV_ANC_VOICE_MODE, anc_voice_setting, 1)) {
+            if (adv_read_data_from_vm(CFG_RCSP_ADV_ANC_VOICE, anc_voice_setting + 1, sizeof(anc_voice_setting) - 1)) {
+                set_anc_voice_info(anc_voice_setting);
+                deal_anc_voice(NULL, 0, 0);
+            }
+        }
+    }
+#endif
 }
 
 // type : 0 ~ 8
@@ -184,8 +215,8 @@ void adv_setting_init(void)
 void update_adv_setting(u16 type)
 {
     u8 offset = 1;
-    //              total_len  time     name     key     led     mic    work     eq       vol
-    u8 adv_setting_to_sync[1 + (4 + 1) + (32 + 1) + (4 + 1) + (3 + 1) + (1 + 1) + (1 + 1) + (11 + 1) + (8 + 1)] = {0};
+    //                total_len  time      name       key       led       mic      work       eq         vol      anc      anc_voice
+    u8 adv_setting_to_sync[1 + (4 + 1) + (32 + 1) + (4 + 1) + (3 + 1) + (1 + 1) + (1 + 1) + (11 + 1) + (8 + 1) + (25 + 1) + (4 + 1)] = {0};
     memset(adv_setting_to_sync, 0, sizeof(adv_setting_to_sync));
 
     if (type & BIT(ATTR_TYPE_TIME_STAMP)) {
@@ -206,6 +237,12 @@ void update_adv_setting(u16 type)
         u8 key_setting_info[4] = {0};
         get_key_setting(key_setting_info);
         offset += deal_adv_setting_string_item(adv_setting_to_sync + offset, key_setting_info, sizeof(key_setting_info), ATTR_TYPE_KEY_SETTING);
+    }
+
+    if (type & BIT(ATTR_TYPE_ANC_VOICE_KEY)) {
+        u8 key_anc_voice_mode[4] = {0};
+        get_anc_voice_key_mode(key_anc_voice_mode);
+        offset += deal_adv_setting_string_item(adv_setting_to_sync + offset, key_anc_voice_mode, sizeof(key_anc_voice_mode), ATTR_TYPE_ANC_VOICE_KEY);
     }
 #endif
 
@@ -244,6 +281,14 @@ void update_adv_setting(u16 type)
         u8 high_low_vol[8];
         get_high_low_vol_info(high_low_vol);
         offset += deal_adv_setting_string_item(adv_setting_to_sync + offset, high_low_vol, sizeof(high_low_vol), ATTR_TYPE_HIGH_LOW_VOL);
+    }
+#endif
+
+#if (RCSP_ADV_ANC_VOICE)
+    if (type & BIT(ATTR_TYPE_ANC_VOICE)) {
+        u8 anc_voice_info[25];
+        get_anc_voice_info(anc_voice_info);
+        offset += deal_adv_setting_string_item(adv_setting_to_sync + offset, anc_voice_info, sizeof(anc_voice_info), ATTR_TYPE_ANC_VOICE);
     }
 #endif
 
@@ -288,6 +333,10 @@ void deal_sibling_setting(u8 *buf)
             set_key_setting(data);
             offset += 4;
             break;
+        case ATTR_TYPE_ANC_VOICE_KEY:
+            set_anc_voice_key_mode(data);
+            offset += 4;
+            break;
 #endif
 #if RCSP_ADV_LED_SET_ENABLE
         case ATTR_TYPE_LED_SETTING :
@@ -318,6 +367,12 @@ void deal_sibling_setting(u8 *buf)
         case ATTR_TYPE_HIGH_LOW_VOL:
             set_high_low_vol_info(data);
             offset += 8;
+            break;
+#endif
+#if (RCSP_ADV_ANC_VOICE)
+        case ATTR_TYPE_ANC_VOICE:
+            set_anc_voice_info(data);
+            offset += 25;
             break;
 #endif
         case ATTR_TYPE_TIME_STAMP:

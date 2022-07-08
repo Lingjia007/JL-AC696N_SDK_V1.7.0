@@ -56,6 +56,12 @@
 //
 #define    VM_TWS_ROLE                       38
 
+#define     VM_ALARM_EX0                  	 39
+#define     VM_ALARM_EX1                  	 40
+#define     VM_ALARM_EX2                  	 41
+#define     VM_ALARM_EX3                  	 42
+#define     VM_ALARM_EX4                  	 43
+
 #if (VM_ITEM_MAX_NUM > 128)
 
 #define		CFG_FLASH_BREAKPOINT0		128

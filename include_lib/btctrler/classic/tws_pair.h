@@ -37,6 +37,7 @@ int tws_close_phone_wait_pair();
 
 int tws_remove_tws_pairs();
 int tws_disconnect();
+int tws_fast_conn_with_pair(u8 role_type);
 
 
 

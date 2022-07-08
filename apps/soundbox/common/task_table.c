@@ -8,13 +8,13 @@ const struct task_info task_info_table[] = {
     {"sys_event",           6,     256,   0    },
     {"btctrler",            4,     512,   384  },
     {"btencry",             1,     512,   128  },
-#if TCFG_USER_TWS_ENABLE
+#if TCFG_USER_TWS_ENABLE || TCFG_VIRTUAL_FAST_CONNECT_FOR_EMITTER
     {"tws",                 5,     512,   128  },
 #endif
 #if (TCFG_USER_TWS_ENABLE || TCFG_USER_BLE_ENABLE || TCFG_USER_EMITTER_ENABLE)
     {"btstack",             3,     768,   256  },
 #else
-    {"btstack",             3,     384,   256  },
+    {"btstack",             3,     512,   256  },
 #endif
 #if TCFG_DEC2TWS_TASK_ENABLE
     {"local_dec",           3,     768,   128  },
@@ -25,6 +25,9 @@ const struct task_info task_info_table[] = {
     {"audio_dec",           3,     768 + 32,   128  },
 #endif
     {"audio_enc",           3,     512,   128  },
+#if TCFG_AUDIO_DEC_OUT_TASK
+    {"audio_out",           2,     384,   0},
+#endif
     {"aec",					2,	   768,   0	},
     {"aec_dbg",				3,	   128,   128	},
     {"update",				1,	   512,   0		},
@@ -45,7 +48,7 @@ const struct task_info task_info_table[] = {
 #if (RCSP_BTMATE_EN || RCSP_ADV_EN)
     {"rcsp_task",			4,	   768,   128	},
 #endif
-#if TCFG_SPI_LCD_ENABLE
+#if (TCFG_SPI_LCD_ENABLE||TCFG_SIMPLE_LCD_ENABLE)
     {"ui",           	    2,     768,   256  },
 #else
     {"ui",                  3,     384 - 64,   128  },
@@ -57,11 +60,15 @@ const struct task_info task_info_table[] = {
 #if (SMART_BOX_EN)
     {"smartbox",            4,     768,   128  },
 #endif//SMART_BOX_EN
+#if (AI_APP_PROTOCOL)
+    {"app_proto",           2,     512,   64   },
+    {"dw_update",           2,     256,   128  },
+#endif
 #if RCSP_FILE_OPT
     {"file_bs",				1,	   768,	  64  },
 #endif
 #if TCFG_KEY_TONE_EN
-    {"key_tone",            5,     256,   0},
+    {"key_tone",            5,     256,   32},
 #endif
 #if TCFG_MIXER_CYCLIC_TASK_EN
     {"mix_out",             5,     256,   0},

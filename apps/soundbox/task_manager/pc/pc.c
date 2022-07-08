@@ -68,7 +68,7 @@ struct pc_opr {
 
 static struct pc_opr pc_hdl = {0};
 #define __this 	(&pc_hdl)
-
+static u8 pc_idle_flag = 1;
 
 
 
@@ -82,7 +82,9 @@ static void pc_start()
     log_info("App Start - PC");
 
     app_status_handler(APP_STATUS_PC);
+#if TCFG_PC_ENABLE
     usb_start();
+#endif
 }
 
 static void pc_stop()
@@ -94,7 +96,9 @@ static void pc_stop()
     __this->onoff = 0;
 
     log_info("App Stop - PC");
+#if TCFG_PC_ENABLE
     usb_stop();
+#endif
 }
 
 static void pc_hold()
@@ -106,24 +110,12 @@ static void pc_hold()
     __this->onoff = 0;
 
     log_info("App Hold- PC");
+#if TCFG_PC_ENABLE
     usb_pause();
+#endif
 }
 
 
-
-static void pc_key_vol_up()
-{
-    hid_key_handler(0, USB_AUDIO_VOLUP);
-    printf(">>>pc vol+: %d", app_audio_get_volume(APP_AUDIO_CURRENT_STATE));
-
-}
-
-static void pc_key_vol_down()
-{
-    hid_key_handler(0, USB_AUDIO_VOLDOWN);
-    printf(">>>pc vol-: %d", app_audio_get_volume(APP_AUDIO_CURRENT_STATE));
-
-}
 
 //*----------------------------------------------------------------------------*/
 /**@brief    pc 按键消息入口
@@ -143,6 +135,7 @@ static int pc_key_event_opr(struct sys_event *event)
     log_debug("key value:%d, event:%d \n", key_value, key_event);
 
     switch (key_event) {
+#if TCFG_USB_SLAVE_HID_ENABLE
     case  KEY_MUSIC_PP:
         log_info("KEY_MUSIC_PP\n");
         hid_key_handler(0, USB_AUDIO_PP);
@@ -157,12 +150,15 @@ static int pc_key_event_opr(struct sys_event *event)
         break;
     case  KEY_VOL_UP:
         log_info("pc KEY_VOL_UP\n");
-        pc_key_vol_up();
+        hid_key_handler(0, USB_AUDIO_VOLUP);
+        printf(">>>pc vol+: %d", app_audio_get_volume(APP_AUDIO_CURRENT_STATE));
         break;
     case  KEY_VOL_DOWN:
         log_info("pc KEY_VOL_DOWN\n");
-        pc_key_vol_down();
+        hid_key_handler(0, USB_AUDIO_VOLDOWN);
+        printf(">>>pc vol-: %d", app_audio_get_volume(APP_AUDIO_CURRENT_STATE));
         break;
+#endif
     default:
         ret = false;
         break;
@@ -260,6 +256,7 @@ static void pc_task_close()
 #if (TCFG_DEC2TWS_ENABLE)
     bt_tws_sync_volume();
 #endif
+    pc_idle_flag = 1;
 }
 
 //*----------------------------------------------------------------------------*/
@@ -276,10 +273,12 @@ static int pc_sys_event_handler(struct sys_event *event)
         return pc_key_event_opr(event);
 
     case SYS_DEVICE_EVENT:
+#if TCFG_PC_ENABLE
         if (pc_device_event_handler(event) == 2) {
             /* pc_stop(); */
             app_task_switch_next();
         }
+#endif
         return false;
 
     default:
@@ -338,6 +337,7 @@ static void  pc_tone_play_end_callback(void *priv, int flag)
 void pc_app_init()
 {
     /* 按键消息使能 */
+    pc_idle_flag = 0;
     sys_key_event_enable();
 
     clock_idle(PC_IDLE_CLOCK);
@@ -383,6 +383,14 @@ void app_pc_task()
     }
 }
 
+static u8 pc_idle_query(void)
+{
+    return pc_idle_flag;
+}
+REGISTER_LP_TARGET(pc_lp_target) = {
+    .name = "pc",
+    .is_idle = pc_idle_query,
+};
 
 #else
 

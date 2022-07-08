@@ -4,6 +4,7 @@
 #include "typedef.h"
 
 u16 get_vbat_voltage(void);
+u16 get_ear_current(void);
 void chargebox_det_init(void);
 void usb_wakeup_deal(void);
 void usb_wakeup_deal(void);

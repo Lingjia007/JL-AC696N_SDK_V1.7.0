@@ -10,6 +10,7 @@ typedef enum {
     DB_PKT_TYPE_AEC = 8,
     DB_PKT_TYPE_EXPORT = 0x9,
     DB_PKT_TYPE_TOUCH = 0xA,
+    DB_PKT_TYPE_DMS = 0xB,
     DB_PKT_TYPE_DAT_CH0 = 0x10,
     DB_PKT_TYPE_DAT_CH1,
     DB_PKT_TYPE_DAT_CH2,

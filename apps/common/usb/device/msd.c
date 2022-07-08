@@ -4,13 +4,17 @@
 #include "usb/scsi.h"
 #include "usb_config.h"
 #include "device/device.h"
-#include "dev_manager.h"
 #include "app_config.h"
-/* #include "user_api/app_status_api.h" */
+
+#if TCFG_DEV_MANAGER_ENABLE
+#include "dev_manager.h"
+#endif
 
 #if TCFG_USB_APPLE_DOCK_EN
 #include "apple_dock/iAP.h"
 #endif
+
+#if TCFG_USB_SLAVE_MSD_ENABLE
 
 #define LOG_TAG_CONST       USB
 #define LOG_TAG             "[USB]"
@@ -114,6 +118,9 @@ struct usb_msd_handle {
     struct usb_scsi_csw csw;
     struct msd_info info;
     u8 *msd_buf;
+    u8 *ep_out_dmabuffer;
+    /* u8 *ep_in_dmabuffer; */
+
 };
 struct usb_msd_handle *msd_handle;
 #if USB_MALLOC_ENABLE
@@ -191,17 +198,13 @@ static void recover_set_cardreader_popup(u32 lun)
 static void msd_endpoint_init(struct usb_device_t *usb_device, u32 itf)
 {
     const usb_dev usb_id = usb_device2id(usb_device);
-    u8 *ep_buffer = usb_get_ep_buffer(usb_id, MSD_BULK_EP_IN | USB_DIR_IN);
-    ASSERT(ep_buffer, "usb alloc ep buffer failed");
 
-    usb_g_ep_config(usb_id, MSD_BULK_EP_IN | USB_DIR_IN, USB_ENDPOINT_XFER_BULK, 0, ep_buffer, MAXP_SIZE_BULKIN);
-    ep_buffer = usb_get_ep_buffer(usb_id, MSD_BULK_EP_OUT);
-    ASSERT(ep_buffer, "usb alloc ep buffer failed");
+    usb_g_ep_config(usb_id, MSD_BULK_EP_IN | USB_DIR_IN, USB_ENDPOINT_XFER_BULK, 0, msd_handle->ep_out_dmabuffer, MAXP_SIZE_BULKIN);
 
-    usb_g_ep_config(usb_id, MSD_BULK_EP_OUT, USB_ENDPOINT_XFER_BULK, 1, ep_buffer, MAXP_SIZE_BULKOUT);
+    usb_g_ep_config(usb_id, MSD_BULK_EP_OUT, USB_ENDPOINT_XFER_BULK, 1, msd_handle->ep_out_dmabuffer, MAXP_SIZE_BULKOUT);
     usb_g_set_intr_hander(usb_id, MSD_BULK_EP_OUT, msd_wakeup);
 
-    usb_enable_ep(usb_id, MSD_BULK_EP_OUT);
+    usb_enable_ep(usb_id, MSD_BULK_EP_IN);
 }
 static void msd_reset_wakeup(struct usb_device_t *usb_device, u32 itf_num)
 {
@@ -234,7 +237,7 @@ static void *check_disk_status(u8 cur_lun)
     void *dev_fd = msd_handle->info.dev_handle[cur_lun]  ;
     const char *dev_name = msd_handle->info.dev_name[cur_lun];
 
-#if 1
+#if TCFG_DEV_MANAGER_ENABLE
     if (dev_manager_list_check_by_logo((char *)dev_name)) {
         if (dev_fd == NULL) {
             msd_handle->info.dev_handle[cur_lun] = dev_open(dev_name, NULL);
@@ -256,7 +259,15 @@ static void *check_disk_status(u8 cur_lun)
         }
     }
 #else
-    msd_handle->info.dev_handle[cur_lun] = dev_open("fat_nor", NULL);
+    if (dev_fd == NULL) {
+        msd_handle->info.dev_handle[cur_lun] = dev_open(dev_name, NULL);
+    } else {
+        u32 dev_online = 0;
+        ret = dev_ioctl(dev_fd, IOCTL_GET_STATUS, (u32)&dev_online);
+        if (ret || !dev_online) {
+            goto __dev_offline;
+        }
+    }
 #endif
 
     return msd_handle->info.dev_handle[cur_lun];
@@ -521,7 +532,7 @@ static void msd_write_10_async(const struct usb_device_t *usb_device, u8 cur_lun
     u32 have_send_stall = FALSE;
     void *dev_fd = NULL;
     while (lba_num) {
-        /* wdt_clear(); */
+        wdt_clear();
         num = lba_num > MSD_BLOCK_SIZE ? MSD_BLOCK_SIZE : lba_num;
         if (msd_handle->csw.uCSWDataResidue == 0) {
             msd_handle->csw.bCSWStatus = 1;
@@ -603,7 +614,7 @@ static void msd_read_10_async(const struct usb_device_t *usb_device, u8 cur_lun,
     }
 
     while (lba_num) {
-        /* wdt_clear(); */
+        wdt_clear();
         last_num = num;
         last_lba = lba;
         buf_idx = !buf_idx;
@@ -685,7 +696,7 @@ static void write_10(const struct usb_device_t *usb_device)
 #else
 
     while (lba_num) {
-        /* wdt_clear(); */
+        wdt_clear();
         num = lba_num > MSD_BLOCK_SIZE ? MSD_BLOCK_SIZE : lba_num;
         if (msd_handle->csw.uCSWDataResidue == 0) {
             msd_handle->csw.bCSWStatus = 0x1;
@@ -738,7 +749,7 @@ static void read_10(const struct usb_device_t *usb_device)
 #else
 
     while (lba_num) {
-        /* wdt_clear(); */
+        wdt_clear();
         num = lba_num > MSD_BLOCK_SIZE ? MSD_BLOCK_SIZE : lba_num;
         if (msd_handle->csw.uCSWDataResidue == 0) {
             msd_handle->csw.bCSWStatus = 0x1;
@@ -991,7 +1002,7 @@ u32 msd_unregister_all()
     }
     return 0;
 }
-u32 msd_register()
+u32 msd_register(const usb_dev usb_id)
 {
     if (msd_handle == NULL) {
 #if USB_MALLOC_ENABLE
@@ -1015,6 +1026,9 @@ u32 msd_register()
         msd_handle = &_msd_handle;
 #endif
         log_info("msd_handle = %x", msd_handle);
+
+        msd_handle->ep_out_dmabuffer = usb_alloc_ep_dmabuffer(usb_id, MSD_BULK_EP_OUT, MAXP_SIZE_BULKIN + MAXP_SIZE_BULKOUT);
+
     }
     return 0;
 }
@@ -1081,4 +1095,4 @@ u8 MCU_USBToSRAM_app(void *hdl, u8 *pBuf, u16 uCount)
     return ret;
 }
 #endif
-
+#endif

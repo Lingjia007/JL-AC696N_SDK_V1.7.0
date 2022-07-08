@@ -275,14 +275,15 @@ u16 fm_manage_get_fre()
 
 void fm_manage_close(void)
 {
-    if (fm_dev_info != NULL) {
-        free(fm_dev_info);
-        fm_dev_info = NULL;
-    }
 
     if (fm_hdl) {
         fm_hdl->close((void *)fm_dev_info);
         fm_hdl = NULL;
+    }
+
+    if (fm_dev_info != NULL) {
+        free(fm_dev_info);
+        fm_dev_info = NULL;
     }
 
     if (t_fm_hdl && memcmp(t_fm_hdl->logo, "fm_inside", strlen(t_fm_hdl->logo))) { //不使用内部收音开启linein

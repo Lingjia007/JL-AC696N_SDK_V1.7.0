@@ -25,6 +25,7 @@ typedef struct _NOISEGATE_API_STRUCT_ {
     int out_len;
     int process_len;
     u8 run_en;
+    u8 update;
 } NOISEGATE_API_STRUCT;
 
 
@@ -32,7 +33,7 @@ NOISEGATE_API_STRUCT *open_noisegate(NOISEGATE_PARM *noisegate_parm, u16 sample_
 void run_noisegate(NOISEGATE_API_STRUCT *noisegate_hdl, short *in, short *out, int len);
 void close_noisegate(NOISEGATE_API_STRUCT *noisegate_hdl);
 void pause_noisegate(NOISEGATE_API_STRUCT *noisegate_hdl, u8 run_mark);
-
+void update_noisegate(NOISEGATE_API_STRUCT *noisegate_hdl, NOISEGATE_PARM *parm);
 
 
 #endif
