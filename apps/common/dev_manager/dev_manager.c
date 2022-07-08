@@ -16,6 +16,7 @@ struct __dev_manager {
 	struct list_head 	list;
 	OS_MUTEX			mutex;
 	OS_SEM			    sem;
+	u32 				counter;
 };
 static struct __dev_manager dev_mg;
 #define __this	(&dev_mg)
@@ -35,6 +36,13 @@ struct __dev {
 };
 
 
+static u32 __dev_manager_get_time_stamp(void)
+{
+	u32 counter = __this->counter;
+	__this->counter ++;
+	return counter;
+}
+
 int __dev_manager_add(char *logo, u8 need_mount)
 {
 	if (logo == NULL) {
@@ -44,15 +52,6 @@ int __dev_manager_add(char *logo, u8 need_mount)
 	printf("%s add start\n", logo);
 	struct __dev_reg *p = NULL;
 	struct __dev_reg *n;
-#if 0
-	for (i = 0; i < ARRAY_SIZE(dev_reg); i++) {
-		n = (struct __dev_reg *)(dev_reg + i);
-		if (!strcmp(n->logo, logo)) {
-			p = n;
-			break;
-		}
-	}
-#endif
 
 	for(n=(struct __dev_reg *)dev_reg; n->logo != NULL; n++){
 		if (!strcmp(n->logo, logo)) {
@@ -63,7 +62,7 @@ int __dev_manager_add(char *logo, u8 need_mount)
 
 	if (p) {
 		///挂载文件系统
-		if (dev_manager_list_check_by_logo(logo) == 1) {
+		if (dev_manager_list_check_by_logo(logo)) {
 			printf("dev online aready, err!!!\n");
 			return DEV_MANAGER_ADD_IN_LIST_AREADY;
 		}
@@ -82,10 +81,10 @@ int __dev_manager_add(char *logo, u8 need_mount)
 		}
 		dev->parm = p;
 		dev->valid = (dev->fmnt ? 1 : 0);
-		dev->active_stamp = timer_get_ms();
+		dev->active_stamp = __dev_manager_get_time_stamp();//timer_get_ms();
 		list_add_tail(&dev->entry, &__this->list);
 		os_mutex_post(&__this->mutex);
-		printf("%s, %s add ok, dev->fmnt = %x, dev->bs_fmnt = %x\n", __FUNCTION__, logo, dev->fmnt, dev->bs_fmnt);
+		printf("%s, %s add ok, dev->fmnt = %x, dev->bs_fmnt = %x, %d\n", __FUNCTION__, logo, (int)dev->fmnt, (int)dev->bs_fmnt, dev->active_stamp);
 		if(dev->fmnt == NULL){
 			return DEV_MANAGER_ADD_ERR_MOUNT_FAIL;
 		}
@@ -559,7 +558,7 @@ struct vfscan *dev_manager_scan_disk(struct __dev *dev, const char *path, const 
     if(!memcmp(dev->parm->logo ,"udisk",strlen("udisk")))
         dev_sd_change_usb();
 
-    if (dev_manager_check(dev) == NULL) {
+    if (dev_manager_online_check(dev, 1) == NULL) {
         printf("mult remount fail !!!\n");
         return NULL;
     }
@@ -656,7 +655,7 @@ void dev_manager_set_active(struct __dev *dev)
 {
 	os_mutex_pend(&__this->mutex, 0);
 	if (dev_manager_check(dev)) {
-		dev->active_stamp = timer_get_ms();
+		dev->active_stamp = __dev_manager_get_time_stamp();//timer_get_ms();
 	}
 	os_mutex_post(&__this->mutex);
 }
@@ -677,7 +676,7 @@ void dev_manager_set_active_by_logo(char *logo)
 	os_mutex_pend(&__this->mutex, 0);
 	dev = dev_manager_check_by_logo(logo);
 	if (dev) {
-		dev->active_stamp = timer_get_ms();
+		dev->active_stamp = __dev_manager_get_time_stamp();//timer_get_ms();
 	}
 	os_mutex_post(&__this->mutex);
 }
@@ -875,7 +874,7 @@ int dev_manager_online_check(struct __dev *dev, u8 valid)
    @note	该接口会检查所有在设备链表中的设备，忽略mount，valid等状态
 */
 /*----------------------------------------------------------------------------*/
-int dev_manager_list_check_by_logo(char *logo)
+struct __dev *dev_manager_list_check_by_logo(char *logo)
 {
 	if (logo == NULL) {
 		return 0;
@@ -885,11 +884,11 @@ int dev_manager_list_check_by_logo(char *logo)
 	list_for_each_entry(dev, &__this->list, entry) {
 		if (!strcmp(dev->parm->logo, logo)) {
 			os_mutex_post(&__this->mutex);
-			return 1;
+			return dev;
 		}
 	}
 	os_mutex_post(&__this->mutex);
-	return 0;
+	return NULL;
 }
 
 //*----------------------------------------------------------------------------*/
@@ -916,6 +915,108 @@ void dev_manager_list_check_mount(void)
 	}
 	os_mutex_post(&__this->mutex);
 }
+
+//*----------------------------------------------------------------------------*/
+/**@brief   设备挂载
+   @param
+   			logo：逻辑盘符，如：sd0/sd1/udisk0
+   @return  0：成功， -1：失败
+   @note	需要主动mount设备可以调用改接口
+*/
+/*----------------------------------------------------------------------------*/
+static int __dev_manager_mount(char *logo)
+{
+	int ret = 0;
+	os_mutex_pend(&__this->mutex, 0);
+	struct __dev *dev = dev_manager_list_check_by_logo(logo);
+	if (dev == NULL) {
+		os_mutex_post(&__this->mutex);
+		return -1;
+	}
+	if(dev->fmnt == NULL){
+		struct __dev_reg *p = dev->parm;
+		dev->fmnt = mount(p->name, p->storage_path, p->fs_type, 3, NULL);
+		if(dev->fmnt && p->bs_storage_path){
+			dev->bs_fmnt = mount(p->name, p->bs_storage_path, p->fs_type, 3, NULL);
+		}
+		dev->valid = (dev->fmnt ? 1 : 0);
+	}
+	ret = (dev->valid ? 0 : -1);
+	os_mutex_post(&__this->mutex);
+	return ret;
+}
+//*----------------------------------------------------------------------------*/
+/**@brief   设备卸载
+   @param
+   			logo：逻辑盘符，如：sd0/sd1/udisk0
+   @return  0：成功， -1：失败
+   @note	需要主动unmount设备可以调用改接口
+*/
+/*----------------------------------------------------------------------------*/
+static int __dev_manager_unmount(char *logo)
+{
+	os_mutex_pend(&__this->mutex, 0);
+	struct __dev *dev = dev_manager_check_by_logo(logo);
+	if (dev == NULL) {
+		os_mutex_post(&__this->mutex);
+		return -1;
+	}
+	if(dev->fmnt){
+		unmount(dev->parm->storage_path);
+		if(dev->bs_fmnt && dev->parm->bs_storage_path){
+			unmount(dev->parm->bs_storage_path);
+		}
+		dev->fmnt = NULL;
+		dev->bs_fmnt = NULL;
+	}
+	dev->valid = 0;
+	os_mutex_post(&__this->mutex);
+	return 0;
+}
+
+//*----------------------------------------------------------------------------*/
+/**@brief   设备挂载
+   @param
+   			logo：逻辑盘符，如：sd0/sd1/udisk0
+   @return  0：成功， -1：失败
+   @note	慎用
+*/
+/*----------------------------------------------------------------------------*/
+int dev_manager_mount(char *logo)
+{
+	int ret = __dev_manager_mount(logo);
+	if(ret == 0){
+#if TCFG_RECORD_FOLDER_DEV_ENABLE
+		char rec_dev_logo[16] = {0};
+		sprintf(rec_dev_logo, "%s%s", logo, "_rec");
+		ret = __dev_manager_mount(rec_dev_logo);
+		if(ret){
+			__dev_manager_unmount(logo);
+		}
+#endif
+	}
+	return ret;
+}
+
+//*----------------------------------------------------------------------------*/
+/**@brief   设备卸载
+   @param
+   			logo：逻辑盘符，如：sd0/sd1/udisk0
+   @return  0：成功， -1：失败
+   @note	慎用
+*/
+/*----------------------------------------------------------------------------*/
+int dev_manager_unmount(char *logo)
+{
+#if TCFG_RECORD_FOLDER_DEV_ENABLE
+	char rec_dev_logo[16] = {0};
+	sprintf(rec_dev_logo, "%s%s", logo, "_rec");
+	__dev_manager_unmount(rec_dev_logo);
+#endif
+	__dev_manager_unmount(logo);
+	return 0;
+}
+
 
 //*----------------------------------------------------------------------------*/
 /**@brief   设备检测线程处理

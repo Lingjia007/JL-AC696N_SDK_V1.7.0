@@ -628,8 +628,8 @@ int audio_dec_init()
     mixer.stream = audio_stream_open(NULL, audio_last_out_stream_resume);
     audio_stream_add_list(mixer.stream, entries, entry_cnt);
 
-    /* #if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DONGLE) */
-#if 1
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DONGLE)
+    /* #if 1 */
 
     audio_dongle_emitter_init();
     struct audio_stream_entry *dongle_entries_start = entries[entry_cnt - 2];
@@ -758,9 +758,6 @@ void *mix_out_eq_drc_open(u16 sample_rate, u8 ch_num)
 #endif
 #endif
     log_i("=====sr %d, ch_num %d\n", sample_rate, ch_num);
-    if (ch_num == 4) {
-        effect_parm.four_ch = 1;
-    }
 
     if (effect_parm.eq_en) {
         effect_parm.async_en = 1;
@@ -770,9 +767,7 @@ void *mix_out_eq_drc_open(u16 sample_rate, u8 ch_num)
     }
 
     effect_parm.eq_name = song_eq_mode;
-    if (effect_parm.four_ch) {
-        effect_parm.eq_name_four = fr_eq_mode;
-    }
+
 
     effect_parm.ch_num = ch_num;
     effect_parm.sr = sample_rate;
