@@ -6,7 +6,6 @@
 
 enum {
     KEY_POWER_ON = 0x80,//从0x80开始,避免与系统默认事件冲突
-    KEY_TONE_PLAY,
     KEY_POWER_ON_HOLD,
     KEY_POWEROFF,
     KEY_POWEROFF_HOLD,
@@ -180,6 +179,7 @@ enum {
     MSG_HALF_SECOND,//半秒的事件
     //不会出现在按键主流程，用于不重要得其他操作
     KEY_MINOR_OPT,
+    KEY_TONE_PLAY,
 
     KEY_NULL = 0xFFFF,
 

@@ -51,9 +51,9 @@ static u8 ep0_dma_buffer[EP0_SETUP_LEN]     __attribute__((aligned(4))) SEC(.usb
 
 #if TCFG_USB_SLAVE_CDC_ENABLE
 #if CDC_INTR_EP_ENABLE
-#define     CDC_DMA_SIZE    (128*3)
+#define     CDC_DMA_SIZE    (64 + 64 + 64*2)
 #else
-#define     CDC_DMA_SIZE    (128*2)
+#define     CDC_DMA_SIZE    (64 + 64*2)
 #endif
 #else
 #define     CDC_DMA_SIZE    0
@@ -74,10 +74,11 @@ static struct usb_config_var_t _usb_config_var SEC(.usb_config_var);
 
 #define USB_DMA_BUF_ALIGN	(8)
 #ifndef USB_DMA_BUF_MAX_SIZE
-#define USB_DMA_BUF_MAX_SIZE (HID_DMA_SIZE +USB_DMA_BUF_ALIGN+ AUDIO_DMA_SIZE +USB_DMA_BUF_ALIGN+ MSD_DMA_SIZE + USB_DMA_BUF_ALIGN+CDC_DMA_SIZE + USB_DMA_BUF_ALIGN + 100)
+#define USB_DMA_BUF_MAX_SIZE (HID_DMA_SIZE +USB_DMA_BUF_ALIGN+ AUDIO_DMA_SIZE +USB_DMA_BUF_ALIGN+ MSD_DMA_SIZE + USB_DMA_BUF_ALIGN + 100)
 #endif//USB_DMA_BUF_MAX_SIZE
 
 static u8 usb_dma_buf[USB_DMA_BUF_MAX_SIZE] SEC(.usb_msd_dma) __attribute__((aligned(8)));
+static u8 cdc_dma_buffer[CDC_DMA_SIZE]     __attribute__((aligned(8))) SEC(.usb_cdc_dma);
 struct lbuff_head *usb_dma_lbuf = NULL;
 void usb_memory_init()
 {
@@ -95,6 +96,9 @@ void *usb_alloc_ep_dmabuffer(const usb_dev usb_id, u32 ep, u32 dma_size)
         case 0:
             ep_buffer = ep0_dma_buffer;
             break;
+        case CDC_DATA_EP_IN:
+            ep_buffer = cdc_dma_buffer + MAXP_SIZE_CDC_BULKIN * 2;
+            break;
         default :
             ep_buffer = lbuf_alloc(usb_dma_lbuf, dma_size);
             break;
@@ -103,6 +107,9 @@ void *usb_alloc_ep_dmabuffer(const usb_dev usb_id, u32 ep, u32 dma_size)
         switch (_ep) {
         case 0:
             ep_buffer = ep0_dma_buffer;
+            break;
+        case CDC_DATA_EP_OUT:
+            ep_buffer = cdc_dma_buffer;
             break;
         default :
             ep_buffer = lbuf_alloc(usb_dma_lbuf, dma_size);

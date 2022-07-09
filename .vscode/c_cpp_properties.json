@@ -42,6 +42,7 @@
                 "CONFIG_LINK_DISTURB_SCAN_ENABLE=0",
                 "CONFIG_UPDATA_ENABLE",
                 "CONFIG_OTA_UPDATA_ENABLE",
+                "CONFIG_CODE_MOVABLE_ENABLE",
                 "CONFIG_ITEM_FORMAT_VM",
                 "CONFIG_MMU_ENABLE",
                 "CONFIG_SBC_CODEC_HW",

@@ -36,6 +36,18 @@ void app_entry_idle()
 }
 
 
+void vddiom_set_dynamic(u8 level)
+{
+#if ((defined TCFG_VDDIO_SET_DYNAMIC_EN) && TCFG_VDDIO_SET_DYNAMIC_EN)
+    local_irq_disable();
+    if (GET_VDDIOM_VOL() != level) {
+        printf(">>>>>VDDIOM_VOL_LEVEL_SEL  %d\n", level);
+        VDDIOM_VOL_SEL(level);
+    }
+    local_irq_enable();
+#endif
+}
+
 
 void app_task_loop()
 {
@@ -139,6 +151,9 @@ void app_main()
     app_curr_task = APP_IDLE_TASK;
 #endif
 
+#if (TCFG_USB_CDC_BACKGROUND_RUN && (!TCFG_PC_ENABLE))
+    usb_cdc_background_run();
+#endif
     app_task_loop();
 }
 

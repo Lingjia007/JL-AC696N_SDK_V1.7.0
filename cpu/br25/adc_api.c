@@ -350,10 +350,14 @@ u32 adc_sample(u32 ch)
     return tmp_adc_res;
 }
 
+static u8 vddio_level_old;
+static u8 change_vbg_cnt = 0;
 static u8 change_vbg_flag = 0;
 void set_change_vbg_value_flag(void)
 {
-    change_vbg_flag = 1;
+    if (change_vbg_flag == 0) {
+        change_vbg_flag = 1;
+    }
 }
 void adc_scan(void *priv)
 {
@@ -370,6 +374,12 @@ void adc_scan(void *priv)
     if (adc_sample_flag) {
         if (adc_sample_flag == 2) {
             vbg_adc_value = _adc_res;
+        } else if (adc_sample_flag == 3) {
+            for (int i = 0; i < ADC_MAX_CH; i++) {
+                if (adc_queue[i].ch == AD_CH_VBAT) {
+                    adc_queue[i].value = _adc_res;
+                }
+            }
         } else {
             adc_queue[cur_ch].value = _adc_res;
             if (adc_queue[cur_ch].ch == AD_CH_LDOREF) {
@@ -383,6 +393,31 @@ void adc_scan(void *priv)
         change_vbg_flag = 0;
         adc_sample(AD_CH_LDOREF);
         adc_sample_flag = 2;
+        return;
+    }
+
+    if (vddio_level_old != GET_VDDIOM_VOL()) {
+        change_vbg_cnt ++;
+        if (change_vbg_cnt > 20) {
+            change_vbg_cnt = 0;
+            vddio_level_old = GET_VDDIOM_VOL();
+            change_vbg_flag = 1;
+        }
+    } else {
+        change_vbg_cnt = 0;
+    }
+
+    if (change_vbg_flag == 1) {
+        change_vbg_flag = 2;
+        adc_sample(AD_CH_LDOREF);
+        adc_sample_flag = 2;
+        return;
+    }
+
+    if (change_vbg_flag == 2) {
+        change_vbg_flag = 0;
+        adc_sample(AD_CH_VBAT);
+        adc_sample_flag = 3;
         return;
     }
 
@@ -435,6 +470,8 @@ void _adc_init(u32 sys_lvd_en)
     }
     vbat_adc_value /= 10;
     printf("vbat_adc_value = %d\n", vbat_adc_value);
+
+    vddio_level_old = GET_VDDIOM_VOL();
 
     vbg_adc_value = 0;
     adc_sample(AD_CH_LDOREF);

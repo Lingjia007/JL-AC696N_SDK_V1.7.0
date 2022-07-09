@@ -10,10 +10,13 @@
 #include "app_config.h"
 #include "music/music_decrypt.h"
 #include "music/music_id3.h"
-
+#include "application/audio_vocal_tract_synthesis.h"
 #include "application/audio_pitchspeed.h"
-#include "application/audio_surround.h"
-#include "application/audio_vbass.h"
+#include "media/audio_surround.h"
+#include "media/audio_vbass.h"
+#include "media/effects_adj.h"
+#include "audio_effect/audio_dynamic_eq_demo.h"
+#include "audio_effect/audio_eff_default_parm.h"
 
 
 #define FILE_DEC_REPEAT_EN			0 // 无缝循环播放
@@ -35,12 +38,38 @@ struct file_dec_hdl {
     struct file_decoder file_dec;	// file解码句柄
     struct audio_res_wait wait;		// 资源等待句柄
     struct audio_mixer_ch mix_ch;	// 叠加句柄
-    struct audio_eq_drc *eq_drc;//eq drc句柄
+#if AUDIO_SURROUND_CONFIG
+    surround_hdl *surround;         //环绕音效句柄
+#endif
+
+#if AUDIO_VBASS_CONFIG
+    struct aud_gain_process *vbass_prev_gain;
+    NOISEGATE_API_STRUCT *ns_gate;
+    vbass_hdl *vbass;               //虚拟低音句柄
+#endif
+
+#if TCFG_EQ_ENABLE && TCFG_AUDIO_OUT_EQ_ENABLE
+    struct audio_eq  *high_bass;
+    struct audio_drc *hb_drc;//高低音后的drc
+    struct convert_data *hb_convert;
+#endif
+
+    struct audio_eq *eq;    //eq drc句柄
+    struct audio_drc *drc;    // drc句柄
+    struct convert_data *convert;
+#if defined(MUSIC_EXT_EQ_AFTER_DRC) && MUSIC_EXT_EQ_AFTER_DRC
+    struct audio_eq *ext_eq;    //eq drc句柄 扩展eq
+#endif
+#if defined(TCFG_DYNAMIC_EQ_ENABLE) && TCFG_DYNAMIC_EQ_ENABLE
+    struct audio_eq *eq2;    //eq drc句柄
+    struct dynamic_eq_hdl *dy_eq;
+    struct convert_data *convert2;
+#endif
+#if defined(TCFG_PHASER_GAIN_AND_CH_SWAP_ENABLE) && TCFG_PHASER_GAIN_AND_CH_SWAP_ENABLE
+    struct aud_gain_process *gain;
+#endif
     struct audio_dec_breakpoint *dec_bp; // 断点
     s_pitchspeed_hdl *p_pitchspeed_hdl; // 变速变调句柄
-    surround_hdl *surround;         //环绕音效句柄
-    vbass_hdl *vbass;               //虚拟低音句柄
-
 
 
     u32 id;					// 唯一标识符，随机值

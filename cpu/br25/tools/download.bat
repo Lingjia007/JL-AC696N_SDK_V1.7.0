@@ -46,6 +46,10 @@ remove_tailing_zeros -i wmao.bin -o wma.bin -mark ff
 
 %OBJDUMP% -section-headers -address-mask=0x1ffffff %ELFFILE%
 %OBJDUMP% -t %ELFFILE% > symbol_tbl.txt
+copy .\effect_file\music_base.bin eq_cfg_hw.bin
+
+
+
 
 copy /b text.bin+data.bin+data_code.bin+aec.bin+wav.bin+ape.bin+flac.bin+m4a.bin+amr.bin+dts.bin+fm.bin+mp3.bin+wma.bin+bank.bin app.bin
 copy app.bin soundbox\standard\app.bin

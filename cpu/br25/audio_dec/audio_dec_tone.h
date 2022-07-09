@@ -22,6 +22,7 @@
  */
 #define TONE_DEC_PROTECT_LIST_PLAY		1
 
+#define AUDUO_DEC_TONE_HIGH_BASS_ENABLE  0//提示音高低音处理0：关闭 1：使能
 
 /*
  * 提示音file_list解码结构体
@@ -64,6 +65,12 @@ struct tone_dec_handle {
     struct tone_dec_list_handle *cur_list;		// 当前播放list
     struct sin_param *(*get_sine)(u8 id, u8 *num);	// 按序列号获取sine数组
     OS_MUTEX mutex;		// 互斥
+#if AUDUO_DEC_TONE_HIGH_BASS_ENABLE
+    struct audio_eq  *high_bass;
+    struct audio_drc *hb_drc;//高低音后的drc
+    struct convert_data *hb_convert;
+#endif
+
 };
 
 /*----------------------------------------------------------------------------*/

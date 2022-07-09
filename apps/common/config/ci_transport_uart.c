@@ -170,12 +170,8 @@ static void ci_uart_isr_cb(void *ut_bus, u32 status)
 static int ci_uart_init()
 {
     struct uart_platform_data_t ut = {0};
-#if (TCFG_ONLINE_ENABLE || TCFG_SOUNDBOX_TOOL_ENABLE)
-#if (TCFG_COMM_TYPE == TCFG_UART_COMM)
-    ut.tx_pin = TCFG_TOOL_TX_PORT;
-    ut.rx_pin = TCFG_TOOL_RX_PORT;
-#endif
-#endif
+    ut.tx_pin = TCFG_ONLINE_TX_PORT;
+    ut.rx_pin = TCFG_ONLINE_RX_PORT;
     ut.baud = __this->config.baudrate;
     ut.rx_timeout = 1;
     ut.isr_cbfun = ci_uart_isr_cb;

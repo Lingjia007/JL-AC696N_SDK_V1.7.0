@@ -95,7 +95,8 @@ typedef struct _BT_USER_COMM_VAR {
 extern APP_VAR app_var;
 extern BT_USER_PRIV_VAR bt_user_priv_var;
 
-extern void app_main();
+void app_main();
+void vddiom_set_dynamic(u8 level);
 
 #define earphone (&bt_user_priv_var)
 

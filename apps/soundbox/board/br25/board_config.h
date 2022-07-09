@@ -26,6 +26,8 @@
 // #define CONFIG_BOARD_AC636X_CHARGEBOX_INSIDE
 // #define CONFIG_BOARD_AC6366C_CHARGEBOX_INSIDE
 //#define CONFIG_BOARD_AC696X_LCD
+// #define CONFIG_BOARD_AC696X_AUDIO_EFFECTS
+// #define CONFIG_BOARD_AC696X_MEGAPHONE
 
 #endif
 
@@ -44,6 +46,8 @@
 #include "board_ac636x_chargebox_outside/board_ac636x_chargebox_outside_cfg.h" //外置充电充电舱
 #include "board_ac636x_chargebox_inside/board_ac636x_chargebox_inside_cfg.h" //内置充电充电舱
 #include "board_ac6366c_chargebox_inside/board_ac6366c_chargebox_inside_cfg.h" //内置充电充电舱(支持无线充电)
+#include "board_ac696x_megaphone/board_ac696x_megaphone_cfg.h"          //扩音器开发
+#include "board_ac696x_audio_effects/board_ac696x_audio_effects_cfg.h"          //音效方案开发
 
 #define  DUT_AUDIO_DAC_LDO_VOLT   							DACVDD_LDO_2_90V
 

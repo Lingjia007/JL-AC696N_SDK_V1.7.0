@@ -55,10 +55,18 @@ const int FATFS_SAVE_FAT_TABLE_ENABLE = 1;
 //                  dev使用异步读使能             //
 //================================================//
 #ifdef TCFG_DEVICE_BULK_READ_ASYNC_ENABLE
-const int device_bulk_read_async_enable = 1;
+const int device_bulk_read_async_enable = 0;
 #else
 const int device_bulk_read_async_enable = 0;
 #endif
+
+//================================================//
+//phy_malloc碎片整理使能:            			  //
+//配置为0: phy_malloc申请不到不整理碎片           //
+//配置为1: phy_malloc申请不到会整理碎片           //
+//配置为2: phy_malloc申请总会启动一次碎片整理     //
+//================================================//
+const int PHYSIC_MALLOC_DEFRAG_ENABLE = 1;
 
 /**
  * @brief Log (Verbose/Info/Debug/Warn/Error)
@@ -112,3 +120,9 @@ const char log_tag_const_i_P_MEM AT(.LOG_TAG_CONST) = CONFIG_DEBUG_LIB(FALSE);
 const char log_tag_const_d_P_MEM AT(.LOG_TAG_CONST) = CONFIG_DEBUG_LIB(FALSE);
 const char log_tag_const_w_P_MEM AT(.LOG_TAG_CONST) = CONFIG_DEBUG_LIB(TRUE);
 const char log_tag_const_e_P_MEM AT(.LOG_TAG_CONST) = CONFIG_DEBUG_LIB(TRUE);
+
+const char log_tag_const_v_P_MEM_C AT(.LOG_TAG_CONST) = CONFIG_DEBUG_LIB(FALSE);
+const char log_tag_const_i_P_MEM_C AT(.LOG_TAG_CONST) = CONFIG_DEBUG_LIB(TRUE);
+const char log_tag_const_d_P_MEM_C AT(.LOG_TAG_CONST) = CONFIG_DEBUG_LIB(FALSE);
+const char log_tag_const_w_P_MEM_C AT(.LOG_TAG_CONST) = CONFIG_DEBUG_LIB(TRUE);
+const char log_tag_const_e_P_MEM_C AT(.LOG_TAG_CONST) = CONFIG_DEBUG_LIB(TRUE);

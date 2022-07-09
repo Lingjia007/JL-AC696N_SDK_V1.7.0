@@ -3,7 +3,7 @@
 
 #include "spectrum/coeff_calculate_api.h"
 #include "spectrum/rms_api.h"
-#include "application/audio_eq_drc_apply.h"
+#include "media/audio_eq_drc_apply.h"
 #include "media/audio_stream.h"
 
 

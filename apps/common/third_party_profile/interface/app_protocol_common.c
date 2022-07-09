@@ -146,7 +146,9 @@ int app_protocol_start_speech_by_app(u8 tone_en)
     if (tone_en) {
         app_protocol_tone_play(APP_RROTOCOL_TONE_SPEECH_APP_START, 1);
     } else {
-        app_protocol_post_bt_event(AI_EVENT_SPEECH_START, NULL);
+        if (is_tws_master_role()) {
+            app_protocol_post_bt_event(AI_EVENT_SPEECH_START, NULL);
+        }
     }
     return 0;
 }
@@ -641,11 +643,16 @@ static void app_protocol_bt_tws_event_handler(struct bt_event *bt)
         break;
     case TWS_EVENT_CONNECTION_DETACH:
         if (!app_protocol_check_connect_success()) { //APP未连接，开启广播
-            __app_protocol_speech_stop(); //对耳断开，停止语音
-            app_protocol_ble_adv_switch(1);
+            if (0 == get_esco_coder_busy_flag()) {
+                __app_protocol_speech_stop(); //对耳断开，停止语音
+                app_protocol_ble_adv_switch(1);
+            }
         }
         break;
     case TWS_EVENT_ROLE_SWITCH:
+        if (get_curr_channel_state() & SPP_CH) {
+            break;
+        }
         app_protocol_disconnect(NULL);
         if (role == TWS_ROLE_MASTER && get_call_status() == BT_CALL_HANGUP) {
             app_protocol_ble_adv_switch(1);

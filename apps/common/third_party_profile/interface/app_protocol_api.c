@@ -62,6 +62,7 @@ struct app_ctrl_operation_t {
     int(*tws_receive_sync_data)(u8 *data, int len);
     int(*get_auth_state)(void);
     int(*start_voice_recognition)(int st);
+    int(*update_tws_state_to_lib)(int sta);
 };
 struct callback_register_t {
     void(*message_handler_regedit)(int (*handler)(int id, int opcode, u8 *data, u32 len));
@@ -242,6 +243,17 @@ void app_protocol_get_tws_data_for_lib(u8 *data, u32 len)
         }
     }
 }
+void app_protocal_update_tws_state_to_lib(int state)
+{
+    app_protocol_interface_t *app;
+    list_for_each_app_protocol(app) {
+        if (app->app_ctrl) {
+            if (app->app_ctrl->update_tws_state_to_lib) {
+                app->app_ctrl->update_tws_state_to_lib(state);
+            }
+        }
+    }
+}
 __attribute__((weak))
 bool is_tws_master_role()
 {
@@ -281,6 +293,7 @@ static void set_mic_rec_param(int id)
 }
 static int app_protocol_message_handler(int id, int opcode, u8 *data, u32 len)
 {
+    static app_protocol_interface_t *message_app = NULL;
     APP_PROTOCOL_LOG("\napp_protocol_message_handler opcode = %d\n", opcode);
     int ret = 0;
     switch (opcode) {
@@ -331,9 +344,11 @@ static int app_protocol_message_handler(int id, int opcode, u8 *data, u32 len)
         ret = app_protocol_ota_message_handler(id, opcode, data, len);
         break;
     }
-    if (current_run_app) {
-        if (current_run_app->special_message) {
-            current_run_app->special_message(id, opcode, data, len);
+    message_app = get_interface_for_id(id);
+
+    if (message_app) {
+        if (message_app->special_message) {
+            message_app->special_message(id, opcode, data, len);
         }
     }
     return ret;
@@ -782,6 +797,7 @@ static int app_protocol_gma_init(int match_id)
 //u8 dma_tws_support = 1;
 extern const char *dma_notice_tab[];
 extern const u8 sdp_dueros_spp_service_data[];
+extern struct app_protocol_private_handle_t dma_private_handle;
 AI_RECORD_REGISTER(dma_record_item) = {
     .service_record = (u8 *)sdp_dueros_spp_service_data,
     .service_record_handle = 0x00010036,
@@ -803,6 +819,7 @@ static const struct app_ctrl_operation_t dma_ctrl = {
     .get_auth_state = dma_pair_state,
     .start_voice_recognition = dma_start_voice_recognition,
     .disconnect   = dma_disconnect,
+    .update_tws_state_to_lib = dma_update_tws_state_to_lib,
     /*.send_voice_data = dma_opus_voice_mic_send,
     .adv_enable    = dma_ble_adv_enable,*/
 };
@@ -824,6 +841,13 @@ static int dueros_special_message(int id, int opcode, u8 *data, u32 len)
         ret = syscfg_read(VM_DMA_RAND, data, len);
         APP_PROTOCOL_DUMP(data, len);
         break;
+#if TCFG_USER_TWS_ENABLE
+    case APP_PROTOCOL_DMA_TWS_SNED_RAND:
+        APP_PROTOCOL_LOG("APP_PROTOCOL_DMA_TWS_SNED_RAND");
+        extern void tws_conn_sync_connect_info();
+        tws_conn_sync_connect_info();
+        break;
+#endif
     }
     return ret;
 }
@@ -847,6 +871,7 @@ static int app_protocol_dma_init(int match_id)
             app->app_ctrl = &dma_ctrl;
             app->callback = &dma_callback;
             app_protocol_tone_register(dma_notice_tab);
+            app_protocol_handle_register(&dma_private_handle);
             dueros_dma_manufacturer_info_init();
             app_protocol_common_init(app);
             APP_PROTOCOL_LOG("DMA_HANDLER_ID init OK\n");

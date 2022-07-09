@@ -21,7 +21,7 @@ ci_transport_config_uart_t config = {
     NULL,
 };
 
-#if (TCFG_ONLINE_ENABLE || (TCFG_SOUNDBOX_TOOL_ENABLE && (TCFG_COMM_TYPE == TCFG_UART_COMM)))
+#if ((TCFG_ONLINE_ENABLE || TCFG_SOUNDBOX_TOOL_ENABLE) && (TCFG_COMM_TYPE == TCFG_UART_COMM))
 void config_online_init()
 {
     log_info("-------online Config Start-------");

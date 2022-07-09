@@ -689,9 +689,6 @@ u32 usb_host_unmount(const usb_dev id)
     struct usb_host_device *host_dev = &host_devices[usb_id];
     struct sys_event event;
 
-#if (TCFG_UDISK_ENABLE && UDISK_READ_512_ASYNC_ENABLE)
-    _usb_stor_async_wait_sem(host_dev);
-#endif
     ret = _usb_host_unmount(usb_id);
     if (ret) {
         goto __exit_fail;

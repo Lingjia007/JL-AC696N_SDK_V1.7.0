@@ -45,6 +45,14 @@
 
 #define SD_BAUD_RATE_CHANGE_WHEN_SCAN                                   (12000000L)
 
+#define VM_SPI_CODE_SEC_AT_DATA_RAM                                     0
+
+#if (!VM_SPI_CODE_SEC_AT_DATA_RAM)
+#define TCFG_VM_SPI_CODE_AT_RAM_DYANMIC                                 1
+#else
+#define TCFG_VM_SPI_CODE_AT_RAM_DYANMIC                                 0
+#endif
+
 //*********************************************************************************//
 //						APP应用默认配置请在此之前定义	                           //
 //						APP应用默认配置请在此之前定义	                           //
@@ -153,6 +161,18 @@
 
 #if TCFG_USER_TWS_ENABLE
 
+
+#define CONFIG_TWS_COMMON_ADDR_AUTO             0       /* 自动生成TWS配对后的MAC地址 */
+#define CONFIG_TWS_COMMON_ADDR_USED_LEFT        1       /* 使用左耳的MAC地址作为TWS配对后的地址
+                                                           可配合烧写器MAC地址自增功能一起使用
+                                                           多台交叉配对会出现MAC地址相同情况 */
+#ifdef CONFIG_APP_BT_ENABLE
+#define CONFIG_TWS_USE_COMMMON_ADDR             0      /* tws 使用公共地址 */
+#define CONFIG_TWS_COMMON_ADDR_SELECT           CONFIG_TWS_COMMON_ADDR_USED_LEFT
+#else
+#define CONFIG_TWS_USE_COMMMON_ADDR             1      /* tws 使用公共地址 */
+#define CONFIG_TWS_COMMON_ADDR_SELECT           CONFIG_TWS_COMMON_ADDR_AUTO
+#endif
 //*********************************************************************************//
 //                                 对耳配置方式配置                                    //
 //*********************************************************************************//
@@ -169,7 +189,6 @@
 #define CONFIG_TWS_PAIR_BY_FAST_CONN        2      /* 开机快速连接,连接速度比自动配对快,不支持取消配对操作 */
 #define CONFIG_TWS_PAIR_MODE                CONFIG_TWS_PAIR_BY_CLICK
 
-#define CONFIG_TWS_USE_COMMMON_ADDR         1      /* tws 使用公共地址 */
 #define CONFIG_TWS_PAIR_ALL_WAY             0      /* tws 任何时候 链接搜索  */
 
 #define CONFIG_TWS_PAIR_BY_BOTH_SIDES       0      /* tws 要两边同时按下才能进行配对 */
@@ -338,6 +357,7 @@
 
 #endif
 
+#define CONFIG_FM_MOVABLE_CODE_SIZE     (0x3330 + 0x100)
 //*********************************************************************************//
 //                                 电源切换配置                                    //
 //*********************************************************************************//

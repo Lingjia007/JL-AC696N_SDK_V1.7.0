@@ -11,7 +11,7 @@
 #include "media/pcm_decoder.h"
 #include "system/includes.h"
 #include "effectrs_sync.h"
-#include "application/audio_eq_drc_apply.h"
+#include "media/audio_eq_drc_apply.h"
 #include "app_config.h"
 #include "audio_config.h"
 #include "audio_dec.h"
@@ -21,6 +21,11 @@
 #include "audio_dec.h"
 #include "clock_cfg.h"
 #include "dev_manager.h"
+#include "media/convert_data.h"
+#include "audio_effect/audio_dynamic_eq_demo.h"
+#include "media/effects_adj.h"
+#include "audio_effect/audio_eff_default_parm.h"
+
 #if TCFG_PCM_ENC2TWS_ENABLE
 #include "bt_tws.h"
 #endif
@@ -35,7 +40,43 @@ struct fm_dec_hdl {
     struct pcm_decoder pcm_dec;		// pcm解码句柄
     struct audio_res_wait wait;		// 资源等待句柄
     struct audio_mixer_ch mix_ch;	// 叠加句柄
-    struct audio_eq_drc *eq_drc;//eq drc句柄
+
+#if AUDIO_SURROUND_CONFIG
+    surround_hdl *surround;         //环绕音效句柄
+#endif
+
+#if AUDIO_VBASS_CONFIG
+    struct aud_gain_process *vbass_prev_gain;
+    NOISEGATE_API_STRUCT *ns_gate;
+    vbass_hdl *vbass;               //虚拟低音句柄
+#endif
+
+#if TCFG_EQ_ENABLE && TCFG_AUDIO_OUT_EQ_ENABLE
+    struct audio_eq  *high_bass;
+    struct audio_drc *hb_drc;//高低音后的drc
+#if defined(TCFG_DRC_ENABLE) && TCFG_DRC_ENABLE
+    struct convert_data *hb_convert;
+#endif
+#endif
+
+    struct audio_eq *eq;    //eq drc句柄
+    struct audio_drc *drc;    // drc句柄
+#if defined(TCFG_DRC_ENABLE) && TCFG_DRC_ENABLE
+    struct convert_data *convert;
+#endif
+#if defined(MUSIC_EXT_EQ_AFTER_DRC) && MUSIC_EXT_EQ_AFTER_DRC
+    struct audio_eq *ext_eq;    //eq drc句柄 扩展eq
+#endif
+
+#if defined(TCFG_DYNAMIC_EQ_ENABLE) && TCFG_DYNAMIC_EQ_ENABLE
+    struct audio_eq *eq2;    //eq drc句柄
+    struct dynamic_eq_hdl *dy_eq;
+    struct convert_data *convert2;
+#endif
+#if defined(TCFG_PHASER_GAIN_AND_CH_SWAP_ENABLE) && TCFG_PHASER_GAIN_AND_CH_SWAP_ENABLE
+    struct aud_gain_process *gain;
+#endif
+
     u32 id;				// 唯一标识符，随机值
     u32 start : 1;		// 正在解码
     u32 source : 8;		// fm音频源
@@ -48,9 +89,6 @@ struct fm_dec_hdl *fm_dec = NULL;	// fm解码句柄
 
 
 //////////////////////////////////////////////////////////////////////////////
-void *fm_eq_drc_open(u16 sample_rate, u8 ch_num);
-void fm_eq_drc_close(struct audio_eq_drc *eq_drc);
-
 int linein_sample_size(void *hdl);
 int linein_sample_total(void *hdl);
 
@@ -64,6 +102,7 @@ int linein_sample_total(void *hdl);
    @note
 */
 /*----------------------------------------------------------------------------*/
+AT(.fm_data_code)
 void fm_sample_output_handler(s16 *data, int len)
 {
     struct fm_dec_hdl *dec = fm_dec;
@@ -128,6 +167,7 @@ static void fm_dec_event_handler(struct audio_decoder *decoder, int argc, int *a
    @note     *out未使用
 */
 /*----------------------------------------------------------------------------*/
+AT(.fm_data_code)
 static int fm_dec_data_handler(struct audio_stream_entry *entry,
                                struct audio_data_frame *in,
                                struct audio_data_frame *out)
@@ -271,21 +311,140 @@ int fm_dec_start(void)
     audio_mixer_ch_set_no_wait(&dec->mix_ch, 1, 10); // 超时自动丢数
     audio_mixer_ch_follow_resample_enable(&dec->mix_ch, dec, audio_fm_input_sample_rate);
 
-    dec->eq_drc = fm_eq_drc_open(dec->pcm_dec.sample_rate, dec->pcm_dec.output_ch_num);
-    // 数据流串联
-    struct audio_stream_entry *entries[8] = {NULL};
-    u8 entry_cnt = 0;
-    entries[entry_cnt++] = &dec->pcm_dec.decoder.entry;
-#if TCFG_EQ_ENABLE && TCFG_FM_MODE_EQ_ENABLE
-    if (dec->eq_drc) {
-        entries[entry_cnt++] = &dec->eq_drc->entry;
+
+#if AUDIO_SURROUND_CONFIG
+    //环绕音效
+    dec->surround = surround_open_demo(AEID_MUSIC_SURROUND, dec->pcm_dec.output_ch_type);
+#endif
+
+
+#if AUDIO_VBASS_CONFIG
+    dec->vbass_prev_gain = audio_gain_open_demo(AEID_MUSIC_VBASS_PREV_GAIN, dec->pcm_dec.output_ch_num);
+    dec->ns_gate = audio_noisegate_open_demo(AEID_MUSIC_NS_GATE, dec->pcm_dec.sample_rate, dec->pcm_dec.output_ch_num);
+    //虚拟低音
+    dec->vbass = audio_vbass_open_demo(AEID_MUSIC_VBASS, dec->pcm_dec.sample_rate, dec->pcm_dec.output_ch_num);
+#endif
+
+#if TCFG_EQ_ENABLE && TCFG_AUDIO_OUT_EQ_ENABLE
+    dec->high_bass = high_bass_eq_open(dec->pcm_dec.sample_rate, dec->pcm_dec.output_ch_num);
+    dec->hb_drc = high_bass_drc_open(dec->pcm_dec.sample_rate, dec->pcm_dec.output_ch_num);
+#if defined(TCFG_DRC_ENABLE) && TCFG_DRC_ENABLE
+    if (dec->hb_drc && dec->hb_drc->run32bit) {
+        dec->hb_convert = convet_data_open(0, 512);
     }
 #endif
+#endif
+
+#if TCFG_EQ_ENABLE && TCFG_FM_MODE_EQ_ENABLE
+    dec->eq = music_eq_open(dec->pcm_dec.sample_rate, dec->pcm_dec.output_ch_num);// eq
+#if TCFG_DRC_ENABLE && TCFG_FM_MODE_DRC_ENABLE
+    dec->drc = music_drc_open(dec->pcm_dec.sample_rate, dec->pcm_dec.output_ch_num);//drc
+#endif/*TCFG_FM_MODE_DRC_ENABLE*/
+#if defined(TCFG_DRC_ENABLE) && TCFG_DRC_ENABLE
+    if (dec->eq && dec->eq->out_32bit) {
+        dec->convert = convet_data_open(0, 512);
+    }
+#endif
+
+#if defined(MUSIC_EXT_EQ_AFTER_DRC) && MUSIC_EXT_EQ_AFTER_DRC
+    dec->ext_eq = music_ext_eq_open(dec->pcm_dec.sample_rate, dec->pcm_dec.output_ch_num);
+#endif
+#if defined(TCFG_DYNAMIC_EQ_ENABLE) && TCFG_DYNAMIC_EQ_ENABLE
+    dec->eq2 = music_eq2_open(dec->pcm_dec.sample_rate, dec->pcm_dec.output_ch_num);// eq
+    dec->dy_eq = audio_dynamic_eq_ctrl_open(AEID_MUSIC_DYNAMIC_EQ, dec->pcm_dec.sample_rate, dec->pcm_dec.output_ch_num);//动态eq
+    dec->convert2 = convet_data_open(0, 512);
+#endif/*TCFG_DYNAMIC_EQ_ENABLE*/
+#if defined(TCFG_PHASER_GAIN_AND_CH_SWAP_ENABLE) && TCFG_PHASER_GAIN_AND_CH_SWAP_ENABLE
+    dec->gain = audio_gain_open_demo(AEID_MUSIC_GAIN, dec->pcm_dec.output_ch_num);
+#endif
+#endif/*TCFG_FM_MODE_EQ_ENABLE*/
+
+    struct audio_stream_entry *entries[16] = {NULL};
+    u8 entry_cnt = 0;
+    u8 rl_rr_entry_start = 0;
+    entries[entry_cnt++] = &dec->pcm_dec.decoder.entry;
 
 #if SYS_DIGVOL_GROUP_EN
     void *dvol_entry = sys_digvol_group_ch_open("music_fm", -1, NULL);
     entries[entry_cnt++] = dvol_entry;
 #endif // SYS_DIGVOL_GROUP_EN
+
+
+
+
+#if AUDIO_VBASS_CONFIG
+    if (dec->vbass_prev_gain) {
+        entries[entry_cnt++] = &dec->vbass_prev_gain->entry;
+    }
+    if (dec->ns_gate) {
+        entries[entry_cnt++] = &dec->ns_gate->entry;
+    }
+
+    if (dec->vbass) {
+        entries[entry_cnt++] = &dec->vbass->entry;
+    }
+#endif
+
+#if TCFG_EQ_ENABLE && TCFG_AUDIO_OUT_EQ_ENABLE
+    if (dec->high_bass) { //高低音
+        entries[entry_cnt++] = &dec->high_bass->entry;
+    }
+    if (dec->hb_drc) { //高低音后drc
+        entries[entry_cnt++] = &dec->hb_drc->entry;
+#if defined(TCFG_DRC_ENABLE) && TCFG_DRC_ENABLE
+        if (dec->hb_convert) {
+            entries[entry_cnt++] = &dec->hb_convert->entry;
+        }
+#endif
+    }
+#endif
+
+    rl_rr_entry_start = entry_cnt - 1;//记录eq的上一个节点
+#if defined(TCFG_PHASER_GAIN_AND_CH_SWAP_ENABLE) && TCFG_PHASER_GAIN_AND_CH_SWAP_ENABLE
+    if (dec->gain) {
+        entries[entry_cnt++] = &dec->gain->entry;
+    }
+#endif
+#if AUDIO_SURROUND_CONFIG
+    if (dec->surround) {
+        entries[entry_cnt++] = &dec->surround->entry;
+    }
+#endif
+
+#if TCFG_EQ_ENABLE && TCFG_FM_MODE_EQ_ENABLE
+    if (dec->eq) {
+        entries[entry_cnt++] = &dec->eq->entry;
+        if (dec->drc) {
+            entries[entry_cnt++] = &dec->drc->entry;
+        }
+#if defined(TCFG_DRC_ENABLE) && TCFG_DRC_ENABLE
+        if (dec->convert) {
+            entries[entry_cnt++] = &dec->convert->entry;
+        }
+#endif
+
+#if defined(MUSIC_EXT_EQ_AFTER_DRC) && MUSIC_EXT_EQ_AFTER_DRC
+        if (dec->ext_eq) {
+            entries[entry_cnt++] = &dec->ext_eq->entry;
+        }
+#endif
+
+#if defined(TCFG_DYNAMIC_EQ_ENABLE) && TCFG_DYNAMIC_EQ_ENABLE
+        if (dec->eq2) {
+            entries[entry_cnt++] = &dec->eq2->entry;
+        }
+        if (dec->dy_eq && dec->dy_eq->dy_eq) {
+            entries[entry_cnt++] = &dec->dy_eq->dy_eq->entry;
+        }
+        if (dec->convert2) {
+            entries[entry_cnt++] = &dec->convert2->entry;
+        }
+#endif
+
+    }
+#endif
+
+
 
 
 
@@ -307,7 +466,47 @@ int fm_dec_start(void)
     return 0;
 __err3:
     dec->start = 0;
-    fm_eq_drc_close(dec->eq_drc);
+
+#if AUDIO_SURROUND_CONFIG
+    surround_close_demo(dec->surround);
+#endif
+
+
+#if AUDIO_VBASS_CONFIG
+    audio_gain_close_demo(dec->vbass_prev_gain);
+    audio_noisegate_close_demo(dec->ns_gate);
+    audio_vbass_close_demo(dec->vbass);
+#endif
+
+#if TCFG_EQ_ENABLE && TCFG_AUDIO_OUT_EQ_ENABLE
+    high_bass_eq_close(dec->high_bass);
+    high_bass_drc_close(dec->hb_drc);
+#if defined(TCFG_DRC_ENABLE) && TCFG_DRC_ENABLE
+    convet_data_close(dec->hb_convert);
+#endif
+#endif
+
+#if TCFG_EQ_ENABLE && TCFG_FM_MODE_EQ_ENABLE
+    music_eq_close(dec->eq);
+#if TCFG_DRC_ENABLE && TCFG_FM_MODE_DRC_ENABLE
+    music_drc_close(dec->drc);
+#endif
+#if defined(TCFG_DRC_ENABLE) && TCFG_DRC_ENABLE
+    convet_data_close(dec->convert);
+#endif
+#if defined(MUSIC_EXT_EQ_AFTER_DRC) && MUSIC_EXT_EQ_AFTER_DRC
+    music_ext_eq_close(dec->ext_eq);
+#endif
+#if defined(TCFG_DYNAMIC_EQ_ENABLE) && TCFG_DYNAMIC_EQ_ENABLE
+    music_eq2_close(dec->eq2);
+    audio_dynamic_eq_ctrl_close(dec->dy_eq);
+    convet_data_close(dec->convert2);
+#endif
+#if defined(TCFG_PHASER_GAIN_AND_CH_SWAP_ENABLE) && TCFG_PHASER_GAIN_AND_CH_SWAP_ENABLE
+    audio_gain_close_demo(dec->gain);
+#endif
+#endif
+
     if (dec->fm) {
         local_irq_disable();
         fm_sample_close(dec->fm, dec->source);
@@ -357,8 +556,46 @@ static void __fm_dec_close(void)
         fm_sample_close(fm_dec->fm, fm_dec->source);
         fm_dec->fm = NULL;
         local_irq_enable();
+#if AUDIO_SURROUND_CONFIG
+        surround_close_demo(fm_dec->surround);
+#endif
 
-        fm_eq_drc_close(fm_dec->eq_drc);
+#if AUDIO_VBASS_CONFIG
+        audio_gain_close_demo(fm_dec->vbass_prev_gain);
+        audio_noisegate_close_demo(fm_dec->ns_gate);
+        audio_vbass_close_demo(fm_dec->vbass);
+#endif
+
+#if TCFG_EQ_ENABLE && TCFG_AUDIO_OUT_EQ_ENABLE
+        high_bass_eq_close(fm_dec->high_bass);
+        high_bass_drc_close(fm_dec->hb_drc);
+#if defined(TCFG_DRC_ENABLE) && TCFG_DRC_ENABLE
+        convet_data_close(fm_dec->hb_convert);
+#endif
+#endif
+
+#if TCFG_EQ_ENABLE && TCFG_FM_MODE_EQ_ENABLE
+        music_eq_close(fm_dec->eq);
+#if TCFG_DRC_ENABLE && TCFG_FM_MODE_DRC_ENABLE
+        music_drc_close(fm_dec->drc);
+#endif
+#if defined(TCFG_DRC_ENABLE) && TCFG_DRC_ENABLE
+        convet_data_close(fm_dec->convert);
+#endif
+#if defined(MUSIC_EXT_EQ_AFTER_DRC) && MUSIC_EXT_EQ_AFTER_DRC
+        music_ext_eq_close(fm_dec->ext_eq);
+#endif
+
+#if defined(TCFG_DYNAMIC_EQ_ENABLE) && TCFG_DYNAMIC_EQ_ENABLE
+        music_eq2_close(fm_dec->eq2);
+        audio_dynamic_eq_ctrl_close(fm_dec->dy_eq);
+        convet_data_close(fm_dec->convert2);
+#endif
+#if defined(TCFG_PHASER_GAIN_AND_CH_SWAP_ENABLE) && TCFG_PHASER_GAIN_AND_CH_SWAP_ENABLE
+        audio_gain_close_demo(fm_dec->gain);
+#endif
+#endif
+
         audio_mixer_ch_close(&fm_dec->mix_ch);
 #if TCFG_PCM_ENC2TWS_ENABLE
         if (fm_dec->pcm_dec.dec_no_out_sound) {
@@ -532,83 +769,8 @@ int fm_dec_push_restart(void)
     return true;
 }
 
-/*----------------------------------------------------------------------------*/
-/**@brief    FM模式 eq drc 打开
-   @param    sample_rate:采样率
-   @param    ch_num:通道个数
-   @return   句柄
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-void *fm_eq_drc_open(u16 sample_rate, u8 ch_num)
-{
-#if TCFG_EQ_ENABLE
-
-    struct audio_eq_drc *eq_drc = NULL;
-    struct audio_eq_drc_parm effect_parm = {0};
-
-#if TCFG_FM_MODE_EQ_ENABLE
-    effect_parm.eq_en = 1;
-
-#if TCFG_DRC_ENABLE
-#if TCFG_FM_MODE_DRC_ENABLE
-    effect_parm.drc_en = 1;
-    effect_parm.drc_cb = drc_get_filter_info;
-#endif
-#endif
 
 
-    if (effect_parm.eq_en) {
-        effect_parm.async_en = 1;
-        effect_parm.out_32bit = 1;
-        effect_parm.online_en = 1;
-        effect_parm.mode_en = 1;
-    }
 
-    effect_parm.eq_name = song_eq_mode;
-#if TCFG_EQ_DIVIDE_ENABLE
-    effect_parm.divide_en = 1;
-#endif
-
-
-    effect_parm.ch_num = ch_num;
-    effect_parm.sr = sample_rate;
-    effect_parm.eq_cb = eq_get_filter_info;
-    eq_drc = audio_eq_drc_open(&effect_parm);
-
-    clock_add(EQ_CLK);
-    if (effect_parm.drc_en) {
-        clock_add(EQ_DRC_CLK);
-    }
-#endif
-    return eq_drc;
-#endif
-    return NULL;
-}
-/*----------------------------------------------------------------------------*/
-/**@brief    FM模式 eq drc 关闭
-   @param    句柄
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-void fm_eq_drc_close(struct audio_eq_drc *eq_drc)
-{
-#if TCFG_EQ_ENABLE
-#if TCFG_FM_MODE_EQ_ENABLE
-    if (eq_drc) {
-        audio_eq_drc_close(eq_drc);
-        eq_drc = NULL;
-        clock_remove(EQ_CLK);
-#if TCFG_DRC_ENABLE
-#if TCFG_FM_MODE_DRC_ENABLE
-        clock_remove(EQ_DRC_CLK);
-#endif
-#endif
-    }
-#endif
-#endif
-    return;
-}
 
 #endif

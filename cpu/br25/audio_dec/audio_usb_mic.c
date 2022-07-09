@@ -6,12 +6,17 @@
 #include "app_main.h"
 #include "app_config.h"
 #include "user_cfg_id.h"
-#include "application/audio_echo_reverb.h"
-/*usb mic的数据是否经过AEC,包括里面的ANS模块*/
-#define USB_MIC_AEC_EN				0
-#if USB_MIC_AEC_EN
+#include "audio_splicing.h"
+#include "media/audio_echo_reverb.h"
+#include "audio_mic/mic_effect.h"
+#include "audio_config.h"
+
+/*USB MIC上行数据同步及变采样模块使能*/
+#define USB_MIC_SRC_ENABLE	0
+
+#if TCFG_USB_MIC_CVP_ENABLE
 #include "aec_user.h"
-#endif/*USB_MIC_AEC_EN*/
+#endif /*TCFG_USB_MIC_CVP_ENABLE*/
 
 #define PCM_ENC2USB_OUTBUF_LEN		(5 * 1024)
 
@@ -161,7 +166,7 @@ static void adc_output_to_cbuf(void *priv, s16 *data, int len)
     case ENCODE_SOURCE_LINE0_LR:
     case ENCODE_SOURCE_LINE1_LR:
     case ENCODE_SOURCE_LINE2_LR: {
-#if USB_MIC_AEC_EN
+#if TCFG_USB_MIC_CVP_ENABLE
         audio_aec_inbuf(data, len);
 #else
         if (usb_mic_hdl->drop_data != 0) {
@@ -178,7 +183,7 @@ static void adc_output_to_cbuf(void *priv, s16 *data, int len)
         if (wlen != len) {
             printf("wlen %d len %d\n", wlen, len);
         }
-#endif
+#endif /*TCFG_USB_MIC_CVP_ENABLE*/
     }
     break;
     default:
@@ -186,31 +191,44 @@ static void adc_output_to_cbuf(void *priv, s16 *data, int len)
     }
 }
 
-#if USB_MIC_AEC_EN
+#if USB_MIC_SRC_ENABLE
 #include "Resample_api.h"
 static RS_STUCT_API *sw_src_api = NULL;
 static u8 *sw_src_buf = NULL;
-static s16 sw_src_output[320 * 3 + 16];
+static s16 sw_src_output[320 * 3 + 64];
 
 u32 sw_src_need_buf;
-static int sw_src_init()
+static int sw_src_init(u32 in_sr, u32 out_sr)
 {
     sw_src_api = get_rs16_context();
     g_printf("sw_src_api:0x%x\n", sw_src_api);
     ASSERT(sw_src_api);
     sw_src_need_buf = sw_src_api->need_buf();
     g_printf("sw_src_buf:%d\n", sw_src_need_buf);
-    sw_src_buf = malloc(sw_src_need_buf);
+    sw_src_buf = zalloc(sw_src_need_buf);
     ASSERT(sw_src_buf);
     RS_PARA_STRUCT rs_para_obj;
     rs_para_obj.nch = 1;
 
-    rs_para_obj.new_insample = 16000;
-    rs_para_obj.new_outsample = 48000;
+    rs_para_obj.new_insample = in_sr;
+    rs_para_obj.new_outsample = out_sr;
     printf("sw src,in = %d,out = %d\n", rs_para_obj.new_insample, rs_para_obj.new_outsample);
     sw_src_api->open(sw_src_buf, &rs_para_obj);
     return 0;
 }
+
+static int sw_src_exit(void)
+{
+    if (sw_src_api) {
+        sw_src_api = NULL;
+    }
+    if (sw_src_buf) {
+        free(sw_src_buf);
+        sw_src_buf = NULL;
+    }
+    return 0;
+}
+#endif/*USB_MIC_SRC_ENABLE*/
 
 static int usb_mic_aec_output(s16 *data, u16 len)
 {
@@ -225,6 +243,7 @@ static int usb_mic_aec_output(s16 *data, u16 len)
     int outlen = len;
     s16 *outdat = data;
 
+#if USB_MIC_SRC_ENABLE
     if (sw_src_api && sw_src_buf) {
         outlen = sw_src_api->run(sw_src_buf, data, len >> 1, sw_src_output);
         ASSERT(outlen <= (sizeof(sw_src_output) >> 1));
@@ -232,6 +251,7 @@ static int usb_mic_aec_output(s16 *data, u16 len)
         outlen = outlen << 1;
         outdat = sw_src_output;
     }
+#endif/*USB_MIC_SRC_ENABLE*/
 
     /* if (aec_hdl->dump_packet) { */
     /*     aec_hdl->dump_packet--; */
@@ -241,7 +261,6 @@ static int usb_mic_aec_output(s16 *data, u16 len)
     return len;
 
 }
-#endif
 
 int uac_mic_vol_switch(int vol)
 {
@@ -271,19 +290,23 @@ int usb_audio_mic_open(void *_info)
     }
 
     u32 sample_rate = (u32)_info & 0xFFFFFF;
+    u32 output_rate = sample_rate;
     usb_mic_hdl->rec_tx_channels = (u32)_info >> 24;
     usb_mic_hdl->source = ENCODE_SOURCE_MIC;
     printf("usb mic sr:%d ch:%d\n", sample_rate, usb_mic_hdl->rec_tx_channels);
 
 
     usb_mic_hdl->drop_data = 2; //用来丢掉前几帧数据
-#if USB_MIC_AEC_EN
+#if TCFG_USB_MIC_CVP_ENABLE
     sample_rate = 16000;
     printf("usb mic sr[aec]:%d\n", sample_rate);
     //audio_aec_init(sample_rate);
-    sw_src_init();
-    audio_aec_open(sample_rate, ANS_EN, usb_mic_aec_output);
-#endif
+    audio_aec_open(sample_rate, TCFG_USB_MIC_CVP_MODE, usb_mic_aec_output);
+#endif /*TCFG_USB_MIC_CVP_ENABLE*/
+
+#if USB_MIC_SRC_ENABLE
+    sw_src_init(sample_rate, output_rate);
+#endif/*USB_MIC_SRC_ENABLE*/
 
     cbuf_init(&usb_mic_hdl->output_cbuf, usb_mic_hdl->output_buf, PCM_ENC2USB_OUTBUF_LEN);
 
@@ -396,9 +419,12 @@ int usb_audio_mic_close(void *arg)
     if (usb_mic_hdl && usb_mic_hdl->status == USB_MIC_START) {
         printf("usb_audio_mic_close in\n");
         usb_mic_hdl->status = USB_MIC_STOP;
-#if USB_MIC_AEC_EN
+#if TCFG_USB_MIC_CVP_ENABLE
         audio_aec_close();
-#endif
+#endif /*TCFG_USB_MIC_CVP_ENABLE*/
+#if USB_MIC_SRC_ENABLE
+        sw_src_exit();
+#endif/*USB_MIC_SRC_ENABLE*/
 #if (TCFG_USB_MIC_DATA_FROM_MICEFFECT)
         mic_effect_to_usbmic_onoff(0);
 #else

@@ -8,7 +8,7 @@
 #if (TCFG_EQ_ENABLE && SMART_BOX_EN && RCSP_ADV_EQ_SET_ENABLE)
 
 #ifndef CONFIG_MEDIA_NEW_ENABLE
-#include "application/eq_config.h"
+#include "media/eq_config.h"
 #else
 #include "audio_eq.h"
 #endif

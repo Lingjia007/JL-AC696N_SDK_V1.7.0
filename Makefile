@@ -25,6 +25,7 @@ RM    := rm -rf
 SYS_LIB_DIR := C:/JL/pi32/pi32v2-lib/r3
 SYS_INC_DIR := C:/JL/pi32/pi32v2-include
 EXT_CFLAGS  := # Windows 下不需要 -D__SHELL__
+export PATH:=$(TOOL_DIR);$(PATH)
 
 ## 后处理脚本
 FIXBAT          := tools\utils\fixbat.exe # 用于处理 utf8->gbk 编码问题
@@ -39,10 +40,14 @@ LD    := lto-wrapper
 AR    := lto-ar
 MKDIR := mkdir -p
 RM    := rm -rf
+export OBJDUMP := $(TOOL_DIR)/objdump
+export OBJCOPY := $(TOOL_DIR)/objcopy
+export OBJSIZEDUMP := $(TOOL_DIR)/objsizedump
 
 SYS_LIB_DIR := $(TOOL_DIR)/../lib/r3
 SYS_INC_DIR := $(TOOL_DIR)/../include
 EXT_CFLAGS  := -D__SHELL__ # Linux 下需要这个保证正确处理 download.c
+export PATH:=$(TOOL_DIR):$(PATH)
 
 ## 后处理脚本
 FIXBAT          := touch # Linux下不需要处理 bat 编码问题
@@ -124,6 +129,7 @@ DEFINES := \
 	-DCONFIG_LINK_DISTURB_SCAN_ENABLE=0 \
 	-DCONFIG_UPDATA_ENABLE \
 	-DCONFIG_OTA_UPDATA_ENABLE \
+	-DCONFIG_CODE_MOVABLE_ENABLE \
 	-DCONFIG_ITEM_FORMAT_VM \
 	-DCONFIG_MMU_ENABLE \
 	-DCONFIG_SBC_CODEC_HW \
@@ -410,6 +416,12 @@ c_SRC_FILES := \
 	apps/soundbox/board/br25/board_ac6969d_demo/key_table/irkey_table.c \
 	apps/soundbox/board/br25/board_ac6969d_demo/key_table/rdec_key_table.c \
 	apps/soundbox/board/br25/board_ac6969d_demo/key_table/touch_key_table.c \
+	apps/soundbox/board/br25/board_ac696x_audio_effects/board_ac696x_audio_effects.c \
+	apps/soundbox/board/br25/board_ac696x_audio_effects/key_table/adkey_table.c \
+	apps/soundbox/board/br25/board_ac696x_audio_effects/key_table/iokey_table.c \
+	apps/soundbox/board/br25/board_ac696x_audio_effects/key_table/irkey_table.c \
+	apps/soundbox/board/br25/board_ac696x_audio_effects/key_table/rdec_key_table.c \
+	apps/soundbox/board/br25/board_ac696x_audio_effects/key_table/touch_key_table.c \
 	apps/soundbox/board/br25/board_ac696x_btbox/board_ac696x_btbox.c \
 	apps/soundbox/board/br25/board_ac696x_btbox/key_table/adkey_table.c \
 	apps/soundbox/board/br25/board_ac696x_btbox/key_table/iokey_table.c \
@@ -440,6 +452,12 @@ c_SRC_FILES := \
 	apps/soundbox/board/br25/board_ac696x_lighter/key_table/irkey_table.c \
 	apps/soundbox/board/br25/board_ac696x_lighter/key_table/rdec_key_table.c \
 	apps/soundbox/board/br25/board_ac696x_lighter/key_table/touch_key_table.c \
+	apps/soundbox/board/br25/board_ac696x_megaphone/board_ac696x_megaphone.c \
+	apps/soundbox/board/br25/board_ac696x_megaphone/key_table/adkey_table.c \
+	apps/soundbox/board/br25/board_ac696x_megaphone/key_table/iokey_table.c \
+	apps/soundbox/board/br25/board_ac696x_megaphone/key_table/irkey_table.c \
+	apps/soundbox/board/br25/board_ac696x_megaphone/key_table/rdec_key_table.c \
+	apps/soundbox/board/br25/board_ac696x_megaphone/key_table/touch_key_table.c \
 	apps/soundbox/board/br25/board_ac696x_smartbox/board_ac696x_smartbox.c \
 	apps/soundbox/board/br25/board_ac696x_smartbox/key_table/adkey_table.c \
 	apps/soundbox/board/br25/board_ac696x_smartbox/key_table/iokey_table.c \
@@ -620,6 +638,18 @@ c_SRC_FILES := \
 	cpu/br25/audio_dec/tone_player.c \
 	cpu/br25/audio_demo/audio_cvp_demo.c \
 	cpu/br25/audio_demo/audio_fft_demo.c \
+	cpu/br25/audio_effect/audio_autotune_demo.c \
+	cpu/br25/audio_effect/audio_ch_swap_demo.c \
+	cpu/br25/audio_effect/audio_dynamic_eq_demo.c \
+	cpu/br25/audio_effect/audio_eff_default_parm.c \
+	cpu/br25/audio_effect/audio_eq_drc_demo.c \
+	cpu/br25/audio_effect/audio_gain_process_demo.c \
+	cpu/br25/audio_effect/audio_noise_gate_demo.c \
+	cpu/br25/audio_effect/audio_sound_track_2_p_x.c \
+	cpu/br25/audio_effect/audio_surround_demo.c \
+	cpu/br25/audio_effect/audio_vbass_demo.c \
+	cpu/br25/audio_effect/audio_voice_changer_demo.c \
+	cpu/br25/audio_effect/effects_adj.c \
 	cpu/br25/audio_effect/eq_config.c \
 	cpu/br25/audio_enc/audio_adc_demo.c \
 	cpu/br25/audio_enc/audio_cvp.c \
@@ -630,15 +660,13 @@ c_SRC_FILES := \
 	cpu/br25/audio_enc/audio_mic_codec.c \
 	cpu/br25/audio_enc/audio_recorder_mix.c \
 	cpu/br25/audio_enc/audio_sbc_codec.c \
-	cpu/br25/audio_mic/effect_cfg.c \
-	cpu/br25/audio_mic/effect_debug.c \
+	cpu/br25/audio_mic/effect_parm.c \
 	cpu/br25/audio_mic/effect_reg.c \
-	cpu/br25/audio_mic/effect_reg_echo.c \
-	cpu/br25/audio_mic/effect_reg_reverb.c \
-	cpu/br25/audio_mic/effect_tool.c \
 	cpu/br25/audio_mic/loud_speaker.c \
 	cpu/br25/audio_mic/mic_effect.c \
 	cpu/br25/audio_mic/mic_stream.c \
+	cpu/br25/audio_mic/simpleAGC.c \
+	cpu/br25/audio_mic/vollevel_detect.c \
 	cpu/br25/charge.c \
 	cpu/br25/chargebox_hw.c \
 	cpu/br25/chargestore.c \
@@ -710,6 +738,15 @@ LFLAGS := \
 	--plugin-opt=-pi32v2-enable-rep-memop \
 	--sort-common \
 	--dont-complain-call-overflow \
+	--plugin-opt=-enable-movable-region=true \
+	--plugin-opt=-movable-region-section-prefix=.movable.slot. \
+	--plugin-opt=-movable-region-stub-section-prefix=.movable.stub. \
+	--plugin-opt=-movable-region-prefix=.movable.region. \
+	--plugin-opt=-movable-region-stub-prefix=__movable_stub_ \
+	--plugin-opt=-movable-region-stub-swi-number=-2 \
+	--plugin-opt=-movable-region-map-file-list=apps/soundbox/movable/funcname.txt \
+	--plugin-opt=-movable-region-section-map-file-list=apps/soundbox/movable/section.txt \
+	--plugin-opt=-movable-region-exclude-func-file-list=apps/soundbox/movable/exclude.txt \
 	--plugin-opt=-used-symbol-file=cpu/br25/sdk_used_list.used \
 	--gc-sections \
 	--start-group \
@@ -758,7 +795,6 @@ LFLAGS := \
 	include_lib/liba/br25/wav_dec_lib.a \
 	include_lib/liba/br25/agreement.a \
 	include_lib/liba/br25/lib_sur_cal.a \
-	include_lib/liba/br25/lib_vbass_cal.a \
 	include_lib/liba/br25/loudness.a \
 	include_lib/liba/br25/filtparam_cal_lib.a \
 	include_lib/liba/br25/media_app.a \
@@ -773,6 +809,10 @@ LFLAGS := \
 	include_lib/liba/br25/dueros_stack.a \
 	include_lib/liba/br25/tme_stack.a \
 	include_lib/liba/br25/mma_stack.a \
+	include_lib/liba/br25/lib_voiceChager.a \
+	include_lib/liba/br25/drc.a \
+	include_lib/liba/br25/DynamicEQ.a \
+	include_lib/liba/br25/VirtualBass.a \
 	apps/common/third_party_profile/tuya_protocol/sdk/lib/libtuya_lib.a \
 	include_lib/liba/br25/lib_midi_dec.a \
 	include_lib/liba/br25/btstack.a \
@@ -844,6 +884,7 @@ all: pre_build $(OUT_ELF)
 pre_build:
 	$(info +PRE-BUILD)
 	$(QUITE) $(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -D__LD__ -E -P cpu/br25/sdk_used_list.c -o cpu/br25/sdk_used_list.used
+	$(QUITE) $(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -D__LD__ -E -P apps/soundbox/movable/section.c -o apps/soundbox/movable/section.txt
 	$(QUITE) $(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -D__LD__ -E -P cpu/br25/sdk_ld.c -o cpu/br25/sdk.ld
 	$(QUITE) $(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -D__LD__ -E -P cpu/br25/tools/download.c -o $(POST_SCRIPT)
 	$(QUITE) $(FIXBAT) $(POST_SCRIPT)
@@ -871,37 +912,37 @@ endif
 $(BUILD_DIR)/%.c.o : %.c
 	$(info +CC $<)
 	@$(MKDIR) $(@D)
-	@$(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -MM -MT "$@" $< -o $(@:.o=.d)
+	@$(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -MM -MT $@ $< -o $(@:.o=.d)
 	$(QUITE) $(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -c $< -o $@
 
 $(BUILD_DIR)/%.S.o : %.S
 	$(info +AS $<)
 	@$(MKDIR) $(@D)
-	@$(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -MM -MT "$@" $< -o $(@:.o=.d)
+	@$(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -MM -MT $@ $< -o $(@:.o=.d)
 	$(QUITE) $(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -c $< -o $@
 
 $(BUILD_DIR)/%.s.o : %.s
 	$(info +AS $<)
 	@$(MKDIR) $(@D)
-	@$(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -MM -MT "$@" $< -o $(@:.o=.d)
+	@$(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -MM -MT $@ $< -o $(@:.o=.d)
 	$(QUITE) $(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -c $< -o $@
 
 $(BUILD_DIR)/%.cpp.o : %.cpp
 	$(info +CXX $<)
 	@$(MKDIR) $(@D)
-	@$(CXX) $(CFLAGS) $(CXXFLAGS) $(DEFINES) $(INCLUDES) -MM -MT "$@" $< -o $(@:.o=.d)
+	@$(CXX) $(CFLAGS) $(CXXFLAGS) $(DEFINES) $(INCLUDES) -MM -MT $@ $< -o $(@:.o=.d)
 	$(QUITE) $(CXX) $(CXXFLAGS) $(CFLAGS) $(DEFINES) $(INCLUDES) -c $< -o $@
 
 $(BUILD_DIR)/%.cxx.o : %.cxx
 	$(info +CXX $<)
 	@$(MKDIR) $(@D)
-	@$(CXX) $(CFLAGS) $(CXXFLAGS) $(DEFINES) $(INCLUDES) -MM -MT "$@" $< -o $(@:.o=.d)
+	@$(CXX) $(CFLAGS) $(CXXFLAGS) $(DEFINES) $(INCLUDES) -MM -MT $@ $< -o $(@:.o=.d)
 	$(QUITE) $(CXX) $(CXXFLAGS) $(CFLAGS) $(DEFINES) $(INCLUDES) -c $< -o $@
 
 $(BUILD_DIR)/%.cc.o : %.cc
 	$(info +CXX $<)
 	@$(MKDIR) $(@D)
-	@$(CXX) $(CFLAGS) $(CXXFLAGS) $(DEFINES) $(INCLUDES) -MM -MT "$@" $< -o $(@:.o=.d)
+	@$(CXX) $(CFLAGS) $(CXXFLAGS) $(DEFINES) $(INCLUDES) -MM -MT $@ $< -o $(@:.o=.d)
 	$(QUITE) $(CXX) $(CXXFLAGS) $(CFLAGS) $(DEFINES) $(INCLUDES) -c $< -o $@
 
 -include $(DEP_FILES)

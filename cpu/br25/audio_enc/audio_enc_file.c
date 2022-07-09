@@ -18,7 +18,7 @@
 #define PCM_ENC2FILE_FILE_LEN				(8 * 1024)
 
 #define PCM_ENC2FILE_PCM_LEN_OVERLAY		(2 * 1024)
-#define PCM_ENC2FILE_FILE_LEN_OVERLAY		(2 * 1024)
+#define PCM_ENC2FILE_FILE_LEN_OVERLAY		(3 * 1024)
 
 #define WAV_FILE_HEAD_LEN                   90
 
@@ -199,7 +199,9 @@ static int pcm2file_enc_output_handler(struct audio_encoder *encoder, u8 *frame,
         enc->out_file_max = enc->out_file_cbuf.data_len;
     }
 #endif
-    pcm2file_wfile_resume(enc);
+    if (cbuf_get_data_len(&enc->out_file_cbuf) >= (512 * 2)) {
+        pcm2file_wfile_resume(enc);
+    }
     /* if (wlen != len) { */
     /* printf("X"); */
     /* } */

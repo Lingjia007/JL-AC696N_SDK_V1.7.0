@@ -294,10 +294,9 @@ static int zero_pcm_dec_start(struct __zero_stream *zero)
     pcm_decoder_set_event_handler(&zero->pcm_dec, zero_pcm_dec_event_handler, 0);
     pcm_decoder_set_read_data(&zero->pcm_dec, (void *)zero_pcm_fread, zero);
     pcm_decoder_set_data_handler(&zero->pcm_dec, zero_pcm_dec_data_handler);
-
     audio_mixer_ch_open(&zero->mix_ch, &mixer);
-    /* audio_mixer_ch_set_src(&zero->mix_ch, 1, 0); */
-    //audio_mixer_ch_set_no_wait(&zero->mix_ch, 1, 10); // 超时自动丢数
+    /* audio_mixer_ch_set_src(&zero->mix_ch, 0, 0); */
+    /* audio_mixer_ch_set_no_wait(&zero->mix_ch, 1, 20); // 超时自动丢数 */
 
 // 数据流串联
     struct audio_stream_entry *entries[8] = {NULL};
@@ -525,6 +524,7 @@ static void recorder_mix_destroy(struct __recorder **hdl)
 /*----------------------------------------------------------------------------*/
 int recorder_mix_start(void)
 {
+    vddiom_set_dynamic(TCFG_VDDIO_DEV_ACCESS_LEVEL);
     if (__this->recorder) {
         recorder_mix_stop();
     }
@@ -532,17 +532,20 @@ int recorder_mix_start(void)
     mem_stats();
     struct __recorder *hdl = (struct __recorder *)zalloc(sizeof(struct __recorder));
     if (!hdl) {
+        vddiom_set_dynamic(TCFG_LOWPOWER_VDDIOM_LEVEL);
         return false;
     }
 
     u8 call_status = get_call_status();
     if ((call_status != BT_CALL_HANGUP) && (call_status == BT_CALL_INCOMING)) {
         printf("phone incomming, no active, no record!!!!\n");
+        vddiom_set_dynamic(TCFG_LOWPOWER_VDDIOM_LEVEL);
         return false;
     }
 
     if (app_var.siri_stu) {
         printf("siri active, no record!!!\n");
+        vddiom_set_dynamic(TCFG_LOWPOWER_VDDIOM_LEVEL);
         return false;
     }
 
@@ -550,6 +553,7 @@ int recorder_mix_start(void)
     if (call_status != BT_CALL_HANGUP) {
 #if (RECORDER_MIX_BT_PHONE_EN == 0)
         printf("RECORDER_MIX_BT_PHONE_EN = 0 !!\n");
+        vddiom_set_dynamic(TCFG_LOWPOWER_VDDIOM_LEVEL);
         return false;
 #endif
         hdl->phone_active = 1;
@@ -566,6 +570,7 @@ int recorder_mix_start(void)
         hdl->zero = zero_pcm_dec_open();
         if (hdl->zero == NULL) {
             recorder_mix_destroy(&hdl);
+            vddiom_set_dynamic(TCFG_LOWPOWER_VDDIOM_LEVEL);
             return false;
         }
     }
@@ -573,6 +578,7 @@ int recorder_mix_start(void)
     int ret = recorder_mix_encode_start(hdl);
     if (ret) {
         recorder_mix_destroy(&hdl);
+        vddiom_set_dynamic(TCFG_LOWPOWER_VDDIOM_LEVEL);
         return false;
     }
 
@@ -597,6 +603,7 @@ void recorder_mix_stop(void)
     if (__this->recorder) {
         recorder_mix_destroy(&__this->recorder);
     }
+    vddiom_set_dynamic(TCFG_LOWPOWER_VDDIOM_LEVEL);
 }
 
 int recorder_mix_get_status(void)

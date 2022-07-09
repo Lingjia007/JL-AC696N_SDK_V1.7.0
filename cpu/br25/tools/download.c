@@ -66,6 +66,25 @@ cat text.bin data.bin data_code.bin \
 
 
 files="app.bin br25loader.bin br25loader.uart uboot.boot uboot.boot_debug uboot_no_ota.boot uboot_no_ota.boot_debug uboot_lrc.boot uboot_lrc.boot_debug ota_lrc.bin ota.bin isd_config.ini isd_download.exe fw_add.exe ufw_maker.exe"
+#if defined(TCFG_MIC_EFFECT_ENABLE)&& TCFG_MIC_EFFECT_ENABLE && (TCFG_MIC_EFFECT_SEL == MIC_EFFECT_ECHO) && TCFG_MIC_VOICE_CHANGER_ENABLE
+cp ./effect_file/mic_effect_echo_voicechanger.bin eq_cfg_hw.bin
+#elif defined(TCFG_MIC_EFFECT_ENABLE)&& TCFG_MIC_EFFECT_ENABLE && (TCFG_MIC_EFFECT_SEL == MIC_EFFECT_ECHO)
+cp ./effect_file/mic_effect_echo.bin eq_cfg_hw.bin
+#elif defined(TCFG_MIC_EFFECT_ENABLE)&& TCFG_MIC_EFFECT_ENABLE && (TCFG_MIC_EFFECT_SEL == MIC_EFFECT_MEGAPHONE)
+cp ./effect_file/mic_effect_megaphone.bin eq_cfg_hw.bin
+#elif defined(LINEIN_MODE_SOLE_EQ_EN) && LINEIN_MODE_SOLE_EQ_EN && AUDIO_VBASS_CONFIG
+cp ./effect_file/music_base_vbass_linein.bin eq_cfg_hw.bin
+#elif defined(LINEIN_MODE_SOLE_EQ_EN) && LINEIN_MODE_SOLE_EQ_EN
+cp ./effect_file/music_base_linein.bin eq_cfg_hw.bin
+#elif AUDIO_VBASS_CONFIG
+cp ./effect_file/music_base_vbass.bin eq_cfg_hw.bin
+#else
+cp ./effect_file/music_base.bin eq_cfg_hw.bin
+#endif
+
+
+
+
 
 #if(CONFIG_SPP_AND_LE_CASE_ENABLE || CONFIG_HID_CASE_ENABLE || CONFIG_MESH_CASE_ENABLE || CONFIG_GAMEBOX_CASE)
 #if RCSP_UPDATE_EN
@@ -162,6 +181,24 @@ remove_tailing_zeros -i wmao.bin -o wma.bin -mark ff
 
 %OBJDUMP% -section-headers -address-mask=0x1ffffff %ELFFILE%
 %OBJDUMP% -t %ELFFILE% >  symbol_tbl.txt
+
+#if defined(TCFG_MIC_EFFECT_ENABLE)&& TCFG_MIC_EFFECT_ENABLE && (TCFG_MIC_EFFECT_SEL == MIC_EFFECT_ECHO) && TCFG_MIC_VOICE_CHANGER_ENABLE
+copy .\effect_file\mic_effect_echo_voicechanger.bin eq_cfg_hw.bin
+#elif defined(TCFG_MIC_EFFECT_ENABLE)&& TCFG_MIC_EFFECT_ENABLE && (TCFG_MIC_EFFECT_SEL == MIC_EFFECT_ECHO)
+copy .\effect_file\mic_effect_echo.bin eq_cfg_hw.bin
+#elif defined(TCFG_MIC_EFFECT_ENABLE)&& TCFG_MIC_EFFECT_ENABLE && (TCFG_MIC_EFFECT_SEL == MIC_EFFECT_MEGAPHONE)
+copy .\effect_file\mic_effect_megaphone.bin eq_cfg_hw.bin
+#elif defined(LINEIN_MODE_SOLE_EQ_EN) && LINEIN_MODE_SOLE_EQ_EN && AUDIO_VBASS_CONFIG
+copy .\effect_file\music_base_vbass_linein.bin eq_cfg_hw.bin
+#elif defined(LINEIN_MODE_SOLE_EQ_EN) && LINEIN_MODE_SOLE_EQ_EN
+copy .\effect_file\music_base_linein.bin eq_cfg_hw.bin
+#elif  AUDIO_VBASS_CONFIG
+copy .\effect_file\music_base_vbass.bin eq_cfg_hw.bin
+#else
+copy .\effect_file\music_base.bin eq_cfg_hw.bin
+#endif
+
+
 
 copy /b text.bin+data.bin+data_code.bin+aec.bin+wav.bin+ape.bin+flac.bin+m4a.bin+amr.bin+dts.bin+fm.bin+mp3.bin+wma.bin+bank.bin app.bin
 

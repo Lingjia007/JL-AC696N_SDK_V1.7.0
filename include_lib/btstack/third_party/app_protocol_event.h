@@ -70,6 +70,9 @@ enum {
     APP_PROTOCOL_DMA_SAVE_RAND,          //库里面不直接访问VM接口，有些信息保存外面做
     APP_PROTOCOL_DMA_READ_RAND,
     APP_PROTOCOL_DMA_TWS_SNED_RAND,
+    APP_PROTOCOL_DMA_TTS_TYPE,
+    APP_PROTOCOL_DMA_SAVE_OTA_INFO,          //库里面不直接访问VM接口，有些信息保存外面做
+    APP_PROTOCOL_DMA_READ_OTA_INFO,
     APP_PROTOCOL_DMA_NOTICE_END             = DMA_HANDLER_ID + 0xFF,
 };
 //APP_PROTOCOL获取电量的类型
@@ -88,4 +91,24 @@ typedef struct _ota_frame_info_t {
     u32 frame_size;
 } ota_frame_info;
 
+//*****//
+typedef enum {
+    USER_NOTIFY_STATE_CONNECTED = 0,         /**< 手机APP与设备建立连接 */
+    USER_NOTIFY_STATE_DISCONNECTED,          /**< 手机APP与设备的连接断开 */
+    USER_NOTIFY_STATE_MOBILE_CONNECTED,      /**< 手机与设备建立BT连接（A2DP、HFP、AVRCP） */
+    USER_NOTIFY_STATE_MOBILE_DISCONNECTED,   /**< 手机与设备BT连接（A2DP、HFP、AVRCP）断开 */
+    USER_NOTIFY_STATE_SEND_PREPARE_DONE,     /**< 设备端进入可向手机发送数据的状态 */
+    USER_NOTIFY_STATE_TWS_CONNECT,           /**< TWS类设备两端连接成功 */
+    USER_NOTIFY_STATE_TWS_DISCONNECT,        /**< TWS类设备两端断开连接 */
+    USER_NOTIFY_STATE_BOX_OPEN,              /**< 盒仓开启 */
+    USER_NOTIFY_STATE_BOX_CLOSE,             /**< 盒仓关闭 */
+    USER_NOTIFY_STATE_ROLE_SWITCH_START,     /**< TWS类设备开始进入主从切换流程 */
+    USER_NOTIFY_STATE_ROLE_SWITCH_FINISH,    /**< TWS类设备主从切换完成 */
+    USER_NOTIFY_STATE_ROLE_SWITCH_REQUEST,   /**< TWS类设备向APP发起主从切换请求 */
+    USER_NOTIFY_STATE_DOUBLE_CLICK,          /**< 设备双击按键 */
+    USER_NOTIFY_STATE_KEYWORD_DETECTED,      /**< 设备语音唤醒 */
+    USER_NOTIFY_STATE_BATTERY_LEVEL_UPDATE,  /**< 通知耳机电量更新 */
+    USER_NOTIFY_STATE_ONE_CLICK,             /**< 杰理自定义，设备单击按键 */
+    USER_NOTIFY_STATE_STOP_OTA,             /**< 杰理自定义，主动停止OTA */
+} USER_NOTIFY_STATE;
 #endif

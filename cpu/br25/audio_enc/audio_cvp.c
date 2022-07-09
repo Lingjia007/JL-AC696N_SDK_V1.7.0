@@ -15,6 +15,7 @@
 #include "media/includes.h"
 #include "circular_buf.h"
 #include "clock_cfg.h"
+#include "audio_eff_default_parm.h"
 
 #define LOG_TAG_CONST       AEC_USER
 #define LOG_TAG             "[AEC_USER]"
@@ -31,7 +32,7 @@
 #define CVP_TOGGLE			1
 
 #if (TCFG_EQ_ENABLE == 1)
-#include "application/audio_eq_drc_apply.h"
+#include "media/audio_eq.h"
 #define CVP_DCCS_EN			1 /*mic去直流滤波eq*/
 #define CVP_UL_EQ_EN		1 /*mic 普通eq*/
 #else
@@ -78,7 +79,6 @@ static const u8 CONST_ANS_MODE = 1;
 #define CVP_IN_DUMP_PACKET		1
 
 extern struct adc_platform_data adc_data;
-extern u32 audio_output_nor_rate(void);
 
 static void cvp_param_dump(struct aec_s_attr *param)
 {
@@ -439,15 +439,19 @@ int audio_cvp_open(u16 sample_rate, s16 enablebit, int (*out_hdl)(s16 *data, u16
 
 #if CVP_UL_EQ_EN
     if (cvp_param->ul_eq_en) {
+        u8 mode = 2;
+        if (sample_rate == 8000) {
+            mode = 3;
+        }
         struct audio_eq_param ul_eq_param = {0};
         ul_eq_param.sr = sample_rate;
         ul_eq_param.channels = 1;
-        ul_eq_param.online_en = 1;
-        ul_eq_param.mode_en = 0;
-        ul_eq_param.remain_en = 0;
-        ul_eq_param.max_nsection = EQ_SECTION_MAX;
-        ul_eq_param.cb = aec_ul_eq_filter;
-        ul_eq_param.eq_name = aec_eq_mode;
+        ul_eq_param.max_nsection = phone_mode[mode].eq_parm.seg_num;
+        ul_eq_param.nsection = phone_mode[mode].eq_parm.seg_num;
+        ul_eq_param.seg = phone_mode[mode].eq_parm.seg;
+        ul_eq_param.global_gain = phone_mode[mode].eq_parm.global_gain;
+        ul_eq_param.cb = eq_get_filter_info;
+        ul_eq_param.eq_name = AEID_ESCO_UL_EQ;
         cvp_hdl->ul_eq = audio_dec_eq_open(&ul_eq_param);
     }
 #endif/*CVP_UL_EQ_EN*/
@@ -457,10 +461,7 @@ int audio_cvp_open(u16 sample_rate, s16 enablebit, int (*out_hdl)(s16 *data, u16
         struct audio_eq_param dccs_eq_param = {0};
         dccs_eq_param.sr = sample_rate;
         dccs_eq_param.channels = 1;
-        dccs_eq_param.online_en = 0;
-        dccs_eq_param.mode_en = 0;
-        dccs_eq_param.remain_en = 0;
-        dccs_eq_param.max_nsection = EQ_SECTION_MAX;
+        dccs_eq_param.max_nsection = 1;
         dccs_eq_param.cb = cvp_dccs_eq_filter;
         cvp_hdl->dccs_eq = audio_dec_eq_open(&dccs_eq_param);
     }

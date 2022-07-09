@@ -37,8 +37,11 @@ void clock_remove_set(u32 type)
 *****/
 
 ////  如果clock_fix 为0 就按照配置设置时钟，如果有值就固定频率
+#if (TCFG_MIC_EFFECT_ENABLE)
+#define CLOCK_FIX   192
+#else
 #define CLOCK_FIX   0
-
+#endif
 #if (TCFG_AUDIO_DAC_CONNECT_MODE == DAC_OUTPUT_FRONT_LR_REAR_LR) && TCFG_EQ_DIVIDE_ENABLE
 #define  EQ4_CLK  (24)
 #else
@@ -53,9 +56,12 @@ void clock_remove_set(u32 type)
 
 #define  MIX_SRC_CLK (24)//src
 
+
+DEFINE_SPINLOCK(clock_lock);
+
 const struct clock_type  clock_enum[] = {
 
-    { BT_IDLE_CLOCK     	, (24), "	BT_IDLE_CLOCK      " },
+    { BT_IDLE_CLOCK     	, (32), "	BT_IDLE_CLOCK      " },
 #ifndef CONFIG_SOUNDBOX_FLASH_256K
     { MUSIC_IDLE_CLOCK  	, (24), "	MUSIC_IDLE_CLOCK   " },
     { FM_IDLE_CLOCK     	, (12), "	FM_IDLE_CLOCK      " },
@@ -149,7 +155,7 @@ const struct clock_type  clock_enum[] = {
     /* { DEC_MIDI_CLK, (80),	"DEC_MIDI_CLK"   }, */
 
     { DEC_3D_CLK, (24),	"DEC_3D_CLK"   },
-    { DEC_VBASS_CLK, (8),	"DEC_VBASS_CLK"   },
+    { DEC_VBASS_CLK, (24),	"DEC_VBASS_CLK"   },
     { DEC_LOUDNES_CLK, (108),	"DEC_LOUDNES_CLK"},
 
     { DONGLE_ENC_CLK, (48), "DONGLE_ENC_CLK"  },
@@ -313,6 +319,7 @@ u32 clock_cur_cal()
 void clock_pause_play(u8 mode)
 {
     u32 idle_clk, cur_clk ;
+    spin_lock(&clock_lock);
     if (mode) {
         idle_clk = clock_idle_selet(idle_type);
         clk_set("sys", idle_clk * 1000000L);
@@ -321,24 +328,30 @@ void clock_pause_play(u8 mode)
         cur_clk = clock_cur_cal();
         clk_set("sys", cur_clk * 1000000L);
     }
+    spin_unlock(&clock_lock);
 }
 
 void clock_idle(u32 type)
 {
     u32 cur_clk;
+    spin_lock(&clock_lock);
     local_irq_disable();
     idle_type = type;
     cur_clk = clock_cur_cal();
     local_irq_enable();
     clock_ext_dump();
     clk_set("sys", cur_clk * 1000000L);
+    spin_unlock(&clock_lock);
 }
 
 //////把时钟设置加入到ext中，但是不是立刻设置时钟
 void  clock_add(u32 type)
 {
     u32 cur_clk ;
+
+    spin_lock(&clock_lock);
     u8 resoult = clock_ext_push(type);
+    spin_unlock(&clock_lock);
     if (!resoult) {
         return;
     }
@@ -348,7 +361,9 @@ void clock_remove(u32 type)
 {
     u32 cur_clk ;
 
+    spin_lock(&clock_lock);
     u8 resoult = clock_ext_pop(type);
+    spin_unlock(&clock_lock);
     if (!resoult) {
         return;
     }
@@ -357,34 +372,43 @@ void clock_remove(u32 type)
 void clock_set_cur(void)
 {
     u32 cur_clk ;
+    spin_lock(&clock_lock);
     clock_ext_dump();
     cur_clk = clock_cur_cal();
     clk_set("sys", cur_clk * 1000000L);
+    spin_unlock(&clock_lock);
 }
 
 //////把时钟设置加入到ext中，立刻设置时钟
 void clock_add_set(u32 type)
 {
     u32 cur_clk ;
+
+    spin_lock(&clock_lock);
     u8 resoult = clock_ext_push(type);
     if (!resoult) {
+        spin_unlock(&clock_lock);
         return;
     }
     clock_ext_dump();
     cur_clk = clock_cur_cal();
     clk_set("sys", cur_clk * 1000000L);
+    spin_unlock(&clock_lock);
 }
 
 void clock_remove_set(u32 type)
 {
     u32 cur_clk ;
 
+    spin_lock(&clock_lock);
     u8 resoult = clock_ext_pop(type);
     if (!resoult) {
+        spin_unlock(&clock_lock);
         return;
     }
 
     clock_ext_dump();
     cur_clk = clock_cur_cal();
     clk_set("sys", cur_clk * 1000000L);
+    spin_unlock(&clock_lock);
 }

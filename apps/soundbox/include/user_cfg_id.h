@@ -61,6 +61,10 @@
 #define     VM_ALARM_EX2                  	 41
 #define     VM_ALARM_EX3                  	 42
 #define     VM_ALARM_EX4                  	 43
+#define     VM_VIR_RTC_TIME                  44
+#define     VM_VIR_ALM_TIME                  45
+#define     VM_VIR_SUM_NSEC                  46
+#define     VM_DMA_MASTER_LIC                47
 
 #if (VM_ITEM_MAX_NUM > 128)
 

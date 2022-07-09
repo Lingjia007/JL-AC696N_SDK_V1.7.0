@@ -56,7 +56,7 @@ extern void *audio_energy_detect_open(audio_energy_detect_param *param);
 *   @param	     	能量获取配置参数
 * Return        : NULL
 ********************************************************/
-void *audio_energy_detect_modify(void *hdl_arg, audio_energy_detect_param *param);
+void audio_energy_detect_modify(void *hdl_arg, audio_energy_detect_param *param);
 
 /*******************************************************
 * Function name	: audio_energy_detect_run

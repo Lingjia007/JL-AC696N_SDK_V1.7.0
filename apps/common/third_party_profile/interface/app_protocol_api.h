@@ -17,7 +17,7 @@
 #define APP_PROTOCOL_DEMO_CODE      0
 #define APP_PROTOCOL_GMA_CODE       0
 #define APP_PROTOCOL_AMA_CODE       0
-#define APP_PROTOCOL_DMA_CODE       0
+#define APP_PROTOCOL_DMA_CODE       1
 #define APP_PROTOCOL_TME_CODE       0
 #define APP_PROTOCOL_MMA_CODE       0
 
@@ -74,5 +74,6 @@ u32 app_protocol_get_cur_handle_id();
 int app_protocol_get_version_by_id(int id);
 
 int app_protocol_reply_frame_check_result(int result);
+void app_protocal_update_tws_state_to_lib(int state);
 
 #endif

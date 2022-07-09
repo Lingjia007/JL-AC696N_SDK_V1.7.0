@@ -1,5 +1,9 @@
 
         btstack_data_start = .;
+
+#if TCFG_BLUETOOTH_BACK_MODE
+        *(.btstack_hdl_pool)
+#endif
         *(.bt_stack_data)
         *(.ble_db_data)
         *(.ble_sm_data)

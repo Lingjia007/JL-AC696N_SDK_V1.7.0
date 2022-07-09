@@ -159,14 +159,18 @@ static u16 tws_data_send_slave_to_master(u8 *buf, u16 len)
 }
 #endif
 
+#include "bt_tws.h"
+/*
+   //注意音箱在bt_tws.h也定义了一个
 enum {
     //send to sibling
     TWS_AI_A2DP_DROP_FRAME_CTL = 0,
 
     //tws sync deal
     TWS_AI_MIC_RESUME_A2DP = 0x80,
-};
+};*/
 
+#define TWS_AI_MIC_RESUME_A2DP 0x80
 static int mic_rec_tws_send_cmd(u8 cmd)
 {
     return tws_api_send_data_to_sibling(&cmd, sizeof(cmd), 0x3890AB12);

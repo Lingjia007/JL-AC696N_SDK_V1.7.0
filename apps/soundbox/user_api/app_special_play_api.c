@@ -9,11 +9,13 @@
 #include "tone_player.h"
 #include "audio_dec.h"
 #include "clock_cfg.h"
+
+
+
 #ifdef CONFIG_BOARD_AC696X_DEMO
 #include "effect_reg.h"
-
-extern void *file_eq_drc_open(u16 sample_rate, u8 ch_num);
-extern void file_eq_drc_close(struct audio_eq_drc *eq_drc);
+#include "media/effects_adj.h"
+#include "audio_effect/audio_eff_default_parm.h"
 
 /*----------------------------------------------------------------------------*/
 /**@brief   叠加播放需要添加的函数
@@ -29,35 +31,27 @@ extern void file_eq_drc_close(struct audio_eq_drc *eq_drc);
 struct tone_dec_handle *tone_dec_lev1 = NULL;
 struct tone_dec_handle *tone_dec_lev2 = NULL;
 
-struct audio_eq_drc     *record_eq_drc_lev1 = NULL;
-struct audio_eq_drc     *record_eq_drc_lev2 = NULL;
+struct audio_eq     *record_eq_lev1 = NULL;
+struct audio_eq     *record_eq_lev2 = NULL;
 ECHO_API_STRUCT 		*record_play_echo_hdl_lev1 = NULL;
 ECHO_API_STRUCT 		*record_play_echo_hdl_lev2 = NULL;
-s_pitch_hdl 			*record_play_pitch_hdl_lev1 = NULL;
-s_pitch_hdl 			*record_play_pitch_hdl_lev2 = NULL;
+voice_changer_hdl			*record_play_pitch_hdl_lev1 = NULL;
+voice_changer_hdl			*record_play_pitch_hdl_lev2 = NULL;
 
-/****************************************************************************************************************
-效果配置说明：
-1.EFFECT_PITCH_SHIFT  移频，变调不变速，init_parm.shiftv调节有效，init_parm.formant_shift调节无效
-2.EFFECT_VOICECHANGE_KIN0  变声，可以调节不同的 init_parm.shiftv  跟 init_parm.formant_shift ，调出更多的声音效果
-3.EFFECT_VOICECHANGE_KIN1  变声，同EFFECT_VOICECHANGE_KIN0类似的，但是2者由于运算的不同，会有区别。
-4.EFFECT_ROBORT 机器音效果，类似 喜马拉雅那样的
-5.EFFECT_AUTOTUNE  电音效果
-****************************************************************************************************************/
-const PITCH_SHIFT_PARM record_play_pitch_parm = {
-    .sr = 16000L,               //input  audio samplerate
-    .shiftv = 100,              //pitch rate:  <8192(pitch up), >8192(pitch down)
-    .effect_v = EFFECT_AUTOTUNE,
-    .formant_shift = 100,
-};
+//变声模式切换
+extern void audio_voice_changer_mode_switch(u32 voice_changer_name, VOICE_CHANGER_MODE voice_changer_mode);
+
 
 const ECHO_PARM_SET record_echo_parm = {
     .delay = 200,				//回声的延时时间 0-300ms
     .decayval = 50,				// 0-70%
-    .direct_sound_enable = 1,	//直达声使能  0/1
     .filt_enable = 1,			//发散滤波器使能
 };
+const EF_REVERB_FIX_PARM record_echo_fix_parm_default = {
+    .sr = 16000,		////采样率
+    .max_ms = 200,				////所需要的最大延时，影响 need_buf 大小
 
+};
 static void record_play_stream_resume(void *p)
 {
     struct audio_dec_app_hdl *app_dec = p;
@@ -74,16 +68,16 @@ void record_play_stream_handler_lev1(void *priv, int event, struct audio_dec_app
         {
             clock_add_set(REVERB_CLK);
             //打开pitch和添加处理入口
-            //record_play_pitch_hdl_lev1 = open_pitch((PITCH_SHIFT_PARM *)&record_play_pitch_parm);
+            //record_play_pitch_hdl_lev1 = audio_voice_changer_open_demo(AEID_MIC_VOICE_CHANGER, 16000);
             //entries[entry_cnt++] = &record_play_pitch_hdl_lev1->entry;
 
             //打开echo和添加处理入口
-            //record_play_echo_hdl_lev1 = open_echo((ECHO_PARM_SET *)&record_echo_parm, 16000);
+            //record_play_echo_hdl_lev1 = open_echo((ECHO_PARM_SET *)&record_echo_parm, &record_echo_fix_parm_default);
             //entries[entry_cnt++] = &record_play_echo_hdl_lev1->entry;
 
             //打开EQ和添加处理入口
-            //record_eq_drc_lev1 = file_eq_drc_open(16000, 1);
-            //entries[entry_cnt++] = &record_eq_drc_lev1->entry;
+            //record_eq_lev1 = music_eq_open(16000, 1);
+            //entries[entry_cnt++] = &record_eq_lev1->entry;
         }
         entries[entry_cnt++] = &app_dec->mix_ch.entry;
         app_dec->stream = audio_stream_open(app_dec, record_play_stream_resume);
@@ -92,21 +86,21 @@ void record_play_stream_handler_lev1(void *priv, int event, struct audio_dec_app
     }
     case AUDIO_DEC_APP_EVENT_DEC_CLOSE:
         //如果打开了pitch则删除pitch处理入口和关闭pitch
+#if defined(TCFG_MIC_VOICE_CHANGER_ENABLE) && TCFG_MIC_VOICE_CHANGER_ENABLE
         if (record_play_pitch_hdl_lev1) {
-            audio_stream_del_entry(&record_play_pitch_hdl_lev1->entry);
-            close_pitch(record_play_pitch_hdl_lev1);
+            audio_voice_changer_close_demo(record_play_pitch_hdl_lev1);
             record_play_pitch_hdl_lev1 = NULL;
         }
+#endif
         //如果打开了echo则删除echo处理入口和关闭echo
         if (record_play_echo_hdl_lev1) {
-            audio_stream_del_entry(&record_play_echo_hdl_lev1->entry);
             close_echo(record_play_echo_hdl_lev1);
             record_play_echo_hdl_lev1 = NULL;
         }
         //如果打开了EQ则删除EQ处理入口和关闭EQ
-        if (record_eq_drc_lev1) {
-            file_eq_drc_close(record_eq_drc_lev1);
-            record_eq_drc_lev1 = NULL;
+        if (record_eq_lev1) {
+            music_eq_close(record_eq_lev1);
+            record_eq_lev1 = NULL;
         }
         break;
     }
@@ -123,11 +117,11 @@ void record_play_stream_handler_lev2(void *priv, int event, struct audio_dec_app
         {
             clock_add_set(REVERB_CLK);
             //打开pitch和添加处理入口
-            //record_play_pitch_hdl_lev2 = open_pitch((PITCH_SHIFT_PARM *)&record_play_pitch_parm);
+            //record_play_pitch_hdl_lev2 = audio_voice_changer_open_demo(AEID_MIC_VOICE_CHANGER, 16000);
             //entries[entry_cnt++] = &record_play_pitch_hdl_lev2->entry;
 
             //打开echo和添加处理入口
-            //record_play_echo_hdl_lev2 = open_echo((ECHO_PARM_SET *)&record_echo_parm, 16000);
+            //record_play_echo_hdl_lev2 = open_echo((ECHO_PARM_SET *)&record_echo_parm, &record_echo_fix_parm_default);
             //entries[entry_cnt++] = &record_play_echo_hdl_lev2->entry;
 
         }
@@ -137,21 +131,21 @@ void record_play_stream_handler_lev2(void *priv, int event, struct audio_dec_app
         break;
     case AUDIO_DEC_APP_EVENT_DEC_CLOSE:
         //如果打开了pitch则删除pitch处理入口和关闭pitch
+#if defined(TCFG_MIC_VOICE_CHANGER_ENABLE) && TCFG_MIC_VOICE_CHANGER_ENABLE
         if (record_play_pitch_hdl_lev2) {
-            audio_stream_del_entry(&record_play_pitch_hdl_lev2->entry);
-            close_pitch(record_play_pitch_hdl_lev2);
+            audio_voice_changer_close_demo(record_play_pitch_hdl_lev2);
             record_play_pitch_hdl_lev2 = NULL;
         }
+#endif
         //如果打开了echo则删除echo处理入口和关闭echo
         if (record_play_echo_hdl_lev2) {
-            audio_stream_del_entry(&record_play_echo_hdl_lev2->entry);
             close_echo(record_play_echo_hdl_lev2);
             record_play_echo_hdl_lev2 = NULL;
         }
         //如果打开了EQ则删除EQ处理入口和关闭EQ
-        if (record_eq_drc_lev2) {
-            file_eq_drc_close(record_eq_drc_lev2);
-            record_eq_drc_lev2 = NULL;
+        if (record_eq_lev2) {
+            music_eq_close(record_eq_lev2);
+            record_eq_lev2 = NULL;
         }
 
         break;

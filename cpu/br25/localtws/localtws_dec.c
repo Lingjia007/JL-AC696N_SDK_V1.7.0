@@ -16,7 +16,8 @@
 #include "app_config.h"
 #include "audio_config.h"
 #include "audio_dec.h"
-#include "application/audio_eq_drc_apply.h"
+#include "media/audio_eq_drc_apply.h"
+#include "audio_effect/audio_eq_drc_demo.h"
 
 #if TCFG_DEC2TWS_ENABLE
 
@@ -37,16 +38,15 @@ struct localtws_dec_hdl {
     struct audio_stream *stream;	// 音频流
     struct localtws_decoder local_dec;	// local解码句柄
     struct audio_res_wait wait;		// 资源等待句柄
-    struct audio_eq_drc *eq_drc;    //eq drc句柄，music eq打开时，tws转发非sbc数据，才做eq
+    struct audio_eq *eq;    //eq drc句柄
+    struct audio_drc *drc;    // drc句柄
+    struct convert_data *convert;
     struct audio_mixer_ch mix_ch;	// 叠加句柄
     u32 id;					// 唯一标识符，随机值
     u32 media_value;		// localtws媒体信息
     struct audio_wireless_sync *sync;
 };
 static struct localtws_dec_hdl *localtws_dec = NULL;
-
-void *file_eq_drc_open(u16 sample_rate, u8 ch_num);
-void file_eq_drc_close(struct audio_eq_drc *eq_drc);
 
 //////////////////////////////////////////////////////////////////////////////
 //
@@ -296,7 +296,15 @@ static int localtws_dec_start()
     localtws_decoder_stream_sync_enable(&dec->local_dec, dec->sync->context, 200, is_tws_active_device);
 
     if (dec->local_dec.dec_type != AUDIO_CODING_SBC) {
-        dec->eq_drc = file_eq_drc_open(dec->local_dec.sample_rate, dec->local_dec.output_ch_num);
+#if TCFG_EQ_ENABLE && TCFG_MUSIC_MODE_EQ_ENABLE
+        dec->eq = music_eq_open(dec->local_dec.sample_rate, dec->local_dec.output_ch_num);// eq
+#if TCFG_DRC_ENABLE && TCFG_MUSIC_MODE_DRC_ENABLE
+        dec->drc = music_drc_open(dec->local_dec.sample_rate, dec->local_dec.output_ch_num);//drc
+#endif/*TCFG_MUSIC_MODE_DRC_ENABLE*/
+        if (dec->eq && dec->eq->out_32bit) {
+            dec->convert = convet_data_open(0, 512);
+        }
+#endif
     }
 
     // 数据流串联
@@ -306,8 +314,14 @@ static int localtws_dec_start()
     if (dec->sync) {
         entries[entry_cnt++] = dec->sync->entry;
     }
-    if (dec->eq_drc) {
-        entries[entry_cnt++] = &dec->eq_drc->entry;
+    if (dec->eq) {
+        entries[entry_cnt++] = &dec->eq->entry;
+        if (dec->drc) {
+            entries[entry_cnt++] = &dec->drc->entry;
+        }
+        if (dec->convert) {
+            entries[entry_cnt++] = &dec->convert->entry;
+        }
     }
     if (dec->sync) {
         entries[entry_cnt++] = dec->sync->resample_entry;
@@ -336,7 +350,14 @@ static int localtws_dec_start()
 
 __err3:
     dec->local_dec.status = 0;
-    file_eq_drc_close(dec->eq_drc);
+#if TCFG_EQ_ENABLE &&TCFG_BT_MUSIC_EQ_ENABLE
+    music_eq_close(dec->eq);
+#if TCFG_DRC_ENABLE && TCFG_BT_MUSIC_DRC_ENABLE
+    music_drc_close(dec->drc);
+#endif
+    convet_data_close(dec->convert);
+#endif
+
     audio_mixer_ch_close(&dec->mix_ch);
     if (dec->stream) {
         audio_stream_close(dec->stream);
@@ -358,7 +379,14 @@ static void localtws_dec_res_put(struct localtws_dec_hdl *dec)
     g_localtws.drop_frame_start = 1;
     dec->local_dec.status = 0;
     localtws_decoder_close(&dec->local_dec);
-    file_eq_drc_close(dec->eq_drc);
+#if TCFG_EQ_ENABLE &&TCFG_BT_MUSIC_EQ_ENABLE
+    music_eq_close(dec->eq);
+#if TCFG_DRC_ENABLE && TCFG_BT_MUSIC_DRC_ENABLE
+    music_drc_close(dec->drc);
+#endif
+    convet_data_close(dec->convert);
+#endif
+
     if (dec->sync) {
         audio_localtws_sync_close(dec->sync);
         dec->sync = NULL;
@@ -526,7 +554,14 @@ int localtws_dec_close(u8 drop_frame_start)
     if (localtws_dec->local_dec.status) {
         localtws_dec->local_dec.status = 0;
         localtws_decoder_close(&localtws_dec->local_dec);
-        file_eq_drc_close(localtws_dec->eq_drc);
+#if TCFG_EQ_ENABLE &&TCFG_BT_MUSIC_EQ_ENABLE
+        music_eq_close(localtws_dec->eq);
+#if TCFG_DRC_ENABLE && TCFG_BT_MUSIC_DRC_ENABLE
+        music_drc_close(localtws_dec->drc);
+#endif
+        convet_data_close(localtws_dec->convert);
+#endif
+
         audio_mixer_ch_close(&localtws_dec->mix_ch);
         if (localtws_dec->sync) {
             audio_localtws_sync_close(localtws_dec->sync);

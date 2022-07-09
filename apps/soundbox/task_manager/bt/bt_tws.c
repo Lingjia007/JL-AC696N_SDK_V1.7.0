@@ -3028,6 +3028,24 @@ int tws_host_get_local_role()
 }
 #endif
 
+#if CONFIG_TWS_COMMON_ADDR_SELECT == CONFIG_TWS_COMMON_ADDR_USED_LEFT
+void tws_host_get_common_addr(u8 *local_addr, u8 *remote_addr, u8 *common_addr, char channel)
+{
+    u8 addr[6], addr_temp[6];
+
+    if (channel == 'L') {
+        memcpy(common_addr, bt_get_mac_addr(), 6);
+    } else {
+        addr[0] = remote_addr[5];
+        addr[1] = remote_addr[4];
+        addr[2] = remote_addr[3];
+        addr[3] = remote_addr[2];
+        addr[4] = remote_addr[1];
+        addr[5] = remote_addr[0];
+        memcpy(common_addr, addr, 6);
+    }
+}
+#endif
 
 /*----------------------------------------------------------------------------*/
 /**@brief    蓝牙tws tws事件状态处理函数

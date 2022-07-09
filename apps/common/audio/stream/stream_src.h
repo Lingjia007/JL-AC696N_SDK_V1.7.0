@@ -9,6 +9,8 @@ struct __stream_src {
     int out_points;
     int out_total;
     u8 src_always;
+    u8 channel;
+    u8 data_sync;
     u16 target_sr;
     struct audio_src_handle   *src_hdl;
     struct audio_stream_entry entry;

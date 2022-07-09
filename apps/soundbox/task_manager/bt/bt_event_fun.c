@@ -1772,6 +1772,14 @@ void bt_status_sco_change(struct bt_event *bt)
         mic_capless_feedback_toggle(0);
 #endif
 
+#if  CALLING_MIC_EFFECT_DISABLE
+        if (mic_effect_get_status()) {
+            mic_effect_stop();
+        }
+        audio_adc_set_irq_point_unit(256);
+        set_fixed_dac_output_rate16K(1);
+
+#endif
 #if PHONE_CALL_USE_LDO15
         if ((get_chip_version() & 0xff) <= 0x04) { //F版芯片以下的，通话需要使用LDO模式
             power_set_mode(PWR_LDO15);
@@ -1817,6 +1825,12 @@ void bt_status_sco_change(struct bt_event *bt)
         bt_user_priv_var.phone_call_dec_begin = 0;
         __this->esco_dump_packet = ESCO_DUMP_PACKET_CALL;
         esco_dec_close();
+#if  CALLING_MIC_EFFECT_DISABLE
+        audio_adc_set_irq_point_unit(0);
+        set_fixed_dac_output_rate16K(0);
+#endif // CALLING_MIC_EFFECT_DISABLE
+
+
 #if (RECORDER_MIX_EN)
         recorder_mix_call_status_change(0);
 #endif/*RECORDER_MIX_EN*/

@@ -4,6 +4,7 @@
 
 #include "system/includes.h"
 #include "media/audio_stream.h"
+#if 0
 #include "application/eq_config.h"
 
 #define DECREASE_MEM  1  //减少输出buf占用
@@ -128,4 +129,5 @@ struct audio_drc *audio_dec_drc_open(struct audio_drc_param *parm);
 */
 /*----------------------------------------------------------------------------*/
 void audio_dec_drc_close(struct audio_drc *drc);
+#endif
 #endif

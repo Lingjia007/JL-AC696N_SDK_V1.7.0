@@ -1,6 +1,7 @@
 
         media_bss_start = .;
         . = ALIGN(4);
+        *(.jlsp_bss)
 		*(.aec_bss)
 		*(.res_bss)
 		*(.ns_bss)
@@ -14,6 +15,7 @@
 		/* *(.cvsd_bss) */
 		*(.g729_bss)
 		*(.g726_bss)
+		*(.f2a_dec_bss)
 		*(.wtg_dec_bss)
 		*(.wtgv2_bss)
 		*(.wtgv2dec_bss)
@@ -63,6 +65,10 @@
 		*(.audio_dec_app_sync_bss)
 		*(.audio_dig_vol_bss)
 		*(.audio_echo_reverb_bss)
+		*(.echo_cal_bss)
+		*(.reverb_cal_bss)
+		*(.reverb0_bss)
+		*(.platereverb_bss)
 		*(.audio_echo_src_bss)
 		*(.audio_energy_detect_bss)
 		*(.audio_eq_bss)
@@ -70,6 +76,7 @@
 		*(.audio_eq_drc_apply_bss)
 		*(.audio_equalloudness_bss)
 		*(.audio_howling_bss)
+		*(.howlings_phf_bss)
 		*(.audio_noisegate_bss)
 		*(.audio_output_dac_bss)
 		*(.audio_pemafrow_bss)
@@ -117,6 +124,17 @@
 		*(.mic_cap_bss)
 		*(.sbc_hwaccel_bss)
 		*(.resample_fastcal_bss)
+		*(.lfwordana_bss)
+	    *(.sur_LRDRIFT2_cal_bss)
+	    *(.sur_ROTATE_cal_bss)
+	    *(.sur_TYPE0_cal_bss)
+	    *(.sur_TYPE1_cal_bss)
+        *(.sur_LRDRIFT_cal_bss)
+
+
+
+
+
         media_bss_end = .;
 
 

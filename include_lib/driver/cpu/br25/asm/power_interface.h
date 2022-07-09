@@ -96,7 +96,10 @@ struct low_power_param {
 
     u32 osc_delay_us;
     u8  virtual_rtc;
-    u16 virtual_rtc_interval;
+
+    u32 vir_rtc_trim_time;
+    u8 user_nv_timer_en;
+    u16 nv_timer_interval;
 
     u8 rtc_clk;
 };

@@ -1,6 +1,12 @@
 
         media_text_start = .;
 
+		. = ALIGN(4);
+        *(.dns_16k_data)
+        *(.dns_8k_data)
+		*(.jlsp_const)
+		*(.jlsp_code)
+
 		*(.aec_code)
 		*(.aec_const)
 		*(.der_code)
@@ -9,7 +15,6 @@
 		*(.nlp_const)
 		*(.qmf_code)
 		*(.qmf_const)
-        	*(.bark_const)
 		*(.bt_audioplc_sparse_code)
 		*(.bt_audioplc_code)
 		*(.bt_audioplc_const)
@@ -22,10 +27,11 @@
 		*(.ns_code)
 		*(.ns_const)
 		*(.opcore_maskrom)
+        *(.bark_const)
 
 		. = ALIGN(4);
-#if (!TCFG_CODE_RUN_RAM_FM_MODE)
         *(.pcm_code)
+#if (!TCFG_CODE_RUN_RAM_FM_MODE)
         *(.pcm_const)
 #endif /*(!TCFG_CODE_RUN_RAM_FM_MODE)*/
 		/* *(.cvsd_code) */
@@ -34,6 +40,10 @@
 		*(.g729_const)
 		*(.g726_code)
 		*(.g726_const)
+
+		*(.f2a_dec_code)
+		*(.f2a_dec_const)
+		*(.f2a_dec_sparse_code)
 
 		*(.wtg_dec_code)
 		*(.wtg_dec_const)
@@ -217,22 +227,64 @@
 		*(.audio_dig_vol_const)
 		*(.audio_echo_reverb_code)
 		*(.audio_echo_reverb_const)
+		*(.echo_cal_code)
+		*(.echo_cal_const)
+#if (AUDIO_EFFECTS_REVERB_AT_RAM == 0)
+		*(.platereverb_code)
+		*(.platereverb_const)
+#endif/*AUDIO_EFFECTS_REVERB_AT_RAM*/
+		*(.reverb0_code)
+		*(.reverb0_const)
+		*(.reverb_cal_sparse_code)
 		*(.audio_echo_src_code)
 		*(.audio_echo_src_const)
 		*(.audio_energy_detect_code)
 		*(.audio_energy_detect_const)
 		*(.audio_eq_code)
 		*(.audio_eq_const)
+		*(.eq_run_code)
+#if (AUDIO_EFFECTS_EQ_AT_RAM == 0)
+		*(.hw_eq_code)
+		*(.hw_eq_const)
+#endif/*AUDIO_EFFECTS_EQ_AT_RAM*/
 		*(.audio_drc_code)
 		*(.audio_drc_const)
+		*(.drc_run_code)
+		*(.sw_drc_code)
+		*(.drc_code)
+#if (AUDIO_EFFECTS_DRC_AT_RAM == 0)
+		*(.sw_drc_const)
+		*(.drc_const)
+#endif/*AUDIO_EFFECTS_DRC_AT_RAM*/
+		*(.crossOver_code)
+		*(.crossOver_const)
 		*(.audio_eq_drc_apply_code)
 		*(.audio_eq_drc_apply_const)
 		*(.audio_equalloudness_code)
 		*(.audio_equalloudness_const)
 		*(.audio_howling_code)
 		*(.audio_howling_const)
+		*(.howlings_phf_sparse_code)
+#if (AUDIO_EFFECTS_AFC_AT_RAM == 0)
+	    *(.howlings_phf_code)
+		*(.howlings_phf_const)
+		/*AFC_Lib_陷波*/
+		*(.notchhowling_code)
+		*(.notchhowling_const)
+		*(.notchhowling_sparse_code)
+		*(.notchhowling_sparse_const)
+#endif/*AUDIO_EFFECTS_AFC_AT_RAM*/
+
+#if (AUDIO_EFFECTS_NOISEGATE_AT_RAM == 0)
 		*(.audio_noisegate_code)
 		*(.audio_noisegate_const)
+		/*Lib_NoiseGate*/
+		*(.noisegate_code)
+		*(.noisegate_const)
+		*(.noisegate_sparse_code)
+		*(.noisegate_sparse_const)
+#endif/*AUDIO_EFFECTS_NOISEGATE_AT_RAM*/
+
 		*(.audio_output_dac_code)
 		*(.audio_output_dac_const)
 		*(.audio_pemafrow_code)
@@ -241,14 +293,34 @@
 		*(.audio_pitch_const)
 		*(.audio_pitchspeed_code)
 		*(.audio_pitchspeed_const)
+
+#if (AUDIO_EFFECTS_SURROUND_AT_RAM == 0)
 		*(.audio_surround_code)
 		*(.audio_surround_const)
-		*(.audio_vbass_code)
-		*(.audio_vbass_const)
+		*(.sur_cal_common_code)
+        *(.sur_TYPE0_cal_code)
+	    *(.sur_TYPE1_cal_code)
+		*(.sur_TYPE0_cal_const)
+	    *(.sur_TYPE1_cal_const)
+#endif
+		*(.sur_LRDRIFT2_cal_code)
+		*(.sur_LRDRIFT2_cal_const)
+	    *(.sur_ROTATE_cal_code)
+	    *(.sur_ROTATE_cal_const)
+        *(.sur_LRDRIFT_cal_code)
+        *(.sur_LRDRIFT_cal_const)
+		
+
+	    *(.sur_cal_sparse_code)
+
+		
 		*(.audio_vocal_remove_code)
 		*(.audio_vocal_remove_const)
+
+#if (AUDIO_EFFECTS_VOCAL_TRACK_AT_RAM == 0)
 		*(.audio_vocal_tract_synthesis_code)
 		*(.audio_vocal_tract_synthesis_const)
+#endif
 		*(.eq_config_code)
 		*(.eq_config_const)
 		*(.eq_config_protocol_code)
@@ -267,8 +339,8 @@
 		*(.audio_dec_esco_const)
 		*(.audio_dec_file_code)
 		*(.audio_dec_file_const)
-#if (!TCFG_CODE_RUN_RAM_FM_MODE)
 		*(.audio_dec_pcm_code)
+#if (!TCFG_CODE_RUN_RAM_FM_MODE)
 		*(.audio_dec_pcm_const)
 #endif /*(!TCFG_CODE_RUN_RAM_FM_MODE)*/
 		*(.audio_resample_code)
@@ -277,8 +349,7 @@
 		*(.audio_splicing_const)
 		*(.channel_switch_code)
 		*(.channel_switch_const)
-		*(.sw_drc_code)
-		*(.sw_drc_const)
+		
 		*(.aptx_decoder_code)
 		*(.aptx_decoder_const)
 		*(.ldac_decoder_code)
@@ -293,8 +364,8 @@
 		*(.prevent_task_fill_const)
 		*(.audio_cfifo_code)
 		*(.audio_cfifo_const)
-#if (!TCFG_CODE_RUN_RAM_FM_MODE)
 		*(.audio_track_code)
+#if (!TCFG_CODE_RUN_RAM_FM_MODE)
 		*(.audio_track_const)
 #endif /*(!TCFG_CODE_RUN_RAM_FM_MODE)*/
 		*(.audio_adc_code)
@@ -319,8 +390,7 @@
 		*(.effectrs_sync_const)
 		*(.eq_design_code)
 		*(.eq_design_const)
-		*(.hw_eq_code)
-		*(.hw_eq_const)
+		
 		*(.iic_code)
 		*(.iic_const)
 		*(.mic_cap_code)
@@ -364,8 +434,7 @@
     	    *(.media.*.text)
 
 		. = ALIGN(4);
-		*(.crossOver_code)
-		*(.crossOver_const)
+		
 		*(.bt_crossOver_const)
 		*(.bt_crossOver_code)
 		. = ALIGN(4);
@@ -380,6 +449,8 @@
 		*(.limiter_const)
 		*(.bt_limiter_const)
 		*(.bt_limiter_code)
+		*(.drc_sparse_code)
+		*(.drc_sparse_const)
 		. = ALIGN(4);
 		*(.lib_pitchshift_code)
 		*(.lib_pitchshift_const)
@@ -389,7 +460,9 @@
 		. = ALIGN(4);
 		*(.reverb_cal_sparse_code)
         . = ALIGN(4);
+#if AUDIO_EFFECTS_DVOL_AT_RAM == 0
 		*(.dvol_ram_code)
+#endif
         . = ALIGN(4);
 		*(.reverb_cal_const)
         . = ALIGN(4);
@@ -397,7 +470,7 @@
         . = ALIGN(4);
 	
 		/* 把下面的段放入ram中，能加速数据流处理 */
-#if (!TCFG_CODE_RUN_RAM_FM_MODE)
+/* #if (!TCFG_CODE_RUN_RAM_FM_MODE) */
 		*(.stream_code_nor_run)			// 数据流普通输出处理
 		*(.mixer_code_nor_run)			// mixer数据流直通输出
 		*(.audio_codec_code)			// 解码任务流程
@@ -406,7 +479,7 @@
 		*(.src_base_code_nor_run)		// src_base运行处理
 		*(.audio_dac_code_nor_run)		// audio_dac普通输出运行处理
 		*(.audio_cfifo_code_nor_run)	// audio_cfifo普通运行处理
-#endif /*(!TCFG_CODE_RUN_RAM_FM_MODE)*/
+/* #endif /*(!TCFG_CODE_RUN_RAM_FM_MODE)*/ */
 
 		*(.stream_code_copy_run)		// 数据流分支输出处理
 		*(.mixer_code_out_run)			// mixer数据流叠加后输出
@@ -419,6 +492,51 @@
 		*(.resample_fastcal_code)
 		*(.resample_fastcal_sparse_code)
 
+		*(.dynamic_eq_code)
+		*(.dynamic_eq_const)
+	    *(.dynamic_eq_detect_code)
+		*(.dynamic_eq_detect_const)
+
+		*(.dynamic_eq_sparse_code)
+		*(.dynamic_eq_sparse_const)
+	    *(.dynamic_eq_detect_sparse_code)
+		*(.dynamic_eq_detect_sparse_const)
+
+#if (AUDIO_EFFECTS_MIC_EFFECT_AT_RAM == 0)
+		*(.audio_mic_effect_const)
+		*(.audio_mic_effect_code)
+#endif/*AUDIO_EFFECTS_MIC_EFFECT_AT_RAM*/
+#if (AUDIO_EFFECTS_MIC_STREAM_AT_RAM == 0)
+		*(.audio_mic_stream_const)
+		*(.audio_mic_stream_code)
+#endif/*AUDIO_EFFECTS_MIC_STREAM_AT_RAM*/
+#if (AUDIO_EFFECTS_DEBUG_AT_RAM == 0)
+		*(.audio_effect_adj_const)
+		*(.audio_effect_adj_code)
+#endif/*AUDIO_EFFECTS_DEBUG_AT_RAM*/
+
+        *(.pitchshifter_code)
+	    *(.pitchshifter_const)
+        *(.pitchshifter_sparse_code)
+#if (AUDIO_EFFECTS_VBASS_AT_RAM == 0)
+     	*(.vbss_cost)
+		*(.audio_vbass_const)
+#endif
+     	*(.vbss_code)
+		*(.audio_vbass_code)
+
+     	*(.vbss_sparse_code)
+        *(.vbss_sparse_const)
+	
+		*(.flac_dec_sparse_code)
+		*(.flac_dec_sparse_const)
+		*(.flac_dec_code)
+		*(.flac_dec_const)
+		*(.flac_dec_data)
+		*(.flac_data)
+		*(.flac_const)
+		*(.flac_code)
+	
         . = ALIGN(4);
 
     	media_code_end = .;

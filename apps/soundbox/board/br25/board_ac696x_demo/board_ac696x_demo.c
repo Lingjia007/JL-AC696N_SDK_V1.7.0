@@ -753,10 +753,14 @@ const struct low_power_param power_param = {
     .vddiom_lev     = TCFG_LOWPOWER_VDDIOM_LEVEL,          //强VDDIO等级,可选：2.0V  2.2V  2.4V  2.6V  2.8V  3.0V  3.2V  3.6V
     .vddiow_lev     = TCFG_LOWPOWER_VDDIOW_LEVEL,          //弱VDDIO等级,可选：2.1V  2.4V  2.8V  3.2V
 	.osc_type       = OSC_TYPE_BT_OSC ,
+	/* .osc_type       = OSC_TYPE_LRC , */
 #if TCFG_USE_VIRTUAL_RTC
-	.virtual_rtc  = 1,
-    .virtual_rtc_interval = 500,                           //ms,虚拟时钟起中断间隔
+	.virtual_rtc    = 1,
+	.vir_rtc_trim_time  = 0,							   //单位:秒(s)
+#else
+    .user_nv_timer_en  = 0,
 #endif
+    .nv_timer_interval = 500,                           //ms,lp_timer中断间隔
 };
 
 

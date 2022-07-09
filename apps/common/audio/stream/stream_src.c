@@ -12,20 +12,30 @@ static int stream_src_output_handler(void *hdl, void *buf, int len)
     if (!stream) {
         return 0;
     }
-
+#if 0
     if (stream->out_buf) {
         if (stream->out_points < stream->out_total) {
             return 0;
         } else {
             stream->out_buf = NULL;
-            return len;
+            return stream->out_total * 2;
         }
     }
 
     stream->out_buf = buf;
     stream->out_points = 0;
     stream->out_total = len / 2;
-    return 0;
+#endif
+
+    struct audio_data_frame frame = {0};
+    frame.channel = stream->channel;
+    frame.sample_rate = stream->target_sr;
+    frame.data_sync = stream->data_sync;
+    frame.data_len = len;
+    frame.data = buf;
+    int tlen = stream->out_points * 2;
+    audio_stream_run(&stream->entry, &frame);
+    return (stream->out_points * 2 - tlen);
 }
 
 
@@ -57,6 +67,7 @@ static void stream_src_check(struct __stream_src *stream, u16 sr, u8 ch_num)
     if (stream->src_hdl == NULL) {
         stream->src_hdl = zalloc(sizeof(struct audio_src_handle));
         ASSERT(stream->src_hdl);
+        stream->channel = ch_num;
         audio_hw_src_open(stream->src_hdl, ch_num, SRC_TYPE_RESAMPLE);
         audio_hw_src_set_rate(stream->src_hdl, sr, stream->target_sr);
         audio_src_set_output_handler(stream->src_hdl, stream, stream_src_output_handler);
@@ -75,6 +86,7 @@ static int stream_src_data_handler(struct audio_stream_entry *entry,
     if (in->data_len) {
         out->no_subsequent = 1;
     }
+#if 0
     //输出剩余数据
     if (stream->out_buf && (stream->out_points < stream->out_total)) {
         struct audio_data_frame frame;
@@ -96,14 +108,15 @@ static int stream_src_data_handler(struct audio_stream_entry *entry,
     } else {
         //printf("=========\n");
     }
-
+#endif
+    stream->data_sync = in->data_sync;
     //同步检查
     stream_src_check(stream, in->sample_rate, in->channel);
 
     int len = 0;
     u8 cnt = 0;
     len = stream_src_run(stream, in->data, in->data_len);
-
+#if 0
     if (stream->out_buf && (stream->out_points < stream->out_total)) {
         struct audio_data_frame frame;
         memset(&frame, 0, sizeof(frame));
@@ -128,7 +141,7 @@ static int stream_src_data_handler(struct audio_stream_entry *entry,
         out->data_len = 0;
         //printf("^^^^^^^^^^/n");
     }
-
+#endif
     return len;
 }
 

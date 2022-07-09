@@ -57,6 +57,7 @@ int recorder_userdata_to_enc(s16 *data, int len);
 int audio_encoder_task_open(void);
 void audio_encoder_task_close(void);
 
+void audio_adc_set_irq_point_unit(u16 point_unit);
 int audio_mic_open(struct adc_mic_ch *mic, u16 sample_rate, u8 gain);
 void audio_mic_add_output(struct audio_adc_output_hdl *output);
 void audio_mic_start(struct adc_mic_ch *mic);
@@ -67,4 +68,5 @@ void audio_mic_set_gain(struct adc_mic_ch *mic, u8 gain);
 #include "audio_enc_recoder.h"
 #include "audio_recorder_mix.h"
 
+#define REVERB_LADC_IRQ_POINTS (256)//(160)//(176)//(184)//(192)//(224)//(256)
 #endif/*_AUDIO_ENC_H_*/

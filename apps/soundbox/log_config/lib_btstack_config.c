@@ -61,3 +61,9 @@ const int config_le_gatt_client_num = 1;   //支持client角色个数
 #endif
 
 
+#if TCFG_USER_TWS_ENABLE
+const int config_btstask_use_malloc =  0;
+#else
+const int config_btstask_use_malloc =  0;
+#endif
+

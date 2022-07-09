@@ -41,21 +41,7 @@ static struct usb_request_block urb;
 u8 get_async_mode(void)
 {
     u8 mode = BULK_ASYNC_MODE_EXIT ;
-#if UDISK_READ_512_ASYNC_ENABLE
-    local_irq_disable();
-    mode = urb.async_mode;
-    local_irq_enable();
-#endif
     return mode;
-
-}
-void set_async_mode(u8 mode)
-{
-#if UDISK_READ_512_ASYNC_ENABLE
-    local_irq_disable();
-    urb.async_mode = mode;
-    local_irq_enable();
-#endif
 }
 static void usb_bulk_rx_isr(struct usb_host_device *host_dev, u32 ep)
 {
@@ -140,7 +126,6 @@ s32 usb_bulk_receive_async_no_wait(struct device *device, u8 host_ep, u16 rxmaxp
     struct usb_host_device *host_dev = device_to_usbdev(device);
     const usb_dev usb_id = host_device2id(host_dev);
 
-    set_async_mode(BULK_ASYNC_MODE_SEM_PEND);
     urb.ptr = pBuf;
     urb.len = len;
     urb.target_ep = target_ep;

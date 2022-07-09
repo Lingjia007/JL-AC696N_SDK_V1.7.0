@@ -1513,5 +1513,50 @@ int music_player_lrc_analy_start()
 }
 
 
+/* --------------------------------------------------------------------------*/
+/**
+ * @brief 在TCFG_KEEP_CARD_AT_ACTIVE_STATUS为0时，可通过该函数使SD卡在特定情况
+ *        不进入idle模式
+ *
+ * @param en:sd空闲时，en为0允许进idle，en为1不允许进idle
+ *
+ * @return ret:ret小于0为操作失败
+ */
+/* ----------------------------------------------------------------------------*/
+int sd_active_status_control(u8 en)
+{
+    int ret = -1;
+#if TCFG_SD_ACTIVE_STATUS_CTL_EN
+    struct __dev *dev;
+    dev = dev_manager_find_active(1);
+    if (dev != NULL) {
+        if ((strcmp(dev_manager_get_logo(dev), "sd0") == 0) || (strcmp(dev_manager_get_logo(dev), "sd1") == 0)) {
+            struct imount *mount_hdl = dev_manager_get_mount_hdl(dev);
+            //sd空闲时，en为0进idle，en为1不允许进idle
+            ret = dev_ioctl(mount_hdl->dev.fd, IOCTL_SET_ACTIVE_STATUS, en);
+            /* printf("%s %d, en:%d, ret:%d\n",__FUNCTION__,__LINE__,en,ret); */
+        }
+    }
+#endif
+    return ret;
+}
+
+void sd_active_ctl_by_coding_type(u8 en)
+{
+#if TCFG_SD_ACTIVE_STATUS_CTL_EN
+    struct file_decoder *file_dec = file_dec_get_file_decoder_hdl();
+    if (file_dec) {
+        int file_dec_coding_type = file_decoder_get_decoder_type(file_dec);
+        int bit_rate = audio_decoder_get_bit_rate(&file_dec->decoder);
+        if (file_dec_coding_type >= 0) {
+            if ((file_dec_coding_type != AUDIO_CODING_MP3) || (bit_rate >= 1000)) {
+                /* printf("%s %d, coding_type:0x%x, bit_rate:%d\n",__FUNCTION__,__LINE__,file_dec_coding_type,bit_rate); */
+                sd_active_status_control(1);
+            }
+        }
+    }
+#endif
+}
+
 
 

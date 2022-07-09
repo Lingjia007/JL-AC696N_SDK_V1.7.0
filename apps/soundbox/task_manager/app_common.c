@@ -80,7 +80,6 @@ static void input_number_deal(u32 num)
     UI_SHOW_MENU(MENU_FILENUM, 4 * 1000, input_number, NULL);
 }
 
-
 int app_common_key_msg_deal(struct sys_event *event)
 {
     int ret = false;
@@ -463,20 +462,22 @@ static void app_common_device_event_handler(struct sys_event *event)
 
             //PC 不响应因为设备上线引发的模式切换
 #if TWFG_APP_POWERON_IGNORE_DEV
-            if ((timer_get_ms() - app_var.start_time) > TWFG_APP_POWERON_IGNORE_DEV)
+            if ((timer_get_ms() - app_var.start_time) <= TWFG_APP_POWERON_IGNORE_DEV) {
+                vddiom_set_dynamic(TCFG_LOWPOWER_VDDIOM_LEVEL);
+                return;
+            }
 #endif//TWFG_APP_POWERON_IGNORE_DEV
-            {
+
 #if (TCFG_CHARGE_ENABLE && (!TCFG_CHARGE_POWERON_ENABLE))
-                extern u8 get_charge_online_flag(void);
-                if (get_charge_online_flag()) {
+            extern u8 get_charge_online_flag(void);
+            if (get_charge_online_flag()) {
 
-                } else
+            } else
 #endif
-                {
+            {
 
-                    printf(">>>>>>>>>>>>>%s %d \n", __FUNCTION__, __LINE__);
-                    app_task_switch_to(app);
-                }
+                printf(">>>>>>>>>>>>>%s %d \n", __FUNCTION__, __LINE__);
+                app_task_switch_to(app);
             }
         }
     }

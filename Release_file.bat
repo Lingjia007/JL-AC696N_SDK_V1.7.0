@@ -11,7 +11,7 @@ set "Project=YY-XX"
 @REM 主控
 set "IC=AC696X"
 @REM SDK版本
-set "SDK_VERSION=1.6.0"
+set "SDK_VERSION=1.7.0"
 @REM 发布文件目录
 set "RELEASE_PATH=release"
 @REM 打包源

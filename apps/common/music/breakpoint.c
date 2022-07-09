@@ -54,6 +54,7 @@ bool breakpoint_vm_read(struct __breakpoint *bp, char *logo)
         return false;
     } else {
     }
+    bp->dbp.data_len = BREAKPOINT_DATA_LEN;
     return true;
 }
 

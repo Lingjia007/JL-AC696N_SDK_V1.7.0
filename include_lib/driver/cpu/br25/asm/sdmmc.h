@@ -12,7 +12,7 @@ struct sdmmc_platform_data {
     u8 detect_mode;
     u8 detect_io;
     u8 detect_io_level;
-    u8 detect_time_interval;
+    u32 detect_time_interval;
     u32 detect_timeout;
     u32 speed;
     volatile u16 *sfr;

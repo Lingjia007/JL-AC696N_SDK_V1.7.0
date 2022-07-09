@@ -143,6 +143,7 @@ void linein_sample_set_resume_handler(void *priv, void (*resume)(void))
     }
 }
 
+AT(.fm_data_code)
 void fm_inside_output_handler(void *priv, s16 *data, int len)
 {
     struct linein_sample_hdl *linein = (struct linein_sample_hdl *)priv;
@@ -493,6 +494,7 @@ void recorder_encode_stop(void)
         free(rec_hdl);
         rec_hdl = NULL;
         local_irq_enable();
+        vddiom_set_dynamic(TCFG_LOWPOWER_VDDIOM_LEVEL);
 
     }
 }
@@ -577,6 +579,7 @@ int recorder_encode_start(struct record_file_fmt *f)
     u32 cut_tail_size = 0;
     struct record_hdl *rec = NULL;
 
+    vddiom_set_dynamic(TCFG_VDDIO_DEV_ACCESS_LEVEL);
     memcpy((u8 *)&fmt, (u8 *)f, sizeof(struct record_file_fmt));
     if ((fmt.coding_type == AUDIO_CODING_WAV) || fmt.coding_type == AUDIO_CODING_G726) {
         fmt.bit_rate    = RECORD_PLAYER_DEFULT_ADPCM_BLOCKSIZE;
@@ -606,6 +609,7 @@ int recorder_encode_start(struct record_file_fmt *f)
 
     u8 *buf = zalloc(size);
     if (!buf) {
+        vddiom_set_dynamic(TCFG_LOWPOWER_VDDIOM_LEVEL);
         return -1;
     }
     rec = (struct record_hdl *)(buf + offset);
@@ -615,6 +619,7 @@ int recorder_encode_start(struct record_file_fmt *f)
     rec->dev = dev_manager_find_spec(fmt.dev, 0);
     if (rec->dev == NULL) {
         free(rec);
+        vddiom_set_dynamic(TCFG_LOWPOWER_VDDIOM_LEVEL);
         return -1;
     }
 
@@ -626,6 +631,7 @@ int recorder_encode_start(struct record_file_fmt *f)
     if (!rec->file) {
         free(rec);
         recorder_encode_clock_remove(fmt.coding_type);
+        vddiom_set_dynamic(TCFG_LOWPOWER_VDDIOM_LEVEL);
         return -1;
     }
 

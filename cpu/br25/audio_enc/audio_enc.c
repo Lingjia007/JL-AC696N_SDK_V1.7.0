@@ -395,34 +395,37 @@ int esco_enc_open(u32 coding_type, u8 frame_len)
     iis_mic_sw_src_init();
     audio_iis_input_start(TCFG_IIS_INPUT_PORT, TCFG_IIS_INPUT_DATAPORT_SEL, iis_mic_output_handler);
 #else // TCFG_IIS_INPUT_EN
-#if 0
-    audio_adc_mic_open(&esco_enc->mic_ch, AUDIO_ADC_MIC_CH, &adc_hdl);
-    audio_adc_mic_set_sample_rate(&esco_enc->mic_ch, fmt.sample_rate);
-    audio_adc_mic_set_gain(&esco_enc->mic_ch, app_var.aec_mic_gain);
-    audio_adc_mic_set_buffs(&esco_enc->mic_ch, esco_enc->adc_buf,
-                            ESCO_ADC_IRQ_POINTS * 2, ESCO_ADC_BUF_NUM);
-    esco_enc->adc_output.handler = adc_mic_output_handler;
-    audio_adc_add_output_handler(&adc_hdl, &esco_enc->adc_output);
-
-    audio_adc_mic_start(&esco_enc->mic_ch);
-#else
 
 #if	TCFG_MIC_EFFECT_ENABLE
+#if CALLING_MIC_EFFECT_DISABLE
+    if (get_t_fixed_dac_output_rate16k()) {
+        esco_enc->adc_output.handler = adc_mic_output_handler;
+        audio_mic_open(&esco_enc->mic_ch, fmt.sample_rate, app_var.aec_mic_gain);
+    } else {
+        if (fmt.sample_rate != MIC_EFFECT_SAMPLERATE) {
+            mic_sw_src_init(fmt.sample_rate);
+            esco_enc->adc_output.handler = adc_mic_output_handler_downsr;
+        } else {
+            esco_enc->adc_output.handler = adc_mic_output_handler;
+        }
+        audio_mic_open(&esco_enc->mic_ch, MIC_EFFECT_SAMPLERATE, app_var.aec_mic_gain);
+    }
+#else
     if (fmt.sample_rate != MIC_EFFECT_SAMPLERATE) {
-        /* esco_enc->mic_sw_src_api = get_rsfast_context(); */
         mic_sw_src_init(fmt.sample_rate);
         esco_enc->adc_output.handler = adc_mic_output_handler_downsr;
     } else {
         esco_enc->adc_output.handler = adc_mic_output_handler;
     }
     audio_mic_open(&esco_enc->mic_ch, MIC_EFFECT_SAMPLERATE, app_var.aec_mic_gain);
+#endif
+
 #else
     esco_enc->adc_output.handler = adc_mic_output_handler;
     audio_mic_open(&esco_enc->mic_ch, fmt.sample_rate, app_var.aec_mic_gain);
 #endif
     audio_mic_add_output(&esco_enc->adc_output);
     audio_mic_start(&esco_enc->mic_ch);
-#endif
 
 #endif // TCFG_IIS_INPUT_EN
 
@@ -532,11 +535,13 @@ void audio_encoder_task_close(void)
 /**************************mic ladc 接口***************************************************/
 #define MIC_ADC_BUF_NUM        2
 #if TCFG_MIC_EFFECT_ENABLE
-#define MIC_ADC_IRQ_POINTS    ((MIC_EFFECT_SAMPLERATE/1000)*4)  //不能随便更改
+#define MIC_ADC_IRQ_POINTS    256 //((MIC_EFFECT_SAMPLERATE/1000)*4)  //不能随便更改
 #else
 #define MIC_ADC_IRQ_POINTS     256
 #endif
 #define MIC_ADC_BUFS_SIZE      (MIC_ADC_BUF_NUM * MIC_ADC_IRQ_POINTS)
+
+static u16 ladc_irq_point_unit = 0;
 
 typedef struct  {
     struct audio_adc_hdl *p_adc_hdl;
@@ -551,22 +556,33 @@ typedef struct  {
 } audio_mic_t;
 static audio_mic_t mic_var = {.init_flag = 1};
 
+void audio_adc_set_irq_point_unit(u16 point_unit)
+{
+    ladc_irq_point_unit = point_unit;
+}
+
 int audio_mic_open(struct adc_mic_ch *mic, u16 sample_rate, u8 gain)
 {
+    u16 irq_point_unit = MIC_ADC_IRQ_POINTS;
+    if (ladc_irq_point_unit != 0) {
+        irq_point_unit = ladc_irq_point_unit;
+    }
 
     if (mic_var.init_flag) {
         log_i("\n mic init_flag \n\n\n\n");
         mic_var.init_flag = 0;
         atomic_set(&mic_var.used, 0);
         os_mutex_create(&mic_var.mutex);
-        mic_var.adc_buf = (s16 *)zalloc(MIC_ADC_BUFS_SIZE * 2);
+        /* mic_var.adc_buf = (s16 *)zalloc(MIC_ADC_BUFS_SIZE * 2); */
+        mic_var.adc_buf = (s16 *)zalloc(irq_point_unit * 2 * MIC_ADC_BUF_NUM);
         mic_var.states = 0;
     }
 
     os_mutex_pend(&mic_var.mutex, 0);
     if (!mic_var.adc_buf) {
         log_i("\n mic malloc \n\n\n\n");
-        mic_var.adc_buf = (s16 *)zalloc(MIC_ADC_BUFS_SIZE * 2);
+        /* mic_var.adc_buf = (s16 *)zalloc(MIC_ADC_BUFS_SIZE * 2); */
+        mic_var.adc_buf = (s16 *)zalloc(irq_point_unit * 2 * MIC_ADC_BUF_NUM);
     }
     if (mic_var.states == 0) {
         atomic_inc_return(&mic_var.used);
@@ -574,7 +590,7 @@ int audio_mic_open(struct adc_mic_ch *mic, u16 sample_rate, u8 gain)
         audio_adc_mic_set_sample_rate(mic, sample_rate);
         audio_adc_mic_set_gain(mic, gain);
         audio_adc_mic_set_buffs(mic, mic_var.adc_buf,
-                                MIC_ADC_IRQ_POINTS * 2, MIC_ADC_BUF_NUM);
+                                irq_point_unit * 2, MIC_ADC_BUF_NUM);
         mic_var.sample_rate = sample_rate;
         mic_var.states = 1;
     } else {

@@ -7,15 +7,17 @@
 #include "usb_bulk_transfer.h"
 #include "usb/host/usb_host.h"
 
-/* u盘预读功能配置, 二选一
- * 当两种方式都不使能，则表示不开启预读 */
-#define  UDISK_READ_BIGBLOCK_ASYNC_ENABLE    0   //使能大扇区预读方式(不需要额外buf,速度比512预读慢10%)
-#define  UDISK_READ_512_ASYNC_ENABLE         1   //使能512Byte预读方式(需要额外的512byte buffer,速度比大扇区预读快10%)
-/****************************/
+#define UDISK_READ_AHEAD_ENABLE      1   //使能U盘预读功能
+#define UDISK_READ_AHEAD_BLOCK_NUM  16  //U盘预读扇区数量
+#define     check_usb_read_ahead(ret)    \
+    if(ret < 0) {\
+        log_error("func:%s,line:%d,lba:%d,ret:%d\n", __func__, __LINE__, lba, ret);\
+        goto __exit;\
+    }   //检查函数返回值，0:正确    非0:错误
 
-#define UDISK_READ_ASYNC_BLOCK_NUM  (16) //预读扇区数
-
-//设备状态：
+/**@enum    usb_sta
+  * @brief  USB设备当前状态
+  */
 typedef enum usb_sta {
     DEV_IDLE = 0,
     DEV_INIT,
@@ -56,11 +58,10 @@ struct mass_storage {
 
     u32 remain_len;
     u32 prev_lba;
-#if (UDISK_READ_BIGBLOCK_ASYNC_ENABLE || UDISK_READ_512_ASYNC_ENABLE)
-    u8 async_en;
-    u8 need_send_csw;
-    u8 *udisk_512_buf;
-    u32 async_prev_lba;
+#if UDISK_READ_AHEAD_ENABLE
+    u8 udisk_read_ahead_en;
+    u8 *udisk_read_ahead_buf; ///<U盘512byte大小BUFFER指针
+    u32 udisk_read_ahead_lba_last; ///<异步模式上一次地址
 #endif
 #if ENABLE_DISK_HOTPLUG
     u8 media_sta_cur;  //for card reader, card removable

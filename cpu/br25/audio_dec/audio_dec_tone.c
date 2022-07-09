@@ -294,11 +294,13 @@ AUDIO_DEC_TONE_AT_CODE_EVENT_CB
 static int tone_dec_file_app_evt_cb(void *priv, enum audio_dec_app_event event, int *param)
 {
     /* log_i("audio_dec_file_app_evt_cb, priv:0x%x, event:%d \n", priv, event); */
+
+    struct audio_dec_stream_entries_hdl *entries_hdl = (struct audio_dec_stream_entries_hdl *)param;
+    void *dvol_entry = NULL;
+
     int ret ;
     struct audio_dec_file_app_hdl *file_dec = priv;
     struct tone_dec_handle *dec = file_dec->priv;
-    void *dvol_entry = NULL;
-    struct audio_dec_stream_entries_hdl *entries_hdl = (struct audio_dec_stream_entries_hdl *)param;
     switch (event) {
     case AUDIO_DEC_APP_EVENT_DEC_PROBE:
         break;
@@ -331,8 +333,19 @@ static int tone_dec_file_app_evt_cb(void *priv, enum audio_dec_app_event event, 
         }
 
 #if SYS_DIGVOL_GROUP_EN
-        sys_digvol_group_ch_close("tone_tone");
+        if (dec->cur_list->stream_handler == NULL) {
+            sys_digvol_group_ch_close("tone_tone");
+        }
 #endif // SYS_DIGVOL_GROUP_EN
+
+#if AUDUO_DEC_TONE_HIGH_BASS_ENABLE
+        high_bass_eq_close(dec->high_bass);
+        dec->high_bass = NULL;
+        high_bass_drc_close(dec->hb_drc);
+        dec->hb_drc = NULL;
+        convet_data_close(dec->hb_convert);
+        dec->hb_convert = NULL;
+#endif
 
 
         break;
@@ -364,6 +377,26 @@ static int tone_dec_file_app_evt_cb(void *priv, enum audio_dec_app_event event, 
             (entries_hdl->entries_addr)[entries_hdl->entries_cnt++] = dvol_entry;
         }
 #endif // SYS_DIGVOL_GROUP_EN
+
+#if AUDUO_DEC_TONE_HIGH_BASS_ENABLE
+        if (dec->cur_list->stream_handler == NULL) {
+            dec->high_bass = high_bass_eq_open(file_dec->dec->sample_rate, file_dec->dec->out_ch_num);
+            dec->hb_drc = high_bass_drc_open(file_dec->dec->sample_rate, file_dec->dec->out_ch_num);
+            if (dec->hb_drc) {
+                dec->hb_convert = convet_data_open(0, 512);
+            }
+            if (dec->high_bass) { //高低音
+                (entries_hdl->entries_addr)[entries_hdl->entries_cnt++] = &dec->high_bass->entry;
+            }
+            if (dec->hb_drc) { //高低音后drc
+                (entries_hdl->entries_addr)[entries_hdl->entries_cnt++] = &dec->hb_drc->entry;
+                if (dec->hb_convert) {
+                    (entries_hdl->entries_addr)[entries_hdl->entries_cnt++] = &dec->hb_convert->entry;
+                }
+            }
+        }
+#endif
+
 
         break;
     case AUDIO_DEC_APP_EVENT_STREAM_CLOSE:
@@ -427,9 +460,19 @@ static int tone_dec_sine_app_evt_cb(void *priv, enum audio_dec_app_event event, 
             dec->cur_list->stream_handler(dec->cur_list->stream_priv, event, sine_dec->dec);
         }
 #if SYS_DIGVOL_GROUP_EN
-        sys_digvol_group_ch_close("tone_tone");
+        if (dec->cur_list->stream_handler == NULL) {
+            sys_digvol_group_ch_close("tone_tone");
+        }
 #endif // SYS_DIGVOL_GROUP_EN
 
+#if AUDUO_DEC_TONE_HIGH_BASS_ENABLE
+        high_bass_eq_close(dec->high_bass);
+        dec->high_bass = NULL;
+        high_bass_drc_close(dec->hb_drc);
+        dec->hb_drc = NULL;
+        convet_data_close(dec->hb_convert);
+        dec->hb_convert = NULL;
+#endif
 
         break;
     case AUDIO_DEC_APP_EVENT_START_OK:
@@ -462,10 +505,24 @@ static int tone_dec_sine_app_evt_cb(void *priv, enum audio_dec_app_event event, 
         }
 #endif // SYS_DIGVOL_GROUP_EN
 
-
-        break;
-    case AUDIO_DEC_APP_EVENT_STREAM_CLOSE:
-
+#if AUDUO_DEC_TONE_HIGH_BASS_ENABLE
+        if (dec->cur_list->stream_handler == NULL) {
+            dec->high_bass = high_bass_eq_open(sine_dec->dec->sample_rate, sine_dec->dec->out_ch_num);
+            dec->hb_drc = high_bass_drc_open(sine_dec->dec->sample_rate, sine_dec->dec->out_ch_num);
+            if (dec->hb_drc && dec->hb_drc->run32bit) {
+                dec->hb_convert = convet_data_open(0, 512);
+            }
+            if (dec->high_bass) { //高低音
+                (entries_hdl->entries_addr)[entries_hdl->entries_cnt++] = &dec->high_bass->entry;
+            }
+            if (dec->hb_drc) { //高低音后drc
+                (entries_hdl->entries_addr)[entries_hdl->entries_cnt++] = &dec->hb_drc->entry;
+                if (dec->hb_convert) {
+                    (entries_hdl->entries_addr)[entries_hdl->entries_cnt++] = &dec->hb_convert->entry;
+                }
+            }
+        }
+#endif
         break;
 
     default :

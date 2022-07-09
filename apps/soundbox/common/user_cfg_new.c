@@ -12,6 +12,7 @@
 #include "aec_user.h"
 #include "app_power_manage.h"
 
+#include "app_protocol_api.h"
 
 #define LOG_TAG_CONST       USER_CFG
 #define LOG_TAG             "[USER_CFG]"
@@ -534,6 +535,42 @@ void cfg_file_parse(u8 idx)
     u8 ble_mac_buf[6];
     u8 mac_buf_tmp[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
     u8 mac_buf_tmp2[6] = {0, 0, 0, 0, 0, 0};
+#if CONFIG_TWS_COMMON_ADDR_SELECT == CONFIG_TWS_COMMON_ADDR_USED_LEFT
+    ret = syscfg_read(CFG_TWS_COMMON_ADDR, mac_buf, 6);
+    if (ret != 6 || !memcmp(mac_buf, mac_buf_tmp, 6)) {
+        do {
+            ret = syscfg_read(CFG_BT_MAC_ADDR, mac_buf, 6);
+            if ((ret != 6) || !memcmp(mac_buf, mac_buf_tmp, 6) || !memcmp(mac_buf, mac_buf_tmp2, 6)) {
+#if APP_PROTOCOL_DMA_CODE
+                u8 dma_mac[] = {0xC7, 0xF4, 0x27, 0xE6, 0x2F, 0xD8};
+                memcpy(mac_buf, dma_mac, 6);
+#else
+                get_random_number(mac_buf, 6);
+#endif
+                syscfg_write(CFG_BT_MAC_ADDR, mac_buf, 6);
+            }
+        } while (0);
+    }
+
+    log_info("set mac:");
+    log_info_hexdump(mac_buf, sizeof(mac_buf));
+
+    int len = syscfg_read(CFG_TWS_LOCAL_ADDR, bt_cfg.tws_local_addr, 6);
+    if (len != 6) {
+        bt_cfg.tws_local_addr[0] = mac_buf[5];
+        bt_cfg.tws_local_addr[1] = mac_buf[4];
+        bt_cfg.tws_local_addr[2] = mac_buf[3];
+        bt_cfg.tws_local_addr[3] = mac_buf[2];
+        bt_cfg.tws_local_addr[4] = mac_buf[1];
+        bt_cfg.tws_local_addr[5] = mac_buf[0];
+        syscfg_write(CFG_TWS_LOCAL_ADDR, bt_cfg.tws_local_addr, 6);
+        printf("set tws_local_mac:");
+    }
+    printf("tws_local_mac:");
+    put_buf(bt_cfg.tws_local_addr, sizeof(bt_cfg.tws_local_addr));
+
+#else
+
 #if TCFG_USER_TWS_ENABLE
     int len = syscfg_read(CFG_TWS_LOCAL_ADDR, bt_cfg.tws_local_addr, 6);
     if (len != 6) {
@@ -549,45 +586,45 @@ void cfg_file_parse(u8 idx)
     if (ret != 6 || !memcmp(mac_buf, mac_buf_tmp, 6))
 #endif
 #endif
-
+#endif
 #if TCFG_SOUNDBOX_TOOL_ENABLE
-        do {
-            ret = syscfg_read_btmac_blemac_from_bin(CFG_BT_MAC_ADDR, mac_buf, 6);
-            if ((ret != 6) || !memcmp(mac_buf, mac_buf_tmp, 6) || !memcmp(mac_buf, mac_buf_tmp2, 6)) {
-                ret = syscfg_read(CFG_BT_MAC_ADDR, mac_buf, 6);
-                if ((ret != 6) || !memcmp(mac_buf, mac_buf_tmp, 6) || !memcmp(mac_buf, mac_buf_tmp2, 6)) {
-                    get_random_number(mac_buf, 6);
-                    syscfg_write(CFG_BT_MAC_ADDR, mac_buf, 6);
-                    log_info(">>>init tws addr!!!\n");
-                }
-            }
-            ret = 0;
-            ret = syscfg_read_btmac_blemac_from_bin(CFG_BLE_MAC_ADDR, ble_mac_buf, 6);
-            if ((ret != 6) || !memcmp(ble_mac_buf, mac_buf_tmp, 6) || !memcmp(ble_mac_buf, mac_buf_tmp2, 6)) {
-                ret = syscfg_read(CFG_BLE_MAC_ADDR, ble_mac_buf, 6);
-                if ((ret != 6) || !memcmp(ble_mac_buf, mac_buf_tmp, 6) || !memcmp(ble_mac_buf, mac_buf_tmp2, 6)) {
-                    get_random_number(ble_mac_buf, 6);
-                    syscfg_write(CFG_BLE_MAC_ADDR, ble_mac_buf, 6);
-                    log_info(">>>init ble addr!!!\n");
-                }
-            }
-        } while (0);
-#else
-        do {
+    do {
+        ret = syscfg_read_btmac_blemac_from_bin(CFG_BT_MAC_ADDR, mac_buf, 6);
+        if ((ret != 6) || !memcmp(mac_buf, mac_buf_tmp, 6) || !memcmp(mac_buf, mac_buf_tmp2, 6)) {
             ret = syscfg_read(CFG_BT_MAC_ADDR, mac_buf, 6);
             if ((ret != 6) || !memcmp(mac_buf, mac_buf_tmp, 6) || !memcmp(mac_buf, mac_buf_tmp2, 6)) {
                 get_random_number(mac_buf, 6);
                 syscfg_write(CFG_BT_MAC_ADDR, mac_buf, 6);
                 log_info(">>>init tws addr!!!\n");
             }
-            ret = 0;
+        }
+        ret = 0;
+        ret = syscfg_read_btmac_blemac_from_bin(CFG_BLE_MAC_ADDR, ble_mac_buf, 6);
+        if ((ret != 6) || !memcmp(ble_mac_buf, mac_buf_tmp, 6) || !memcmp(ble_mac_buf, mac_buf_tmp2, 6)) {
             ret = syscfg_read(CFG_BLE_MAC_ADDR, ble_mac_buf, 6);
             if ((ret != 6) || !memcmp(ble_mac_buf, mac_buf_tmp, 6) || !memcmp(ble_mac_buf, mac_buf_tmp2, 6)) {
                 get_random_number(ble_mac_buf, 6);
                 syscfg_write(CFG_BLE_MAC_ADDR, ble_mac_buf, 6);
                 log_info(">>>init ble addr!!!\n");
             }
-        } while (0);
+        }
+    } while (0);
+#else
+    do {
+        ret = syscfg_read(CFG_BT_MAC_ADDR, mac_buf, 6);
+        if ((ret != 6) || !memcmp(mac_buf, mac_buf_tmp, 6) || !memcmp(mac_buf, mac_buf_tmp2, 6)) {
+            get_random_number(mac_buf, 6);
+            syscfg_write(CFG_BT_MAC_ADDR, mac_buf, 6);
+            log_info(">>>init tws addr!!!\n");
+        }
+        ret = 0;
+        ret = syscfg_read(CFG_BLE_MAC_ADDR, ble_mac_buf, 6);
+        if ((ret != 6) || !memcmp(ble_mac_buf, mac_buf_tmp, 6) || !memcmp(ble_mac_buf, mac_buf_tmp2, 6)) {
+            get_random_number(ble_mac_buf, 6);
+            syscfg_write(CFG_BLE_MAC_ADDR, ble_mac_buf, 6);
+            log_info(">>>init ble addr!!!\n");
+        }
+    } while (0);
 #endif
 
     syscfg_read(CFG_BT_MAC_ADDR, bt_mac_addr_for_testbox, 6);

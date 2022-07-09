@@ -7,11 +7,18 @@
 #include "system/includes.h"
 #include "asm/audio_src.h"
 #include "audio_digital_vol.h"
-#include "application/audio_eq_drc_apply.h"
+#include "media/audio_eq_drc_apply.h"
+#include "application/audio_vocal_tract_synthesis.h"
 #include "application/audio_dig_vol.h"
-#include "audio_config.h"
-
-
+#include "audio_effect/audio_eq_drc_demo.h"
+#include "audio_effect/audio_gain_process_demo.h"
+#include "audio_effect/audio_sound_track_2_p_x.h"
+#include "media/effects_adj.h"
+#include "media/convert_data.h"
+#include "stream/stream_entry.h"
+#include "audio_effect/audio_vbass_demo.h"
+#include "audio_effect/audio_surround_demo.h"
+#include "audio_effect/audio_eff_default_parm.h"
 
 #ifndef RB16
 #define RB16(b)    (u16)(((u8 *)b)[0] << 8 | (((u8 *)b))[1])
@@ -33,6 +40,8 @@ extern struct audio_dac_channel default_dac;
 extern s16 mix_buff[AUDIO_MIXER_LEN / 2];
 extern u8 audio_dec_inited;
 
+void set_fixed_dac_output_rate16K(u8 mark);
+u8 get_t_fixed_dac_output_rate16k(void);
 // 获取输出采样率
 u32 audio_output_rate(int input_rate);
 // 获取输出通道数
@@ -90,7 +99,6 @@ int audio_dec_init();
 // mix out后 做高低音
 void mix_out_high_bass(u32 cmd, struct high_bass *hb);
 // mix out后 是否做高低音处理
-void mix_out_high_bass_dis(u32 cmd, u32 dis);
 // 切换频响计算
 void spectrum_switch_demo(u8 en);
 

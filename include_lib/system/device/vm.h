@@ -37,6 +37,11 @@ typedef enum _vm_err {
     VM_ERR_PROTECT
 } VM_ERR;
 
+enum {
+    LOAD_SPI_CODE_NO_NEED,
+    LOAD_SPI_CODE2CACHE,
+    LOAD_SPI_REGION_CODE2CACHE,
+};
 
 // vm api
 /*----------------------------------------------------------------------------*/

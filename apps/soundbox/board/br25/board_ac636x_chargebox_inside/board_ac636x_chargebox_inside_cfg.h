@@ -139,6 +139,7 @@
 
 
 #define TCFG_KEEP_CARD_AT_ACTIVE_STATUS      0 //保持卡活跃状态
+#define TCFG_SD_ACTIVE_STATUS_CTL_EN         0
 
 
 
@@ -376,16 +377,7 @@ DAC硬件上的连接方式,可选的配置：
 */
 #define TCFG_AUDIO_DAC_CONNECT_MODE    DAC_OUTPUT_LR
 
-/*
-解码后音频的输出方式:
-    AUDIO_OUTPUT_ORIG_CH            按原始声道输出
-    AUDIO_OUTPUT_STEREO             按立体声
-    AUDIO_OUTPUT_L_CH               只输出原始声道的左声道
-    AUDIO_OUTPUT_R_CH               只输出原始声道的右声道
-    AUDIO_OUTPUT_MONO_LR_CH         输出左右合成的单声道
- */
 
-#define AUDIO_OUTPUT_MODE          AUDIO_OUTPUT_MONO_LR_CH
 
 #define AUDIO_OUTPUT_WAY_DAC        0
 #define AUDIO_OUTPUT_WAY_IIS        1
@@ -414,6 +406,14 @@ DAC硬件上的连接方式,可选的配置：
 
 
 #define SYS_VOL_TYPE            VOL_TYPE_ANALOG
+
+#if  (SYS_VOL_TYPE == VOL_TYPE_DIGGROUP)
+#undef SYS_DIGVOL_GROUP_EN
+#define SYS_DIGVOL_GROUP_EN     ENABLE
+#endif
+
+
+
 /*
  *通话的时候使用数字音量
  *0：通话使用和SYS_VOL_TYPE一样的音量调节类型
@@ -434,6 +434,17 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_SUPPORT_MIC_CAPLESS			ENABLE_THIS_MOUDLE
 //省电容MIC使能
 #define TCFG_MIC_CAPLESS_ENABLE				DISABLE_THIS_MOUDLE
+//AudioEffects代码链接管理
+#define AUDIO_EFFECTS_DRC_AT_RAM			0
+#define AUDIO_EFFECTS_REVERB_AT_RAM			0
+#define AUDIO_EFFECTS_ECHO_AT_RAM			0
+#define AUDIO_EFFECTS_AFC_AT_RAM			0
+#define AUDIO_EFFECTS_EQ_AT_RAM				0
+#define AUDIO_EFFECTS_NOISEGATE_AT_RAM		0
+#define AUDIO_EFFECTS_MIC_EFFECT_AT_RAM		0
+#define AUDIO_EFFECTS_MIC_STREAM_AT_RAM		0
+#define AUDIO_EFFECTS_DEBUG_AT_RAM			0
+#define AUDIO_EFFECTS_SURROUND_AT_RAM       0
 
 //*********************************************************************************//
 //                                  充电仓配置                                     //
@@ -509,105 +520,161 @@ DAC硬件上的连接方式,可选的配置：
 //*********************************************************************************//
 //                                  EQ配置                                         //
 //*********************************************************************************//
-//EQ配置，使用在线EQ时，EQ文件和EQ模式无效。有EQ文件时，使能TCFG_USE_EQ_FILE,默认不用EQ模式切换功能
-#define TCFG_EQ_ENABLE                      1     //支持EQ功能,EQ总使能
+#define TCFG_EQ_ENABLE                      	1     //支持EQ功能,EQ总使能
 #if TCFG_EQ_ENABLE
-#define TCFG_EQ_ONLINE_ENABLE               0     //支持在线EQ调试,sdk默认使用uart串口调试，如需使用spp调试，需使能 APP_ONLINE_DEBUG(二选一)
-#define TCFG_BT_MUSIC_EQ_ENABLE             1      //支持蓝牙音乐EQ
-#define TCFG_PHONE_EQ_ENABLE                1      //支持通话近端EQ
-#define TCFG_MUSIC_MODE_EQ_ENABLE           0     //支持音乐模式EQ
-#define TCFG_LINEIN_MODE_EQ_ENABLE          0     //支持linein近端EQ
-#define TCFG_FM_MODE_EQ_ENABLE              0     //支持fm模式EQ
-#define TCFG_SPDIF_MODE_EQ_ENABLE           0     //支持SPDIF模式EQ
-#define TCFG_PC_MODE_EQ_ENABLE              0     //支持pc模式EQ
-#define TCFG_AUDIO_OUT_EQ_ENABLE			0 	  //mix_out后高低音EQ
+#define TCFG_BT_MUSIC_EQ_ENABLE             	1     //支持蓝牙音乐EQ
+#define TCFG_PHONE_EQ_ENABLE                	1     //支持通话近端EQ
+#define TCFG_AEC_DCCS_EQ_ENABLE           	    1     // AEC DCCS
+#define TCFG_AEC_UL_EQ_ENABLE           	    1     // AEC UL
+#define TCFG_MUSIC_MODE_EQ_ENABLE           	1     //支持音乐模式EQ
+#define TCFG_LINEIN_MODE_EQ_ENABLE          	1     //支持linein近端EQ
+#define TCFG_FM_MODE_EQ_ENABLE              	0     //支持fm模式EQ
+#define TCFG_SPDIF_MODE_EQ_ENABLE           	1     //支持SPDIF模式EQ
+#define TCFG_PC_MODE_EQ_ENABLE              	1     //支持pc模式EQ
+#define TCFG_AUDIO_OUT_EQ_ENABLE				0 	  //高低音EQ
+#define TCFG_AUDIO_MIC_EFFECT_POST_EQ_ENABLE	0	  //MIC音效后置EQ使能(includes DRC)
 
-#define TCFG_USE_EQ_FILE                    0    //离线eq使用配置文件还是默认系数表 1：使用文件  0 使用默认系数表
-#if !TCFG_USE_EQ_FILE
-#define TCFG_USER_EQ_MODE_NUM               7    //eq默认系数表的模式个数，默认是7个
-#endif
 
-#define EQ_SECTION_MAX                      10    //eq段数
+#define EQ_SECTION_MAX                      20//eq 段数
+#define TCFG_DYNAMIC_EQ_ENABLE              0     //动态eq使能，接在eq后，需输入32bit位宽数据
 #endif//TCFG_EQ_ENABLE
 
-#define TCFG_DRC_ENABLE						0 	  //DRC 总使能
+#define TCFG_DRC_ENABLE						1 	  //DRC 总使能
+#define TCFG_AUDIO_MDRC_ENABLE              0     //多带drc使能  0:关闭多带drc，  1：使能多带drc  2：使能多带drc 并且 多带drc后再做一次全带的drc
 #if TCFG_DRC_ENABLE
-#define TCFG_BT_MUSIC_DRC_ENABLE            0     //支持蓝牙音乐DRC
-#define TCFG_MUSIC_MODE_DRC_ENABLE          0     //支持音乐模式DRC
-#define TCFG_LINEIN_MODE_DRC_ENABLE         0     //支持LINEIN模式DRC
+#define TCFG_BT_MUSIC_DRC_ENABLE            1     //支持蓝牙音乐DRC
+#define TCFG_MUSIC_MODE_DRC_ENABLE          1     //支持音乐模式DRC
+#define TCFG_LINEIN_MODE_DRC_ENABLE         1     //支持LINEIN模式DRC
 #define TCFG_FM_MODE_DRC_ENABLE             0     //支持FM模式DRC
-#define TCFG_SPDIF_MODE_DRC_ENABLE          0     //支持SPDIF模式DRC
-#define TCFG_PC_MODE_DRC_ENABLE             0     //支持PC模式DRC
-#define TCFG_AUDIO_OUT_DRC_ENABLE			0 	  //mix_out后drc
+#define TCFG_SPDIF_MODE_DRC_ENABLE          1     //支持SPDIF模式DRC
+#define TCFG_PC_MODE_DRC_ENABLE             1     //支持PC模式DRC
+#define TCFG_AUDIO_OUT_DRC_ENABLE			0 	  //高低音EQ后的drc
+#define TCFG_PHONE_DRC_ENABLE               0     //支持通话近端DRC(下行drc)
 #endif//TCFG_DRC_ENABLE
 
-// ONLINE CCONFIG
-// 如果调试串口是DP DM,使用eq调试串口时，需关闭usb宏
-#define TCFG_ONLINE_ENABLE                  (TCFG_EQ_ONLINE_ENABLE)    //是否支持EQ在线调试功能
-#define TCFG_ONLINE_TX_PORT					IO_PORT_DP                 //EQ调试TX口选择
-#define TCFG_ONLINE_RX_PORT					IO_PORT_DM                 //EQ调试RX口选择
+#define LINEIN_MODE_SOLE_EQ_EN              0  //linein模式是否需要独立的eq与drc
 
-/*在线调试，需要打开SPP和在线调试功能*/
-#define APP_ONLINE_DEBUG                    0
+//*********************************************************************************//
+//                          新音箱配置工具 && 调音工具                             //
+//*********************************************************************************//
+#define TCFG_SOUNDBOX_TOOL_ENABLE			DISABLE		  	//是否支持音箱在线配置工具
+#define TCFG_EFFECT_TOOL_ENABLE				DISABLE		  	//是否支持在线音效调试,使能该项还需使能EQ总使能TCFG_EQ_ENABL,
+#define TCFG_NULL_COMM						0				//不支持通信
+#define TCFG_UART_COMM						1				//串口通信
+#define TCFG_USB_COMM						2				//USB通信
+#if (TCFG_SOUNDBOX_TOOL_ENABLE || TCFG_EFFECT_TOOL_ENABLE)
+#define TCFG_COMM_TYPE						TCFG_USB_COMM	//通信方式选择
+#else
+#define TCFG_COMM_TYPE						TCFG_NULL_COMM
+#endif
+#define TCFG_ONLINE_TX_PORT					IO_PORT_DP      //UART模式调试TX口选择
+#define TCFG_ONLINE_RX_PORT					IO_PORT_DM      //UART模式调试RX口选择
+#define TCFG_ONLINE_ENABLE                  (TCFG_EFFECT_TOOL_ENABLE)    //是否支持音效在线调试功能
 
 /***********************************非用户配置区***********************************/
-#if TCFG_EQ_ONLINE_ENABLE
-#if APP_ONLINE_DEBUG
-#undef TCFG_ONLINE_ENABLE
-#define TCFG_ONLINE_ENABLE  0
+#if (TCFG_SOUNDBOX_TOOL_ENABLE || TCFG_ONLINE_ENABLE)
+#if TCFG_COMM_TYPE == TCFG_UART_COMM
+#undef TCFG_UDISK_ENABLE
+#define TCFG_UDISK_ENABLE 0
+#undef TCFG_SD0_PORTS
+#define TCFG_SD0_PORTS 'D'
+#endif
 #endif
 
-#if (TCFG_USE_EQ_FILE == 0)
-#undef TCFG_USE_EQ_FILE
-#define TCFG_USE_EQ_FILE                    1    //开在线调试时，打开使用离线配置文件宏定义
+#include "usb_std_class_def.h"
+#if (TCFG_SOUNDBOX_TOOL_ENABLE || TCFG_EFFECT_TOOL_ENABLE)
+#if (TCFG_COMM_TYPE == TCFG_USB_COMM)
+#define TCFG_USB_CDC_BACKGROUND_RUN         ENABLE
+#if (TCFG_USB_CDC_BACKGROUND_RUN && (!TCFG_PC_ENABLE))
+#undef TCFG_OTG_USB_DEV_EN
+#define TCFG_OTG_USB_DEV_EN                 0
 #endif
-#if TCFG_AUDIO_OUT_EQ_ENABLE
-#undef TCFG_AUDIO_OUT_EQ_ENABLE
-#define TCFG_AUDIO_OUT_EQ_ENABLE            0    //开在线调试时，关闭高低音
+#endif
+#if (TCFG_COMM_TYPE == TCFG_UART_COMM)
+#define TCFG_USB_CDC_BACKGROUND_RUN         DISABLE
 #endif
 #endif
 /**********************************************************************************/
 
 
 //*********************************************************************************//
-//                                  mic effect 配置                                //
+//                                  混响配置                                   //
 //*********************************************************************************//
-#define TCFG_MIC_EFFECT_ENABLE       DISABLE
-#define TCFG_MIC_EFFECT_DEBUG        0//调试打印
-#define TCFG_MIC_EFFECT_ONLINE_ENABLE  0//混响音效在线调试使能
-#if ((TCFG_ONLINE_ENABLE == 0) && TCFG_MIC_EFFECT_ONLINE_ENABLE)
-#undef TCFG_ONLINE_ENABLE
-#define TCFG_ONLINE_ENABLE 1
-#endif
+#define TCFG_MIC_EFFECT_ENABLE       0//DISABLE
+#define TCFG_MIC_EFFECT_START_DIR    0//开机直接启动混响
 
-#define MIC_EFFECT_REVERB             0
-#define MIC_EFFECT_ECHO               1
+#define MIC_EFFECT_REVERB             1//混响
+#define MIC_EFFECT_ECHO               2//回声
+#define MIC_EFFECT_REVERB_ECHO        3//混响+回声
+#define MIC_EFFECT_MEGAPHONE          4//大声公
+// #define TCFG_MIC_EFFECT_SEL           MIC_EFFECT_REVERB
 #define TCFG_MIC_EFFECT_SEL           MIC_EFFECT_ECHO
-#if TCFG_EQ_ENABLE
-#define  MIC_EFFECT_EQ_EN             0//混响音效的EQ
-#endif
 
+
+#define CALLING_MIC_EFFECT_DISABLE            DISABLE //通话过程中是否关闭混响 1关闭 0不关闭;//置1后会使用默认TCFG_AEC_ENABLE设置
+#define TCFG_MIC_VOICE_CHANGER_ENABLE         DISABLE  //变声模块使能
+#define TCFG_MIC_AUTOTUNE_ENABLE              DISABLE//电音模块使能
+#define TCFG_MIC_TUNNING_EQ_ENABLE            DISABLE//混响高低音使能
+/***********************************非用户配置区***********************************/
 #if TCFG_MIC_EFFECT_ENABLE
+#undef EQ_SECTION_MAX
+#define EQ_SECTION_MAX 25
+
+#undef AUDIO_EFFECTS_DRC_AT_RAM
+#define AUDIO_EFFECTS_DRC_AT_RAM 1  //开混响DRC放ram
+
+#if (!CALLING_MIC_EFFECT_DISABLE)
 #ifdef TCFG_AEC_ENABLE
 #undef TCFG_AEC_ENABLE
 #define TCFG_AEC_ENABLE 0
+#endif
 #endif//TCFG_AEC_ENABLE
+
+#if TCFG_DYNAMIC_EQ_ENABLE
+#undef TCFG_DYNAMIC_EQ_ENABLE
+#define TCFG_DYNAMIC_EQ_ENABLE 0
 #endif
 
-#define TCFG_REVERB_SAMPLERATE_DEFUAL (44100)
-#define MIC_EFFECT_SAMPLERATE			(16000L)
+#if TCFG_AUDIO_MDRC_ENABLE
+#undef TCFG_AUDIO_MDRC_ENABLE
+#define TCFG_AUDIO_MDRC_ENABLE 0
+#endif
+#if !TCFG_EQ_ENABLE
+#undef TCFG_EQ_ENABLE
+#define TCFG_EQ_ENABLE 1//混响必开eq
+#endif
+#if !TCFG_DRC_ENABLE
+#undef TCFG_DRC_ENABLE
+#define TCFG_DRC_ENABLE 1//混响必开drc
+#endif
+
+#endif
+/**********************************************************************************/
+
+#define TCFG_MIC_DODGE_EN  0//闪避是否使能
+
+
+#define TCFG_REVERB_SAMPLERATE_DEFUAL  (44100)
+#define MIC_EFFECT_SAMPLERATE			(44100L)
 
 #if TCFG_MIC_EFFECT_ENABLE
 #undef MIC_SamplingFrequency
 #define     MIC_SamplingFrequency         1
 #undef MIC_AUDIO_RATE
 #define     MIC_AUDIO_RATE              MIC_EFFECT_SAMPLERATE
+#undef  SPK_AUDIO_RATE
+#define SPK_AUDIO_RATE                  TCFG_REVERB_SAMPLERATE_DEFUAL
 #endif
+
+
 
 
 /*********扩音器功能使用mic_effect.c混响流程，功能选配在effect_reg.c中 ***********/
 /*********配置MIC_EFFECT_CONFIG宏定义即可********************************/
 #define TCFG_LOUDSPEAKER_ENABLE            DISABLE //扩音器功能使能
+#define TCFG_USB_MIC_ECHO_ENABLE           DISABLE //不能与TCFG_MIC_EFFECT_ENABLE同时打开
+#define TCFG_USB_MIC_DATA_FROM_MICEFFECT   DISABLE //要确保开usbmic前已经开启混响
+#define TCFG_KARAOKE_EARPHONE              DISABLE
 
 //*********************************************************************************//
 //                                  g-sensor配置                                   //
@@ -739,6 +806,10 @@ DAC硬件上的连接方式,可选的配置：
 #define RECORDER_MIX_EN						DISABLE//混合录音使能
 #define TCFG_RECORD_FOLDER_DEV_ENABLE       DISABLE//音乐播放录音区分使能
 
+#if RECORDER_MIX_EN
+#undef TCFG_DRC_ENABLE
+#define TCFG_DRC_ENABLE    0//开混合录音不能开DRC
+#endif
 
 //*********************************************************************************//
 //                                  linein配置                                     //
@@ -891,10 +962,46 @@ DAC硬件上的连接方式,可选的配置：
 //*********************************************************************************//
 #define AUDIO_VOCAL_REMOVE_EN       0
 
+///*********************************************************************************//
+//          等响度 开启后，需要固定模拟音量,调节软件数字音量
+//          等响度使用eq实现，同个数据流中，若打开等响度，请开eq总使能，关闭其他eq,例如蓝牙模式eq
+//*********************************************************************************//
+#define AUDIO_EQUALLOUDNESS_CONFIG  0  //等响度, 不支持四声道
 
-#define AUDIO_EQUALLOUDNESS_CONFIG  0  //等响度
-#define AUDIO_VBASS_CONFIG  0  //虚拟低音
-#define AUDIO_SURROUND_CONFIG  0  //环绕音效
+///*********************************************************************************//
+//          环绕音效使能
+//*********************************************************************************//
+#define AUDIO_SURROUND_CONFIG     0//3d环绕
+
+#define AUDIO_VBASS_CONFIG        0//虚拟低音,虚拟低音不支持四声道
+#define AUDIO_SPECTRUM_CONFIG     0  //频响能量值获取接口
+#define AUDIO_MIDI_CTRL_CONFIG    0  //midi电子琴接口使能
+
+
+#if AUDIO_VBASS_CONFIG
+#undef AUDIO_EFFECTS_VBASS_AT_RAM
+#define AUDIO_EFFECTS_VBASS_AT_RAM 1
+#undef  AUDIO_EFFECTS_DRC_AT_RAM
+#define AUDIO_EFFECTS_DRC_AT_RAM 1
+#undef AUDIO_EFFECTS_EQ_AT_RAM
+#define AUDIO_EFFECTS_EQ_AT_RAM 1
+#endif
+
+#if TCFG_AUDIO_OUT_EQ_ENABLE
+#undef  AUDIO_EFFECTS_DRC_AT_RAM
+#define AUDIO_EFFECTS_DRC_AT_RAM 1
+#undef AUDIO_EFFECTS_EQ_AT_RAM
+#define AUDIO_EFFECTS_EQ_AT_RAM 1
+#endif
+
+#if !TCFG_DRC_ENABLE
+#undef  AUDIO_EFFECTS_DRC_AT_RAM
+#define AUDIO_EFFECTS_DRC_AT_RAM 0
+#endif
+#if !TCFG_EQ_ENABLE
+#undef AUDIO_EFFECTS_EQ_AT_RAM
+#define AUDIO_EFFECTS_EQ_AT_RAM 0
+#endif
 
 //*********************************************************************************//
 //                                  充电盒配置                                     //
@@ -991,9 +1098,17 @@ DAC硬件上的连接方式,可选的配置：
 //*********************************************************************************//
 //                                 编译警告                                         //
 //*********************************************************************************//
-#if ((ANCS_CLIENT_EN || TRANS_DATA_EN || ((TCFG_ONLINE_TX_PORT == IO_PORT_DP) && TCFG_ONLINE_ENABLE)) && (TCFG_PC_ENABLE || TCFG_UDISK_ENABLE || TCFG_SD0_PORTS == 'E'))
+#if ((ANCS_CLIENT_EN || TRANS_DATA_EN || ((TCFG_ONLINE_TX_PORT == IO_PORT_DP) && (TCFG_COMM_TYPE == TCFG_UART_COMM) && TCFG_ONLINE_ENABLE) || ((TCFG_ONLINE_TX_PORT == IO_PORT_DP) && (TCFG_COMM_TYPE == TCFG_UART_COMM) && TCFG_SOUNDBOX_TOOL_ENABLE)) && (TCFG_PC_ENABLE || TCFG_UDISK_ENABLE || TCFG_SD0_PORTS == 'E'))
 #error "eq online adjust enable, plaease close usb marco  and sdcard port not e!!!"
 #endif// ((TRANS_DATA_EN || TCFG_ONLINE_ENABLE) && (TCFG_PC_ENABLE || TCFG_UDISK_ENABLE))
+
+#if ((TCFG_COMM_TYPE == TCFG_UART_COMM) && TCFG_ONLINE_ENABLE) && (TCFG_PC_ENABLE || TCFG_UDISK_ENABLE)
+#error "eq online adjust enable, plaease close usb marco"
+#endif// ((TCFG_ONLINE_ENABLE) && (TCFG_PC_ENABLE || TCFG_UDISK_ENABLE))
+
+#if ((TCFG_COMM_TYPE == TCFG_UART_COMM) && TCFG_SOUNDBOX_TOOL_ENABLE ) && TCFG_PC_ENABLE
+#error "soundbox tool enable, plaease close pc marco"
+#endif// (TCFG_SOUNDBOX_TOOL_ENABLE) && (TCFG_PC_ENABLE)
 
 #if TCFG_UI_ENABLE
 #if ((TCFG_SPI_LCD_ENABLE &&  TCFG_CODE_FLASH_ENABLE) && (TCFG_FLASH_DEV_SPI_HW_NUM == TCFG_TFT_LCD_DEV_SPI_HW_NUM))
@@ -1009,10 +1124,13 @@ DAC硬件上的连接方式,可选的配置：
 #error "对箱支持音源转发，请关闭录音等功能 !!!"
 #endif// (TCFG_DEC2TWS_ENABLE && (TCFG_APP_RECORD_EN || TCFG_APP_RTC_EN ||TCFG_DRC_ENABLE))
 
-#if (TCFG_MIC_EFFECT_ENABLE && (TCFG_DEC_APE_ENABLE || TCFG_DEC_FLAC_ENABLE || TCFG_DEC_DTS_ENABLE))
-#error "无损格式+混响暂时不支持同时打开 !!!"
+#if (TCFG_DRC_ENABLE && TCFG_MIC_EFFECT_ENABLE && (TCFG_DEC_APE_ENABLE || TCFG_DEC_FLAC_ENABLE || TCFG_DEC_DTS_ENABLE))
+#error "无损格式+混响不支持DRC !!!"
 #endif//(TCFG_MIC_EFFECT_ENABLE && (TCFG_DEC_APE_ENABLE || TCFG_DEC_FLAC_ENABLE || TCFG_DEC_DTS_ENABLE))
 
+#if (TCFG_REVERB_DODGE_EN && (USER_DIGITAL_VOLUME_ADJUST_ENABLE == 0))
+#error "使用闪避功能，打开自定义数字音量调节 !!!"
+#endif
 
 #if ((TCFG_NORFLASH_DEV_ENABLE || TCFG_NOR_FS_ENABLE) &&  TCFG_UI_ENABLE)
 #error "引脚复用问题，使用norflash需要关闭UI ！！！"
@@ -1040,6 +1158,69 @@ DAC硬件上的连接方式,可选的配置：
 
 #if (TCFG_TEST_BOX_ENABLE && ((TCFG_CHARGESTORE_PORT == IO_PORT_DP) || (TCFG_CHARGESTORE_PORT == IO_PORT_DM)) && TCFG_APP_PC_EN)
 #error "DP DM使用冲突"
+#endif
+
+/* #if (TCFG_EQ_ONLINE_ENABLE && (!TCFG_EFFECT_TOOL_ENABLE) || (!TCFG_EQ_ONLINE_ENABLE && (TCFG_EFFECT_TOOL_ENABLE))) */
+// #error "音效在线调试需使能调音工具宏TCFG_EFFECT_TOOL_ENABLE"
+/* #endif */
+
+#if TCFG_DYNAMIC_EQ_ENABLE && !TCFG_DRC_ENABLE //动态eq使能后，需接入drc进行幅度控制
+#error "动态eq使能后，需使能TCFG_DRC_ENABLE接入drc进行幅度控制"
+#endif
+#if TCFG_DYNAMIC_EQ_ENABLE && !TCFG_AUDIO_MDRC_ENABLE
+#error "动态eq使能后，需使能TCFG_AUDIO_MDRC_ENABLE 为1接入多带drc进行幅度控制"
+#endif
+#if TCFG_DYNAMIC_EQ_ENABLE && TCFG_EQ_DIVIDE_ENABLE
+#error "高阶音箱调音 不支持四声道"
+#endif
+#if TCFG_EQ_DIVIDE_ENABLE && (TCFG_AUDIO_DAC_CONNECT_MODE != DAC_OUTPUT_FRONT_LR_REAR_LR)
+#error "eq效果独立，需使能四声道宏DAC_OUTPUT_FRONT_LR_REAR_LR"
+#endif
+#if SOUND_TRACK_2_P_X_CH_CONFIG && !TCFG_EQ_DIVIDE_ENABLE
+#error  "2.1/2.2声道，需使能宏TCFG_EQ_DIVIDE_ENABLE"
+#endif
+/* #if SOUND_TRACK_2_P_X_CH_CONFIG && TCFG_AUDIO_MDRC_ENABLE */
+// #error  "2.1/2.2声道，不支持多带drc"
+/* #endif */
+#if TCFG_MIC_VOICE_CHANGER_ENABLE && (TCFG_MIC_EFFECT_SEL != MIC_EFFECT_ECHO)
+#error  "变声目前支持加载ECHO音效下"
+#endif
+#if TCFG_USER_TWS_ENABLE && TCFG_MIC_EFFECT_ENABLE &&((TCFG_MIC_EFFECT_SEL != MIC_EFFECT_ECHO) && (TCFG_MIC_EFFECT_SEL != MIC_EFFECT_MEGAPHONE))
+#error "tws时，只支持ehco混响或者megaphone"
+#endif
+#if TCFG_DYNAMIC_EQ_ENABLE && (!AUDIO_VBASS_CONFIG)
+#error "高阶音箱调音需使能虚拟低音AUDIO_VBASS_CONFIG"
+#endif
+#if TCFG_DYNAMIC_EQ_ENABLE && SOUND_TRACK_2_P_X_CH_CONFIG
+#error "高阶音箱调音 不支持2.1/2.2声道"
+#endif
+#if TCFG_DYNAMIC_EQ_ENABLE && TCFG_MIC_EFFECT_ENABLE
+#error "高阶音箱调音 不支持混响"
+#endif
+
+#if MUSIC_EXT_EQ_AFTER_DRC && TCFG_DYNAMIC_EQ_ENABLE
+#error "动态eq开启时，不需要开启扩展eq MUSIC_EXT_EQ_AFTER_DRC"
+#endif
+#if TCFG_USER_TWS_ENABLE && (AUDIO_VBASS_CONFIG && TCFG_DRC_ENABLE)
+#error "对箱不支持开虚拟低音"
+#endif
+
+#if TCFG_USER_TWS_ENABLE && (TCFG_DRC_ENABLE && AUDIO_EFFECTS_DRC_AT_RAM)&& (!TCFG_MIC_EFFECT_ENABLE)
+#error "对箱不支持drc代码放ram, 需关闭宏AUDIO_EFFECTS_DRC_AT_RAM"
+#endif
+
+#if TCFG_USER_TWS_ENABLE && (TCFG_EQ_ENABLE && AUDIO_EFFECTS_EQ_AT_RAM)&&(!TCFG_MIC_EFFECT_ENABLE)
+#error "对箱不支持eq代码放ram, 需关闭宏AUDIO_EFFECTS_EQ_AT_RAM"
+#endif
+
+#if (CONFIG_CPU_BR25) && TCFG_AUDIO_MDRC_ENABLE
+#error "AC696N 不支持多带drc"
+#endif
+#if AUDIO_VBASS_CONFIG && TCFG_AUDIO_OUT_EQ_ENABLE
+#error "AC696N 不支持虚拟低音和高低音同时使用"
+#endif
+#if TCFG_AUDIO_OUT_DRC_ENABLE && TCFG_AUDIO_OUT_EQ_ENABLE
+#error "AC696N 不支持高低音eq和高低音后的drc同时使用"
 #endif
 
 

@@ -631,9 +631,16 @@ static u8 bt_nobackground_exit()
     __this->exiting = 1;
     set_stack_exiting(1);
     __a2dp_drop_frame(NULL);//临时解决非后台退出杂音问题
+#if AI_APP_PROTOCOL
+#if APP_PROTOCOL_SPEECH_EN
+    extern void __app_protocol_speech_stop(void);
+    __app_protocol_speech_stop();
+#endif
+#endif
 #if TCFG_USER_TWS_ENABLE
     bt_tws_poweroff();
 #endif
+    app_protocol_exit(0);
     user_send_cmd_prepare(USER_CTRL_WRITE_SCAN_DISABLE, 0, NULL);
     user_send_cmd_prepare(USER_CTRL_WRITE_CONN_DISABLE, 0, NULL);
     user_send_cmd_prepare(USER_CTRL_PAGE_CANCEL, 0, NULL);
@@ -759,6 +766,13 @@ int bt_app_exit(void)
     struct sys_event clear_key_event = {.type =  SYS_KEY_EVENT, .arg = "key"};
 
     log_info("bt_app_exit");
+#if TCFG_USER_TWS_ENABLE
+#if AI_APP_PROTOCOL
+    //告知APP要进行主从切换，特别是苹果app会自动重连
+    extern void app_protocal_update_tws_state_to_lib(int state);
+    app_protocal_update_tws_state_to_lib(USER_NOTIFY_STATE_TWS_DISCONNECT);
+#endif
+#endif
 
 #if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT)
     bt_emitter_mic_close();
@@ -767,7 +781,6 @@ int bt_app_exit(void)
     __this->ignore_discon_tone = 1;
     bt_drop_a2dp_frame_stop();
     /* __a2dp_drop_frame(NULL); */
-    app_protocol_exit(0);
     sys_key_event_disable();
     sys_event_clear(&clear_key_event);
     sys_auto_shut_down_disable();

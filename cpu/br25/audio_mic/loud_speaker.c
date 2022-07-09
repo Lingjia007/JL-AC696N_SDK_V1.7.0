@@ -11,9 +11,9 @@
 #include "audio_dec.h"
 #include "audio_enc.h"
 #include "media/pcm_decoder.h"
-#include "application/audio_howling.h"
-#include "application/audio_pitch.h"
-#include "application/audio_echo_reverb.h"
+#include "media/audio_howling.h"
+#include "media/audio_voice_changer.h"
+#include "media/audio_echo_reverb.h"
 #define LOG_TAG     "[APP-SPEAKER]"
 #define LOG_ERROR_ENABLE
 #define LOG_INFO_ENABLE
@@ -21,29 +21,23 @@
 #include "debug.h"
 
 #define ECHO_ENABLE    			    0 //K歌混响
-#define HOWLING_ENABLE    			1 //啸叫抑制
+#define HOWLING_ENABLE    			0 //啸叫抑制
 #define PITCH_ENABLE    			0 //变声
 
-//扩音器功能 使用mic_effect.c流程，功能选配在effect_reg.c中 配置
-#if 0//(TCFG_LOUDSPEAKER_ENABLE)
+// mic 采样率 若存在与mic录音/usb mic 等同开情况 需保证采样率一致
+#define LOUND_SPEAKER_MIC_SAMPLE_RATE  44100
 
-/* extern u32 audio_output_channel_num(void); */
-/* extern int audio_output_set_start_volume(u8 state); */
-/* extern void audio_adc_set_mic_gain(struct audio_adc_hdl *adc, u8 gain); */
+
+//简易版扩音器功能 使用解码数据流程把mic数据接入mix，能把数据输出到DAC/FM/IIS等 (mic_effect.c里面的混响只能输出到DAC)
+// 可用于mic to dac的测试 /mic混响数据到fm/iis输出功能
+//
+#if 0
 
 extern struct audio_adc_hdl adc_hdl;
 extern struct audio_decoder_task decode_task;
 extern struct audio_mixer mixer;
 
-
-//************************* MIC to DAC API *****************************//
-/* #define ADC_BUF_NUM        	2 */
-/* #define ADC_CH_NUM         	1 */
-/* #define ADC_IRQ_POINTS     	32//256 */
-/* #define ADC_BUFS_SIZE      	(ADC_BUF_NUM *ADC_CH_NUM* ADC_IRQ_POINTS) */
-#define PCM_BUF_LEN  		(4*1024)
-
-
+#define PCM_BUF_LEN  		(2*1024)
 enum {
     REVERB_STATUS_STOP = 0,
     REVERB_STATUS_START,
@@ -56,7 +50,6 @@ struct s_speaker_hdl {
 
     u32 process_len;
     struct audio_stream *stream;		// 音频流
-
     int mic_gain;
     u16 mic_sr;
     u16 src_out_sr;
@@ -68,12 +61,8 @@ struct s_speaker_hdl {
     u16 audio_max_speed;
     u16 audio_min_speed;
     u8 sync_start;
-
     u8 pcm_buf[PCM_BUF_LEN ];
     cbuffer_t pcm_cbuf;
-
-
-
     u32 status : 2;
     u32 source_ch_num : 2;
     u32 reverb_en : 2;
@@ -83,11 +72,8 @@ struct s_speaker_hdl {
     /* struct audio_decoder decoder; */
     struct audio_res_wait wait;
     struct audio_mixer_ch mix_ch;
-
     struct pcm_decoder pcm_dec;		// pcm解码句柄
-#if REVERB_ENABLE
-    REVERBN_API_STRUCT *p_reverb_hdl;
-#endif
+
 #if ECHO_ENABLE
     ECHO_API_STRUCT *p_echo_hdl;
 #endif
@@ -97,12 +83,26 @@ struct s_speaker_hdl {
 #if PITCH_ENABLE
     s_pitch_hdl *p_pitch_hdl;
 #endif
+    struct channel_switch   *channel_zoom;
+};
+static struct s_speaker_hdl *speaker_hdl = NULL;
+static u8 pcm_dec_maigc = 0;
+
+//echo 参数
+EF_REVERB_FIX_PARM effect_echo_fix_parm = {
+    .wetgain = 2048,			////湿声增益：[0:4096]
+    .drygain = 4096,				////干声增益: [0:4096]
+    .sr = LOUND_SPEAKER_MIC_SAMPLE_RATE,		////采样率
+    .max_ms = 200,				////所需要的最大延时，影响 need_buf 大小
 
 };
 
-
-static struct s_speaker_hdl *speaker_hdl = NULL;
-static u8 pcm_dec_maigc = 0;
+ECHO_PARM_SET effect_echo_parm = {
+    .delay = 200,				//回声的延时时间 0-300ms
+    .decayval = 50,				// 0-70%
+    .direct_sound_enable = 1,	//直达声使能  0/1
+    .filt_enable = 0,			//发散滤波器使能
+};
 
 static void adc_output_to_buf(void *priv, s16 *data, int len)
 {
@@ -134,37 +134,6 @@ static void pcm_dec_close(void)
         speaker_hdl->stream = NULL;
     }
 }
-
-void stop_loud_speaker(void)
-{
-    if (!speaker_hdl) {
-        return;
-    }
-    log_i("\n--func=%s\n", __FUNCTION__);
-
-    speaker_hdl->status = REVERB_STATUS_STOP;
-
-    audio_mic_close(&speaker_hdl->mic_ch, &speaker_hdl->adc_output);
-    pcm_dec_close();
-#if REVERB_ENABLE
-    close_reverb(speaker_hdl->p_reverb_hdl);
-#endif
-#if ECHO_ENABLE
-    close_echo(speaker_hdl->p_echo_hdl);
-#endif
-#if HOWLING_ENABLE
-    close_howling(speaker_hdl->p_howling_hdl);
-#endif
-#if PITCH_ENABLE
-    close_pitch(speaker_hdl->p_pitch_hdl);
-#endif
-
-    pcm_dec_relaese();
-
-    free(speaker_hdl);
-    speaker_hdl = NULL;
-}
-
 
 static int pcm_fread(void *hdl, void *buf, int len)
 {
@@ -249,16 +218,18 @@ static int pcm_dec_start(void)
     entries[entry_cnt++] = &dec->p_howling_hdl->entry;
 #endif
 
-#if REVERB_ENABLE
-    entries[entry_cnt++] = &dec->p_reverb_hdl->entry;
-#endif
-
 #if ECHO_ENABLE
     entries[entry_cnt++] = &dec->p_echo_hdl->entry;
 #endif
 #if PITCH_ENABLE
     entries[entry_cnt++] = &dec->p_pitch_hdl->entry;
+    //for test pitch
+    loundspeaker_set_pitch_para(66, LOUND_SPEAKER_MIC_SAMPLE_RATE, EFFECT_VOICECHANGE_KIN0, 150);
 #endif
+    if (dec->channel_zoom) {
+        entries[entry_cnt++] = &dec->channel_zoom->entry;
+    }
+
     entries[entry_cnt++] = &dec->mix_ch.entry;
     dec->stream = audio_stream_open(dec, dec_out_stream_resume);
     audio_stream_add_list(dec->stream, entries, entry_cnt);
@@ -266,6 +237,7 @@ static int pcm_dec_start(void)
 
     audio_output_set_start_volume(APP_AUDIO_STATE_MUSIC);
 
+    /* audio_adc_mic_start(&dec->mic_ch); */
     log_i("\n\n audio decoder start \n");
     dec->status = REVERB_STATUS_START;
     err = audio_decoder_start(&dec->pcm_dec.decoder);
@@ -313,6 +285,37 @@ static int pcmdec_wait_res_handler(struct audio_res_wait *wait, int event)
     }
     return err;
 }
+//************************* MIC to DAC API *****************************//
+void stop_loud_speaker(void)
+{
+    if (!speaker_hdl) {
+        return;
+    }
+    log_i("\n--func=%s\n", __FUNCTION__);
+
+    speaker_hdl->status = REVERB_STATUS_STOP;
+
+    audio_mic_close(&speaker_hdl->mic_ch, &speaker_hdl->adc_output);
+    pcm_dec_close();
+
+#if ECHO_ENABLE
+    close_echo(speaker_hdl->p_echo_hdl);
+#endif
+#if HOWLING_ENABLE
+    close_howling(speaker_hdl->p_howling_hdl);
+#endif
+#if PITCH_ENABLE
+    close_pitch(speaker_hdl->p_pitch_hdl);
+#endif
+    if (speaker_hdl->channel_zoom) {
+        channel_switch_close(&speaker_hdl->channel_zoom);
+    }
+    pcm_dec_relaese();
+
+    free(speaker_hdl);
+    speaker_hdl = NULL;
+    clock_remove_set(REVERB_CLK);
+}
 
 void start_loud_speaker(struct audio_fmt *fmt)
 {
@@ -321,6 +324,7 @@ void start_loud_speaker(struct audio_fmt *fmt)
     if (speaker_hdl) {
         stop_loud_speaker();
     }
+    clock_add_set(REVERB_CLK);
     reverb = zalloc(sizeof(struct s_speaker_hdl));
     log_i("speaker hdl:%lu", sizeof(struct s_speaker_hdl));
     ASSERT(reverb);
@@ -330,8 +334,7 @@ void start_loud_speaker(struct audio_fmt *fmt)
         f.sample_rate = fmt->sample_rate;
     }
     if (f.sample_rate == 0) {
-        f.sample_rate = 16000;
-        /* f.sample_rate = 44100; */
+        f.sample_rate = LOUND_SPEAKER_MIC_SAMPLE_RATE;
     }
     f.channel = 1;
 
@@ -339,23 +342,23 @@ void start_loud_speaker(struct audio_fmt *fmt)
     reverb->mic_sr = f.sample_rate;
     reverb->mic_gain = 2;
 
-#if REVERB_ENABLE
-    reverb->p_reverb_hdl = open_reverb(NULL, f.sample_rate);
-#endif
 
 #if ECHO_ENABLE
-    reverb->p_echo_hdl = open_echo(NULL, NULL);
+    reverb->p_echo_hdl = open_echo(&effect_echo_parm, &effect_echo_fix_parm);
     ASSERT(reverb->p_echo_hdl);
 #endif
 #if HOWLING_ENABLE
     reverb->p_howling_hdl = open_howling(NULL, f.sample_rate, audio_output_channel_num(), 1);
-    reverb->howling_en = 1;
 #endif
-
 
 #if PITCH_ENABLE
     reverb->p_pitch_hdl = open_pitch(NULL);
+    /* pause_pitch(reverb->p_pitch_hdl, 1); */
 #endif
+
+    if (audio_output_channel_num() != 1) {
+        reverb->channel_zoom = channel_switch_open(audio_output_channel_type(), 1024);
+    }
 #if 1
     cbuf_init(&reverb->pcm_cbuf, reverb->pcm_buf, sizeof(reverb->pcm_buf));
     if (audio_mic_open(&reverb->mic_ch, f.sample_rate, reverb->mic_gain) == 0) {
@@ -365,7 +368,7 @@ void start_loud_speaker(struct audio_fmt *fmt)
     }
 #endif
     reverb->pcm_dec.ch_num = 1;
-    reverb->pcm_dec.output_ch_num = audio_output_channel_num();
+    reverb->pcm_dec.output_ch_num = 1;//audio_output_channel_num(); echo/pitch 只能处理单声道数据
     reverb->pcm_dec.output_ch_type = audio_output_channel_type();
     reverb->pcm_dec.sample_rate = reverb->mic_sr;
 
@@ -381,9 +384,7 @@ void start_loud_speaker(struct audio_fmt *fmt)
 
     log_e("audio decoder task add wait err \n");
     audio_mic_close(&reverb->mic_ch, &reverb->adc_output);
-#if REVERB_ENABLE
-    close_reverb(reverb->p_reverb_hdl);
-#endif
+
 #if ECHO_ENABLE
     close_echo(reverb->p_echo_hdl);
 #endif
@@ -393,6 +394,10 @@ void start_loud_speaker(struct audio_fmt *fmt)
 #if PITCH_ENABLE
     close_pitch(reverb->p_pitch_hdl);
 #endif
+    if (speaker_hdl->channel_zoom) {
+        channel_switch_close(&speaker_hdl->channel_zoom);
+    }
+    clock_remove_set(REVERB_CLK);
 }
 /***************************************************************/
 int speaker_if_working(void)
@@ -403,58 +408,6 @@ int speaker_if_working(void)
     return 0;
 }
 
-
-void set_speaker_gain_up(u8 value)
-{
-    if ((!speaker_hdl) || (speaker_hdl->status != REVERB_STATUS_START)) {
-        return;
-    }
-    //o-31
-    speaker_hdl->mic_gain += value;
-    if (speaker_hdl->mic_gain > 14) {
-        speaker_hdl->mic_gain = 14;
-    }
-    audio_mic_set_gain(&speaker_hdl->mic_ch, speaker_hdl->mic_gain);
-    printf("mic gain up [%d]\n", speaker_hdl->mic_gain);
-}
-
-void set_speaker_gain_down(u8 value)
-{
-    if ((!speaker_hdl) || (speaker_hdl->status != REVERB_STATUS_START)) {
-        return;
-    }
-    if (speaker_hdl->mic_gain >= value) {
-        /* speaker_hdl->mic_gain = 0; */
-        speaker_hdl->mic_gain -= value;
-    }
-    audio_mic_set_gain(&speaker_hdl->mic_ch, speaker_hdl->mic_gain);
-    printf("mic gain [%d]\n", speaker_hdl->mic_gain);
-}
-
-void reset_speaker_src_out(u16 s_rate)
-{
-
-}
-
-void switch_holwing_en(void)
-{
-    if (speaker_hdl) {
-        speaker_hdl->howling_en ^= 1;
-        if (speaker_hdl->p_howling_hdl) {
-            pause_howling(speaker_hdl->p_howling_hdl, speaker_hdl->howling_en);
-            printf("howling_en [%d]", speaker_hdl->howling_en);
-        }
-    }
-}
-
-void switch_echo_en(void)
-{
-    if (speaker_hdl) {
-        speaker_hdl->reverb_en ^= 1;
-        printf("reverb_en [%d]", speaker_hdl->reverb_en);
-    }
-
-}
 
 void loud_speaker_pause(void)
 {
@@ -473,5 +426,111 @@ void loud_speaker_resume(void)
     }
 }
 
+/****************************效果设置接口***********************************/
+
+void switch_holwing_en(void)
+{
+    if (speaker_hdl) {
+        speaker_hdl->howling_en ^= 1;
+#if HOWLING_ENABLE
+        if (speaker_hdl->p_howling_hdl) {
+            pause_howling(speaker_hdl->p_howling_hdl, speaker_hdl->howling_en);
+            printf("howling_en [%d]", speaker_hdl->howling_en);
+        }
+#endif
+    }
+}
+
+void switch_echo_en(void)
+{
+    if (speaker_hdl) {
+        speaker_hdl->reverb_en ^= 1;
+        printf("reverb_en [%d]", speaker_hdl->reverb_en);
+#if ECHO_ENABLE
+        if (speaker_hdl->reverb_en) {
+            pause_echo(speaker_hdl->p_echo_hdl, speaker_hdl->reverb_en);
+        }
+#endif
+    }
+
+}
+
+/*----------------------------------------------------------------------------*/
+/**@brief    loundspeaker echo 回声延时调节接口
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+void loundspeaker_set_echo_delay(u32 delay)
+{
+#if ECHO_ENABLE
+    if (speaker_hdl == NULL || speaker_hdl->p_echo_hdl == NULL) {
+        return ;
+    }
+    effect_echo_parm.delay = delay;
+    update_echo_parm(speaker_hdl->p_echo_hdl, &effect_echo_parm);
+#endif
+}
+u32 loundspeaker_get_echo_delay(void)
+{
+#if ECHO_ENABLE
+    if (speaker_hdl && speaker_hdl->p_echo_hdl) {
+        return effect_echo_parm.delay;
+    }
+#endif
+    return 0;
+}
+/*----------------------------------------------------------------------------*/
+/**@brief   loundspeaker echo 回声衰减系数调节接口
+  @param
+  @return
+  @note
+  */
+/*----------------------------------------------------------------------------*/
+void loundspeaker_set_echo_decay(u32 decay)
+{
+#if ECHO_ENABLE
+    if (speaker_hdl == NULL || speaker_hdl->p_echo_hdl == NULL) {
+        return ;
+    }
+    effect_echo_parm.decayval = decay;
+    update_echo_parm(speaker_hdl->p_echo_hdl, &effect_echo_parm);
+#endif
+}
+
+u32 loundspeaker_get_echo_decay(void)
+{
+#if ECHO_ENABLE
+    if (speaker_hdl && speaker_hdl->p_echo_hdl) {
+        return effect_echo_parm.decayval;
+    }
+#endif
+    return 0;
+}
+/*----------------------------------------------------------------------------*/
+/**@brief    loundspeaker 变声参数设置
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+void loundspeaker_set_pitch_para(u32 shiftv, u32 sr, u8 effect, u32 formant_shift)
+{
+#if PITCH_ENABLE
+    if (speaker_hdl == NULL || speaker_hdl->p_pitch_hdl == NULL) {
+        return ;
+    }
+    PITCH_SHIFT_PARM p_pitch_parm = {0};//get_pitch_parm();
+
+    p_pitch_parm.sr = sr;
+    p_pitch_parm.shiftv = shiftv;
+    p_pitch_parm.effect_v = effect;
+    p_pitch_parm.formant_shift = formant_shift;
+
+    printf("\n\n\nshiftv[%d],sr[%d],effect[%d],formant_shift[%d] \n\n", p_pitch_parm.shiftv, p_pitch_parm.sr, p_pitch_parm.effect_v, p_pitch_parm.formant_shift);
+    update_picth_parm(speaker_hdl->p_pitch_hdl, &p_pitch_parm);
+#endif
+}
 #endif /*TCFG_LOUDSPEAKER_ENABLE*/
 

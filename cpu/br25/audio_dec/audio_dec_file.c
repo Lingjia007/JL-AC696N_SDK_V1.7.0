@@ -19,12 +19,18 @@
 
 #include "music/music_decrypt.h"
 #include "music/music_id3.h"
-#include "pitchshifter/pitchshifter_api.h"
-#include "mono2stereo/reverb_mono2stero_api.h"
+/* #include "pitchshifter/pitchshifter_api.h" */
+/* #include "mono2stereo/reverb_mono2stero_api.h" */
 #include "audio_enc.h"
 #include "clock_cfg.h"
-#include "application/audio_pitch.h"
-#include "application/audio_eq_drc_apply.h"
+#include "media/audio_voice_changer.h"
+#include "media/audio_eq_drc_apply.h"
+#include "audio_base.h"
+#include "channel_switch.h"
+#include "media/convert_data.h"
+#include "audio_effect/audio_dynamic_eq_demo.h"
+#include "media/effects_adj.h"
+#include "audio_effect/audio_eff_default_parm.h"
 
 
 #if TCFG_APP_MUSIC_EN
@@ -89,21 +95,15 @@ u8 file_dec_start_pause = 0;	// 启动解码后但不马上开始播放
 
 //////////////////////////////////////////////////////////////////////////////
 
-void *file_eq_drc_open(u16 sample_rate, u8 ch_num);
-void file_eq_drc_close(struct audio_eq_drc *eq_drc);
+
 extern void put_u16hex(u16 dat);
 
 extern int tws_api_get_tws_state();
 extern void local_tws_sync_no_check_data_buf(u8 no_check);
+extern int sd_active_status_control(u8 en);
+extern void sd_active_ctl_by_coding_type(u8 en);
 
 int file_dec_repeat_set(u8 repeat_num);
-
-surround_hdl *surround_open_demo(u8 ch_num);
-void surround_close(surround_hdl *surround);
-void surround_effect_switch(surround_hdl *surround, u32 effect_type);
-vbass_hdl *vbass_open_demo(u16 sample_rate, u8 ch_num);
-void vbass_close_demo(vbass_hdl *vbass);
-void vbass_switch(vbass_hdl *vbass, u32 vbass_switch);
 
 //////////////////////////////////////////////////////////////////////////////
 /*----------------------------------------------------------------------------*/
@@ -489,6 +489,7 @@ static int file_dec_start(void)
     }
 
 __open_ok:
+
 #if CHECK_SR_WHEN_DECODING
     if (dec->file_dec.decoder.dec_ops->coding_type == AUDIO_CODING_MP3) {
         audio_decoder_set_handler(&dec->file_dec.decoder, &file_decoder_handler_app); //注册 解码时检测采样率
@@ -565,37 +566,67 @@ __open_ok:
 
     dec_clock_add(dec->file_dec.decoder.dec_ops->coding_type);
 
-    /* #if TCFG_DEC_MIDI_ENABLE */
-    /* // midi功能设置 */
-    /* if (dec->file_dec.decoder.dec_ops->coding_type == AUDIO_CODING_MIDI) { */
-    /* extern int midi_init(void *info); */
-    /* memset(&dec->midi_init_info_val, 0, sizeof(MIDI_INIT_STRUCT)); */
-    /* int ret = midi_init(&dec->midi_init_info_val); */
-    /* if (ret) { */
-    /* goto __err3; */
-    /* } */
-    /* audio_decoder_ioctrl(&dec->file_dec.decoder, CMD_INIT_CONFIG, &dec->midi_init_info_val); */
-    /* } */
-    /* #endif */
+
     if (dec->stream_handler && (dec->pick_flag == 0)) {
         dec->stream_handler(dec->stream_priv, FILE_DEC_STREAM_OPEN, dec);
         goto __stream_set_end;
     }
-    dec->eq_drc = file_eq_drc_open(dec->file_dec.sample_rate, dec->file_dec.output_ch_num);
-
 #if AUDIO_SURROUND_CONFIG
-    dec->surround = surround_open_demo(dec->file_dec.output_ch_num);
+    dec->surround = surround_open_demo(AEID_MUSIC_SURROUND, dec->file_dec.output_ch_type);
 #endif
+
 #if AUDIO_VBASS_CONFIG
-    dec->vbass = vbass_open_demo(dec->file_dec.sample_rate, dec->file_dec.output_ch_num);
+    dec->vbass_prev_gain = audio_gain_open_demo(AEID_MUSIC_VBASS_PREV_GAIN, dec->file_dec.output_ch_num);
+    dec->ns_gate = audio_noisegate_open_demo(AEID_MUSIC_NS_GATE, dec->file_dec.sample_rate, dec->file_dec.output_ch_num);
+    //虚拟低音
+    dec->vbass = audio_vbass_open_demo(AEID_MUSIC_VBASS, dec->file_dec.sample_rate, dec->file_dec.output_ch_num);
 #endif
 
+#if TCFG_EQ_ENABLE && TCFG_AUDIO_OUT_EQ_ENABLE
+    dec->high_bass = high_bass_eq_open(dec->file_dec.sample_rate, dec->file_dec.output_ch_num);
+    dec->hb_drc = high_bass_drc_open(dec->file_dec.sample_rate, dec->file_dec.output_ch_num);
+    if (dec->hb_drc && dec->hb_drc->run32bit) {
+#if defined(TCFG_DRC_ENABLE) && TCFG_DRC_ENABLE
+        dec->hb_convert = convet_data_open(0, 512);
+#endif
+    }
+#endif
 
+#if TCFG_EQ_ENABLE && TCFG_MUSIC_MODE_EQ_ENABLE
+    dec->eq = music_eq_open(dec->file_dec.sample_rate, dec->file_dec.output_ch_num);// eq
+#if TCFG_DRC_ENABLE && TCFG_MUSIC_MODE_DRC_ENABLE
+    dec->drc = music_drc_open(dec->file_dec.sample_rate, dec->file_dec.output_ch_num);//drc
+#endif/*TCFG_MUSIC_MODE_DRC_ENABLE*/
+#if defined(TCFG_DRC_ENABLE) && TCFG_DRC_ENABLE
+    if (dec->eq && dec->eq->out_32bit) {
+        dec->convert = convet_data_open(0, 512);
+    }
+#endif
+#if defined(MUSIC_EXT_EQ_AFTER_DRC) && MUSIC_EXT_EQ_AFTER_DRC
+    dec->ext_eq = music_ext_eq_open(dec->file_dec.sample_rate, dec->file_dec.output_ch_num);
+#endif
+
+#if defined(TCFG_DYNAMIC_EQ_ENABLE) && TCFG_DYNAMIC_EQ_ENABLE
+    dec->eq2 = music_eq2_open(dec->file_dec.sample_rate, dec->file_dec.output_ch_num);// eq
+    dec->dy_eq = audio_dynamic_eq_ctrl_open(AEID_MUSIC_DYNAMIC_EQ, dec->file_dec.sample_rate, dec->file_dec.output_ch_num);//动态eq
+    dec->convert2 = convet_data_open(0, 512);
+#endif/*TCFG_DYNAMIC_EQ_ENABLE*/
+#if defined(TCFG_PHASER_GAIN_AND_CH_SWAP_ENABLE) && TCFG_PHASER_GAIN_AND_CH_SWAP_ENABLE
+    dec->gain = audio_gain_open_demo(AEID_MUSIC_GAIN, dec->file_dec.output_ch_num);
+#endif
+
+#endif/*TCFG_MUSIC_MODE_EQ_ENABLE*/
 
     // 数据流串联
-    struct audio_stream_entry *entries[8] = {NULL};
+    struct audio_stream_entry *entries[16] = {NULL};
     u8 entry_cnt = 0;
+    u8 rl_rr_entry_start = 0;
     entries[entry_cnt++] = &dec->file_dec.decoder.entry;
+
+#if SYS_DIGVOL_GROUP_EN
+    void *dvol_entry = sys_digvol_group_ch_open("music_file", -1, NULL);
+    entries[entry_cnt++] = dvol_entry;
+#endif // SYS_DIGVOL_GROUP_EN
 
 #if FILE_DEC_PICK_EN
     if (dec->pick_flag) {
@@ -610,29 +641,77 @@ __open_ok:
         }
 #endif
 
-#if TCFG_EQ_ENABLE && TCFG_MUSIC_MODE_EQ_ENABLE
-        if (dec->eq_drc) {
-            entries[entry_cnt++] = &dec->eq_drc->entry;
+
+#if AUDIO_VBASS_CONFIG
+        if (dec->vbass_prev_gain) {
+            entries[entry_cnt++] = &dec->vbass_prev_gain->entry;
+        }
+        if (dec->ns_gate) {
+            entries[entry_cnt++] = &dec->ns_gate->entry;
+        }
+
+        if (dec->vbass) {
+            entries[entry_cnt++] = &dec->vbass->entry;
         }
 #endif
 
+#if TCFG_EQ_ENABLE && TCFG_AUDIO_OUT_EQ_ENABLE
+        if (dec->high_bass) { //高低音
+            entries[entry_cnt++] = &dec->high_bass->entry;
+        }
+        if (dec->hb_drc) { //高低音后drc
+            entries[entry_cnt++] = &dec->hb_drc->entry;
+#if defined(TCFG_DRC_ENABLE) && TCFG_DRC_ENABLE
+            if (dec->hb_convert) {
+                entries[entry_cnt++] = &dec->hb_convert->entry;
+            }
+#endif
+        }
+#endif
+
+        rl_rr_entry_start = entry_cnt - 1;//记录eq的上一个节点
+#if defined(TCFG_PHASER_GAIN_AND_CH_SWAP_ENABLE) && TCFG_PHASER_GAIN_AND_CH_SWAP_ENABLE
+        if (dec->gain) {
+            entries[entry_cnt++] = &dec->gain->entry;
+        }
+#endif
 #if AUDIO_SURROUND_CONFIG
         if (dec->surround) {
             entries[entry_cnt++] = &dec->surround->entry;
         }
 #endif
 
-#if AUDIO_VBASS_CONFIG
-        if (dec->vbass) {
-            entries[entry_cnt++] = &dec->vbass->entry;
-        }
+#if TCFG_EQ_ENABLE && TCFG_MUSIC_MODE_EQ_ENABLE
+
+        if (dec->eq) {
+            entries[entry_cnt++] = &dec->eq->entry;
+            if (dec->drc) {
+                entries[entry_cnt++] = &dec->drc->entry;
+            }
+#if defined(TCFG_DRC_ENABLE) && TCFG_DRC_ENABLE
+            if (dec->convert) {
+                entries[entry_cnt++] = &dec->convert->entry;
+            }
+#endif
+#if defined(MUSIC_EXT_EQ_AFTER_DRC) && MUSIC_EXT_EQ_AFTER_DRC
+            if (dec->ext_eq) {
+                entries[entry_cnt++] = &dec->ext_eq->entry;
+            }
+#endif
+#if defined(TCFG_DYNAMIC_EQ_ENABLE) && TCFG_DYNAMIC_EQ_ENABLE
+            if (dec->eq2) {
+                entries[entry_cnt++] = &dec->eq2->entry;
+            }
+            if (dec->dy_eq && dec->dy_eq->dy_eq) {
+                entries[entry_cnt++] = &dec->dy_eq->dy_eq->entry;
+            }
+            if (dec->convert2) {
+                entries[entry_cnt++] = &dec->convert2->entry;
+            }
 #endif
 
-
-#if SYS_DIGVOL_GROUP_EN
-        void *dvol_entry = sys_digvol_group_ch_open("music_file", -1, NULL);
-        entries[entry_cnt++] = dvol_entry;
-#endif // SYS_DIGVOL_GROUP_EN
+        }
+#endif
 
 
 
@@ -701,20 +780,55 @@ __stream_set_end:
         goto __err3;
     }
 
+    sd_active_ctl_by_coding_type(1);
     return 0;
 
 __err3:
     dec->file_dec.status = 0;
+#if TCFG_SPEED_PITCH_ENABLE
     if (dec->p_pitchspeed_hdl) {
         close_pitchspeed(dec->p_pitchspeed_hdl);
     }
-    file_eq_drc_close(dec->eq_drc);
+#endif
+
 #if AUDIO_SURROUND_CONFIG
-    surround_close(dec->surround);
+    surround_close_demo(dec->surround);
 #endif
 #if AUDIO_VBASS_CONFIG
-    vbass_close_demo(dec->vbass);
+    audio_gain_close_demo(dec->vbass_prev_gain);
+    audio_noisegate_close_demo(dec->ns_gate);
+    audio_vbass_close_demo(dec->vbass);
 #endif
+
+#if TCFG_EQ_ENABLE && TCFG_AUDIO_OUT_EQ_ENABLE
+    high_bass_eq_close(dec->high_bass);
+    high_bass_drc_close(dec->hb_drc);
+#if defined(TCFG_DRC_ENABLE) && TCFG_DRC_ENABLE
+    convet_data_close(dec->hb_convert);
+#endif
+#endif
+
+#if TCFG_EQ_ENABLE && TCFG_MUSIC_MODE_EQ_ENABLE
+    music_eq_close(dec->eq);
+#if TCFG_DRC_ENABLE && TCFG_MUSIC_MODE_DRC_ENABLE
+    music_drc_close(dec->drc);
+#endif
+#if defined(TCFG_DRC_ENABLE) && TCFG_DRC_ENABLE
+    convet_data_close(dec->convert);
+#endif
+#if defined(MUSIC_EXT_EQ_AFTER_DRC) && MUSIC_EXT_EQ_AFTER_DRC
+    music_ext_eq_close(dec->ext_eq);
+#endif
+#if defined(TCFG_DYNAMIC_EQ_ENABLE) && TCFG_DYNAMIC_EQ_ENABLE
+    music_eq2_close(dec->eq2);
+    audio_dynamic_eq_ctrl_close(dec->dy_eq);
+    convet_data_close(dec->convert2);
+#endif
+#if defined(TCFG_PHASER_GAIN_AND_CH_SWAP_ENABLE) && TCFG_PHASER_GAIN_AND_CH_SWAP_ENABLE
+    audio_gain_close_demo(dec->gain);
+#endif
+#endif
+
 
     audio_mixer_ch_close(&dec->mix_ch);
 #if TCFG_PCM_ENC2TWS_ENABLE
@@ -907,7 +1021,9 @@ int file_dec_open(void *file, struct audio_dec_breakpoint *bp)
 
     log_i("file_dec_open: in, 0x%x, bp:0x%x \n", file, bp);
 
+    vddiom_set_dynamic(TCFG_VDDIO_DEV_ACCESS_LEVEL);
     if ((!dec) || (!file)) {
+        vddiom_set_dynamic(TCFG_LOWPOWER_VDDIOM_LEVEL);
         return -EPERM;
     }
     dec->file = file;
@@ -951,6 +1067,7 @@ int file_dec_open(void *file, struct audio_dec_breakpoint *bp)
 void file_dec_close(void)
 {
     if (!file_dec) {
+        vddiom_set_dynamic(TCFG_LOWPOWER_VDDIOM_LEVEL);
         return;
     }
 
@@ -961,16 +1078,49 @@ void file_dec_close(void)
         file_dec->file_dec.status = 0;
         audio_mixer_ch_pause(&file_dec->mix_ch, 1);
         file_decoder_close(&file_dec->file_dec);
+#if TCFG_SPEED_PITCH_ENABLE
         if (file_dec->p_pitchspeed_hdl) {
             close_pitchspeed(file_dec->p_pitchspeed_hdl);
         }
-        file_eq_drc_close(file_dec->eq_drc);
+#endif
 #if AUDIO_SURROUND_CONFIG
-        surround_close(file_dec->surround);
+        surround_close_demo(file_dec->surround);
 #endif
 #if AUDIO_VBASS_CONFIG
-        vbass_close_demo(file_dec->vbass);
+        audio_gain_close_demo(file_dec->vbass_prev_gain);
+        audio_noisegate_close_demo(file_dec->ns_gate);
+        audio_vbass_close_demo(file_dec->vbass);
 #endif
+
+#if TCFG_EQ_ENABLE && TCFG_AUDIO_OUT_EQ_ENABLE
+        high_bass_eq_close(file_dec->high_bass);
+        high_bass_drc_close(file_dec->hb_drc);
+#if defined(TCFG_DRC_ENABLE) && TCFG_DRC_ENABLE
+        convet_data_close(file_dec->hb_convert);
+#endif
+#endif
+
+#if TCFG_EQ_ENABLE && TCFG_MUSIC_MODE_EQ_ENABLE
+        music_eq_close(file_dec->eq);
+#if TCFG_DRC_ENABLE && TCFG_MUSIC_MODE_DRC_ENABLE
+        music_drc_close(file_dec->drc);
+#endif
+#if defined(TCFG_DRC_ENABLE) && TCFG_DRC_ENABLE
+        convet_data_close(file_dec->convert);
+#endif
+#if defined(MUSIC_EXT_EQ_AFTER_DRC) && MUSIC_EXT_EQ_AFTER_DRC
+        music_ext_eq_close(file_dec->ext_eq);
+#endif
+#if defined(TCFG_DYNAMIC_EQ_ENABLE) && TCFG_DYNAMIC_EQ_ENABLE
+        music_eq2_close(file_dec->eq2);
+        audio_dynamic_eq_ctrl_close(file_dec->dy_eq);
+        convet_data_close(file_dec->convert2);
+#endif
+#if defined(TCFG_PHASER_GAIN_AND_CH_SWAP_ENABLE) && TCFG_PHASER_GAIN_AND_CH_SWAP_ENABLE
+        audio_gain_close_demo(file_dec->gain);
+#endif
+#endif
+
 
         audio_mixer_ch_close(&file_dec->mix_ch);
 #if TCFG_PCM_ENC2TWS_ENABLE
@@ -999,9 +1149,11 @@ void file_dec_close(void)
 
 
     file_dec_release();
+    sd_active_status_control(0);
 
     clock_set_cur();
     log_i("file_dec_close: exit\n");
+    vddiom_set_dynamic(TCFG_LOWPOWER_VDDIOM_LEVEL);
 }
 
 /*----------------------------------------------------------------------------*/
@@ -1345,7 +1497,6 @@ int file_dec_ab_repeat_close(void)
 
 #endif /*FILE_DEC_AB_REPEAT_EN*/
 
-#endif /*TCFG_APP_MUSIC_EN*/
 
 
 /*----------------------------------------------------------------------------*/
@@ -1365,168 +1516,4 @@ void file_decoder_pp_ctrl(struct file_decoder *dec, u8 play)
 #endif /*TCFG_APP_MUSIC_EN*/
 }
 
-
-
-/*----------------------------------------------------------------------------*/
-/**@brief    音乐模式 eq drc 打开
-   @param    sample_rate:采样率
-   @param    ch_num:通道个数
-   @return   句柄
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-void *file_eq_drc_open(u16 sample_rate, u8 ch_num)
-{
-
-#if TCFG_EQ_ENABLE
-
-    struct audio_eq_drc *eq_drc = NULL;
-    struct audio_eq_drc_parm effect_parm = {0};
-#if TCFG_MUSIC_MODE_EQ_ENABLE
-    effect_parm.eq_en = 1;
-
-#if TCFG_DRC_ENABLE
-#if TCFG_MUSIC_MODE_DRC_ENABLE
-    effect_parm.drc_en = 1;
-    effect_parm.drc_cb = drc_get_filter_info;
-#endif
-#endif
-
-
-    if (effect_parm.eq_en) {
-        effect_parm.async_en = 1;
-        if (effect_parm.drc_en) {
-            effect_parm.out_32bit = 1;
-        }
-        effect_parm.online_en = 1;
-        effect_parm.mode_en = 1;
-    }
-
-    effect_parm.eq_name = song_eq_mode;
-#if TCFG_EQ_DIVIDE_ENABLE
-    effect_parm.divide_en = 1;
-#endif
-
-
-    effect_parm.ch_num = ch_num;
-    effect_parm.sr = sample_rate;
-    effect_parm.eq_cb = eq_get_filter_info;
-    printf("ch_num %d\n,sr %d\n", ch_num, sample_rate);
-    eq_drc = audio_eq_drc_open(&effect_parm);
-
-    clock_add(EQ_CLK);
-    if (effect_parm.drc_en) {
-        clock_add(EQ_DRC_CLK);
-    }
-#endif
-    return eq_drc;
-#endif
-    return NULL;
-}
-
-/*----------------------------------------------------------------------------*/
-/**@brief    音乐模式 eq drc 关闭
-   @param    句柄
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-void file_eq_drc_close(struct audio_eq_drc *eq_drc)
-{
-#if TCFG_EQ_ENABLE
-#if TCFG_MUSIC_MODE_EQ_ENABLE
-    if (eq_drc) {
-        audio_eq_drc_close(eq_drc);
-        eq_drc = NULL;
-        clock_remove(EQ_CLK);
-#if TCFG_DRC_ENABLE
-#if TCFG_MUSIC_MODE_DRC_ENABLE
-        clock_remove(EQ_DRC_CLK);
-#endif
-#endif
-    }
-#endif
-#endif
-    return;
-}
-
-
-
-/*----------------------------------------------------------------------------*/
-/**@brief    环绕音效、虚拟低音切换例子
-   @param    eff_mode:
-			KARAOKE_SPK_OST,//原声
-			KARAOKE_SPK_DBB,//重低音
-			KARAOKE_SPK_SURROUND,//全景环绕
-			KARAOKE_SPK_3D,//3d环绕
-			KARAOKE_SPK_FLOW_VOICE,//流动人声
-			KARAOKE_SPK_KING,//王者荣耀
-			KARAOKE_SPK_WAR,//四季战场
-			KARAOKE_SPK_MAX,
-
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-void audio_file_effect_switch(u8 eff_mode)
-{
-#if TCFG_APP_MUSIC_EN
-    if (!file_dec) {
-        return;
-    }
-    log_i("SPK eff***************:%d ", eff_mode);
-#if AUDIO_SURROUND_CONFIG
-    surround_hdl *surround = file_dec->surround;
-#if AUDIO_VBASS_CONFIG
-    vbass_hdl *vbass = file_dec->vbass;
-    if (eff_mode != KARAOKE_SPK_DBB) {
-        vbass_switch(vbass, 0);
-    }
-#endif
-    switch (eff_mode) {
-    case KARAOKE_SPK_OST://原声
-        surround_effect_switch(surround, EFFECT_OFF);
-        log_i("spk_OST\n");
-        break;
-    case KARAOKE_SPK_DBB://重低音
-        /* tone_play_index(IDEX_TONE_VABSS, 1); */
-        surround_effect_switch(surround, EFFECT_OFF);//这里要用回原声处理的地方不一样
-
-#if AUDIO_VBASS_CONFIG
-        vbass_switch(vbass, 1);
-#endif
-        log_i("spk_DDB\n");
-        break;
-    case KARAOKE_SPK_SURROUND://全景环绕
-        /* tone_play_index(IDEX_TONE_SURROUND, 1); */
-        surround_effect_switch(surround, EFFECT_3D_PANORAMA);
-        log_i("spk_SURRROUND\n");
-        break;
-    case KARAOKE_SPK_3D://3d旋转
-        /* tone_play_index(IDEX_TONE_3D, 1); */
-        surround_effect_switch(surround, EFFECT_3D_ROTATES);
-        log_i("spk_3D\n");
-        break;
-    case KARAOKE_SPK_FLOW_VOICE://流动人声
-        /* tone_play_index(IDEX_TONE_FLOW, 1); */
-        surround_effect_switch(surround, EFFECT_FLOATING_VOICE);
-        log_i("spk_FLOW\n");
-        break;
-    case KARAOKE_SPK_KING://王者荣耀
-        /* tone_play_index(IDEX_TONE_KING, 1); */
-        surround_effect_switch(surround, EFFECT_GLORY_OF_KINGS);
-        log_i("spk_KING\n");
-        break;
-    case KARAOKE_SPK_WAR://四季战场
-        /* tone_play_index(IDEX_TONE_WAR, 1); */
-        surround_effect_switch(surround, EFFECT_FOUR_SENSION_BATTLEFIELD);
-        log_i("spk_WAR\n");
-        break;
-    default:
-        log_i("spk_ERROR\n");
-        break;
-    }
-#endif
-#endif
-}
-
+#endif /*TCFG_APP_MUSIC_EN*/

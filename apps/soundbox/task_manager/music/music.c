@@ -99,6 +99,8 @@ const struct __dev_tone device_tone[] = {
     {"sd1",  		"sd1", 		TONE_RES_ROOT_PATH"tone/sd.*", 	 	DEVICE_INDEX_SD1}			,
     {"sd1_rec",  	"sd1", 		TONE_RES_ROOT_PATH"tone/sd.*", 	 	DEVICE_INDEX_SD1_REC}		,
 };
+
+
 static void  music_tone_play_end_callback(void *priv, int flag);
 int music_device_tone_play(char *logo)
 {

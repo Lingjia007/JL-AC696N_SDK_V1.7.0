@@ -158,6 +158,13 @@ SECTIONS
 		tool_interface_end = .;
 
 		. = ALIGN(4);
+        cmd_interface_begin = .;
+        KEEP(*(.eff_cmd))
+        cmd_interface_end = .;
+		. = ALIGN(4);
+
+
+		. = ALIGN(4);
         adapter_idev_begin = .;
         KEEP(*(.adapter_idev))
         adapter_idev_end = .;
@@ -185,15 +192,16 @@ SECTIONS
 
 #if (!TCFG_CODE_RUN_RAM_FM_MODE)
  	    *(.usr_timer_const)
-		*(.usr_timer_code)
     	*(.timer_const)
-		*(.timer_code)
     	*(.cbuf_const)
-		*(.cbuf_code)
-		*(.fm_data_code)
 		*(.fm_data_const)
 		. = ALIGN(4);
 #endif
+		*(.usr_timer_code)
+		*(.timer_code)
+		*(.cbuf_code)
+		*(.fm_data_code)
+		. = ALIGN(4);
 
 		/* . = ALIGN(4); */
         /* storage_device_begin = .; */
@@ -204,11 +212,30 @@ SECTIONS
         *(.gpio_ram)
 		. = ALIGN(4);
         *(.LED_code)
+#if (!TCFG_CODE_RUN_RAM_FM_MODE)
 		. = ALIGN(4);
         *(.LED_const)
+		. = ALIGN(4);
+        *(.gpio_const_ram)
+#endif
 #endif
 		. = ALIGN(4);
 
+        __movable_region_start = .;
+        *(.movable.region.1)
+        __movable_region2_start = .;
+        *(.movable.region.2)
+        __movable_region3_start = .;
+        *(.movable.region.3)
+        __movable_region4_start = .;
+        *(.movable.region.4)
+        __movable_region_end = .;
+        __movable_region1_size = ABSOLUTE(__movable_region2_start - __movable_region_start);
+        __movable_region2_size = ABSOLUTE(__movable_region3_start - __movable_region2_start);
+        __movable_region3_size = ABSOLUTE(__movable_region4_start - __movable_region3_start);
+        __movable_region4_size = ABSOLUTE(__movable_region_end - __movable_region4_start);
+        __movable_region_size = ABSOLUTE(__movable_region_end - __movable_region_start);
+		. = ALIGN(4);
 
 		/********maskrom arithmetic ****/
         *(.bfilt_code)
@@ -278,6 +305,14 @@ SECTIONS
         . = ALIGN(4);
     	*(.alac_dec_code)
         . = ALIGN(4);
+
+#if (!VM_SPI_CODE_SEC_AT_DATA_RAM)
+        . = ALIGN(4);
+        _SPI_CODE_START = . ;
+        *(.spi_code)
+		. = ALIGN(4);
+        _SPI_CODE_END = . ;
+#endif
 
         *(.text*)
         *(.LOG_TAG_CONST*)
@@ -418,17 +453,33 @@ SECTIONS
 
 #if (TCFG_CODE_RUN_RAM_FM_MODE)
  	    *(.usr_timer_const)
-		*(.usr_timer_code)
     	*(.timer_const)
-		*(.timer_code)
     	*(.cbuf_const)
-		*(.cbuf_code)
-		*(.fm_data_code)
 		*(.fm_data_const)
+#if (!TCFG_LED7_RUN_RAM)
 		. = ALIGN(4);
+        *(.LED_const)
+		. = ALIGN(4);
+        *(.gpio_const_ram)
+#endif
+		. = ALIGN(4);
+		/* *(.usr_timer_code) */
+		/* *(.timer_code) */
+		/* *(.cbuf_code) */
+		/* *(.fm_data_code) */
+		/* . = ALIGN(4); */
 #endif
 
-
+		. = ALIGN(4);
+        __app_movable_slot_start = .;
+        *(.movable.slot.1)
+        __app_movable_slot2_start = .;
+        *(.movable.slot.2)
+        __app_movable_slot3_start = .;
+        *(.movable.slot.3)
+        __app_movable_slot4_start = .;
+        *(.movable.slot.4)
+        __app_movable_slot_end = .;
 
 		*(.flushinv_icache)
         *(.os_critical_code)
@@ -437,13 +488,18 @@ SECTIONS
         *(.chargebox_code)
 
         *(.fat_data_code)
+
+#if (VM_SPI_CODE_SEC_AT_DATA_RAM)
 		. = ALIGN(4);
         _SPI_CODE_START = . ;
         *(.spi_code)
 		. = ALIGN(4);
         _SPI_CODE_END = . ;
+#endif
 
 #if  (TCFG_LED7_RUN_RAM)
+		. = ALIGN(4);
+        *(.gpio_const_ram)
 		. = ALIGN(4);
         *(.gpio_ram)
 		. = ALIGN(4);
@@ -451,6 +507,15 @@ SECTIONS
 		. = ALIGN(4);
         *(.LED_const)
 #endif
+
+		. = ALIGN(4);
+        *(.movable.stub.1)
+        *(.movable.stub.2)
+        *(.movable.stub.3)
+        *(.movable.stub.4)
+        *(*.text.cache.L1)
+        *(*.text.const.cache.L2)
+
 		. = ALIGN(4);
     	data_code_end = .;
 	} > ram0
@@ -513,6 +578,8 @@ SECTIONS
             tws_bulk_pool_end = tws_bulk_pool;
 #endif
             . = tws_bulk_pool_end;
+
+            *(.btstack_hdl_pool)
 #endif
 		}
 
@@ -658,6 +725,13 @@ SECTIONS
 			o_fm_end = .;
 			*(.fm_mem)
 			*(.linein_pcm_mem)
+#if TCFG_CODE_RUN_OVERLAY_FM_MODE
+            . = ALIGN(4);
+            __fm_overlay_movable_saddr = .;
+            *(.fm_overlay_movable_code)
+            __fm_overlay_movable_eaddr = __fm_overlay_movable_saddr + CONFIG_FM_MOVABLE_CODE_SIZE;
+            . = __fm_overlay_movable_eaddr;
+#endif
 		}
         .overlay_pc
 		{
@@ -679,6 +753,7 @@ SECTIONS
 
     } > ram0
 
+	overlay_end = .;
 
 #ifdef CONFIG_CODE_BANK_ENABLE
     bank_code_run_addr = .;
@@ -760,6 +835,7 @@ SECTIONS
 #include "driver/cpu/br25/driver_lib.ld"
 #include "btctrler/port/br25/btctler_lib.ld"
 
+ASSERT(__movable_region1_size <= CONFIG_FM_MOVABLE_CODE_SIZE, "__movable_region1_size > CONFIG_FM_MOVABLE_CODE_SIZE, Please modify CONFIG_FM_MOVABLE_CODE_SIZE");
 //================== Section Info Export ====================//
 text_begin  = ADDR(.text);
 text_size   = SIZEOF(.text);

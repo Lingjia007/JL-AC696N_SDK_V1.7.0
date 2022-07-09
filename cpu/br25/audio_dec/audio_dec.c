@@ -4,23 +4,25 @@
 #include "classic/tws_api.h"
 #include "classic/hci_lmp.h"
 #include "effectrs_sync.h"
-#include "application/audio_eq_drc_apply.h"
+#include "audio_effect/audio_eq_drc_demo.h"
 #include "app_config.h"
 #include "audio_config.h"
 #include "audio_enc.h"
 #include "audio_dec.h"
 #include "app_main.h"
 #include "audio_digital_vol.h"
+/* #include "fm_emitter/fm_emitter_manage.h" */
 /* #include "asm/audio_spdif.h" */
 #include "clock_cfg.h"
-/* #include "audio_reverb.h" */
 #include "btstack/avctp_user.h"
 #include "application/audio_output_dac.h"
 #include "application/audio_energy_detect.h"
-#include "application/audio_vocal_remove.h"
 #include "application/audio_dig_vol.h"
 #include "audio_dongle_codec.h"
+#include "media/audio_equalloudness_eq.h"
 #include "audio_spectrum.h"
+#include "application/audio_vocal_remove.h"
+#include "audio_effect/audio_sound_track_2_p_x.h"
 #include "audio_utils.h"
 
 #ifndef CONFIG_LITE_AUDIO
@@ -42,7 +44,7 @@ void *dongle_digvol_last = NULL;
 void *dongle_digvol_last_entry = NULL;
 #endif
 
-#if AUDIO_OUTPUT_INCLUDE_IIS
+#if (AUDIO_OUTPUT_INCLUDE_IIS)
 void *iis_digvol_last = NULL;
 void *iis_digvol_last_entry = NULL;
 struct audio_stream_entry *iis_last_entry = NULL;
@@ -84,7 +86,10 @@ struct audio_decoder_task 	localtws_decode_task = {0};
 
 u8 audio_dec_inited = 0;
 
-struct audio_eq_drc *mix_eq_drc = NULL;
+#if AUDIO_EQUALLOUDNESS_CONFIG
+loudness_hdl *loudness;
+#endif
+
 
 u8  audio_src_hw_filt[SRC_FILT_POINTS * SRC_CHI * 2 * MAX_SRC_NUMBER] ALIGNED(4); /*SRC的滤波器必须4个byte对齐*/
 s16 mix_buff[AUDIO_MIXER_LEN / 2] SEC(.dec_mix_buff);
@@ -98,7 +103,7 @@ s16 dac_sync_buff[256];
 #if AUDIO_VOCAL_REMOVE_EN
 vocal_remove_hdl *mix_vocal_remove_hdl = NULL;
 void *vocal_remove_open(u8 ch_num);
-struct channel_switch *mix_ch_switch = NULL;//声道变换,单声道时，先让解码出立体声，做完人声消除，再变单声道
+struct channel_switch *vocal_remove_mix_ch_switch = NULL;//声道变换,单声道时，先让解码出立体声，做完人声消除，再变单声道
 #endif
 
 
@@ -107,8 +112,6 @@ extern const int config_mixer_en;
 
 
 //////////////////////////////////////////////////////////////////////////////
-void *mix_out_eq_drc_open(u16 sample_rate, u8 ch_num);
-void mix_out_eq_drc_close(struct audio_eq_drc *eq_drc);
 
 #if AUDIO_SPECTRUM_CONFIG
 extern spectrum_fft_hdl *spec_hdl;
@@ -127,8 +130,10 @@ static int audio_phase_inver_data_handler(struct audio_stream_entry *entry,
         struct audio_data_frame *out)
 {
     struct _audio_phase_inver_hdl *hdl = container_of(entry, struct _audio_phase_inver_hdl, entry);
-    out->data = in->data;
     out->data_len = in->data_len;
+    out->data = in->data;
+    out->data_sync = in->data_sync;
+    out->channel = in->channel;
     if (in->data_len - in->offset > 0) {
         digital_phase_inverter_s16(in->data + in->offset / 2, in->data_len - in->offset);
     }
@@ -259,6 +264,16 @@ void audio_mode_main_dec_open(u32 state)
 #endif
 }
 
+static u8 dac_fixed_16k = 0;
+void set_fixed_dac_output_rate16K(u8 mark)
+{
+    dac_fixed_16k = mark ? 1 : 0;
+}
+u8 get_t_fixed_dac_output_rate16k(void)
+{
+    return dac_fixed_16k;
+}
+
 
 /*----------------------------------------------------------------------------*/
 /**@brief    获取输出默认采样率
@@ -270,17 +285,22 @@ void audio_mode_main_dec_open(u32 state)
 /*----------------------------------------------------------------------------*/
 u32 audio_output_nor_rate(void)
 {
-#if AUDIO_OUTPUT_INCLUDE_IIS
+#if (TCFG_IIS_ENABLE && TCFG_IIS_OUTPUT_EN)
+    /* return 0; */
     return TCFG_IIS_OUTPUT_SR;
 #endif
 #if TCFG_SPDIF_ENABLE
     return 44100;
 #endif
 
-#if AUDIO_OUTPUT_INCLUDE_DAC
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DAC)
 
 #if (TCFG_MIC_EFFECT_ENABLE)
-    return TCFG_REVERB_SAMPLERATE_DEFUAL;
+    if (dac_fixed_16k) {
+        return 16000;
+    } else {
+        return TCFG_REVERB_SAMPLERATE_DEFUAL;
+    }
 #endif
     /* return  app_audio_output_samplerate_select(input_rate, 1); */
 #elif (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_BT)
@@ -318,7 +338,7 @@ u32 audio_output_rate(int input_rate)
         y_printf("+++  \n");
         return audio_sbc_enc_get_rate();
     }
-#elif (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DONGLE)
+#elif (AUDIO_OUTPUT_WAY_DONGLE && AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DONGLE)
     return DONGLE_OUTPUT_SAMPLE_RATE;
 #endif
 
@@ -577,6 +597,17 @@ int audio_dec_occupy_trace_hdl(void *priv, u32 idle_total)
     return 0;
 }
 
+
+extern void audio_adda_gain_dump(void);//打印所有adc,dac的增益
+/*音频配置实时跟踪，可以用来查看ADC/DAC增益，或者其他寄存器配置*/
+static void audio_config_trace(void *priv)
+{
+    printf(">>Audio_Config_Trace:\n");
+    //audio_adda_gain_dump();
+    //audio_adda_dump();
+    //mem_stats();
+}
+
 /*----------------------------------------------------------------------------*/
 /**@brief    音频解码初始化
    @param
@@ -675,19 +706,7 @@ int audio_dec_init()
 
     struct audio_stream_entry *entries[8] = {NULL};
 
-    /*dac_last = audio_stream_dac_out_open();*/
-    mix_eq_drc = mix_out_eq_drc_open(sr, ch_num);
 
-#if AUDIO_VOCAL_REMOVE_EN
-    mix_vocal_remove_hdl = vocal_remove_open(ch_num);
-
-    u8 dac_connect_mode =  app_audio_output_mode_get();
-    if ((dac_connect_mode == DAC_OUTPUT_MONO_L)
-        || (dac_connect_mode == DAC_OUTPUT_MONO_R)
-        || (dac_connect_mode == DAC_OUTPUT_MONO_LR_DIFF)) {
-        mix_ch_switch = channel_switch_open(AUDIO_CH_DIFF, 512);
-    }
-#endif
 
 #if AUDIO_OUTPUT_AUTOMUTE
     // 自动mute
@@ -699,14 +718,32 @@ int audio_dec_init()
     spec_hdl = spectrum_open_demo(sr, ch_num);
 #endif
 
+#if AUDIO_EQUALLOUDNESS_CONFIG
+    if (ch_num != 4) {
+        loudness_open_parm parm = {0};
+        parm.sr = sr;
+        parm.ch_num = ch_num;
+        parm.threadhold_vol = LOUDNESS_THREADHOLD_VOL;
+        parm.vol_cb = vol_get_test;
+        loudness = audio_equal_loudness_open(&parm);//不支持四声道
+    }
+#endif
+
+#if AUDIO_VOCAL_REMOVE_EN
+    mix_vocal_remove_hdl = vocal_remove_open(ch_num);
+
+    u8 dac_connect_mode =  app_audio_output_mode_get();
+    if ((dac_connect_mode == DAC_OUTPUT_MONO_L)
+        || (dac_connect_mode == DAC_OUTPUT_MONO_R)
+        || (dac_connect_mode == DAC_OUTPUT_MONO_LR_DIFF)) {
+        vocal_remove_mix_ch_switch = channel_switch_open(AUDIO_CH_DIFF, 512);
+    }
+#endif
+
+
     // 数据流串联。可以在mixer和last中间添加其他的数据流，比如eq等
     u8 entry_cnt = 0;
     entries[entry_cnt++] = &mixer.entry;
-#if TCFG_EQ_ENABLE && TCFG_AUDIO_OUT_EQ_ENABLE
-    if (mix_eq_drc) {
-        entries[entry_cnt++] = &mix_eq_drc->entry;
-    }
-#endif
 
 #if TCFG_DIG_PHASE_INVERTER_EN
     audio_phase_inver_hdl.entry.data_process_len = audio_phase_inver_output_data_process_len;
@@ -714,12 +751,23 @@ int audio_dec_init()
     entries[entry_cnt++] = &(audio_phase_inver_hdl.entry);
 #endif/*TCFG_DIG_PHASE_INVERTER_EN*/
 
+#if AUDIO_EQUALLOUDNESS_CONFIG
+    if (loudness) {
+        entries[entry_cnt++] = &loudness->loudness->entry;
+    }
+#endif
+#if AUDIO_SPECTRUM_CONFIG
+    if (spec_hdl) {
+        entries[entry_cnt++] = &spec_hdl->entry;
+    }
+#endif
+
 #if AUDIO_VOCAL_REMOVE_EN
     if (mix_vocal_remove_hdl) {
         entries[entry_cnt++] = &mix_vocal_remove_hdl->entry;
     }
-    if (mix_ch_switch) {
-        entries[entry_cnt++] = &mix_ch_switch->entry;
+    if (vocal_remove_mix_ch_switch) {
+        entries[entry_cnt++] = &vocal_remove_mix_ch_switch->entry;
     }
 #endif
 
@@ -744,14 +792,7 @@ int audio_dec_init()
     // 创建数据流，把所有节点连接起来
     mixer.stream = audio_stream_open(&mixer, audio_mixer_stream_resume);
     audio_stream_add_list(mixer.stream, entries, entry_cnt);
-#if AUDIO_SPECTRUM_CONFIG
-    if (spec_hdl) {
-        //频响能量值获取接口。从倒数第二个节点分流
-        audio_stream_add_entry(entries[entry_cnt - 2], &spec_hdl->entry);
-    }
-#endif
 
-    /* #if (AUDIO_OUTPUT_WAY != AUDIO_OUTPUT_WAY_DAC) */
 #if (!AUDIO_OUTPUT_INCLUDE_DAC)
     entry_cnt++;
 #endif
@@ -854,8 +895,18 @@ __mixer_init_end:
 #endif
 
     audio_dec_inited = 1;
+#if (TCFG_MIC_EFFECT_ENABLE && TCFG_MIC_EFFECT_START_DIR)
+    mic_effect_start();
+#endif
 
-
+#if TCFG_AUDIO_CONFIG_TRACE
+    sys_timer_add(NULL, audio_config_trace, 3000);
+#endif/*TCFG_AUDIO_CONFIG_TRACE*/
+#if TCFG_EQ_ENABLE
+#if defined(TCFG_DRC_ENABLE) && TCFG_DRC_ENABLE
+    audio_drc_code_movable_load();//加载代码到ram
+#endif
+#endif
 
     return err;
 }
@@ -890,167 +941,6 @@ REGISTER_LP_TARGET(audio_dec_init_lp_target) = {
 };
 
 
-struct drc_ch high_bass_drc = {0};
-static int high_bass_th = 0;
-/*----------------------------------------------------------------------------*/
-/**@brief    高低音限幅器系数回调
-   @param    *drc: 句柄
-   @param    *info: 系数结构地址
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-int high_bass_drc_set_filter_info(int th)
-{
-    /* int th = 0; // -60 ~ 0 db  */
-    if (th < -60) {
-        th = -60;
-    }
-    if (th > 0) {
-        th = 0;
-    }
-    local_irq_disable();
-    high_bass_th = th;
-    if (mix_eq_drc && mix_eq_drc->drc) {
-        mix_eq_drc->drc->updata = 1;
-    }
-    local_irq_enable();
-    return 0;
-}
-
-/*----------------------------------------------------------------------------*/
-/**@brief    高低音限幅器系数回调
-   @param    *drc: 句柄
-   @param    *info: 系数结构地址
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-int high_bass_drc_get_filter_info(void *drc, struct audio_drc_filter_info *info)
-{
-    int th = high_bass_th;//-60 ~0db
-    int threshold = round(pow(10.0, th / 20.0) * 32768); // 0db:32768, -60db:33
-
-    high_bass_drc.nband = 1;
-    high_bass_drc.type = 1;
-    high_bass_drc._p.limiter[0].attacktime = 5;
-    high_bass_drc._p.limiter[0].releasetime = 300;
-    high_bass_drc._p.limiter[0].threshold[0] = threshold;
-    high_bass_drc._p.limiter[0].threshold[1] = 32768;
-
-    info->pch = info->R_pch = &high_bass_drc;
-    return 0;
-}
-/*----------------------------------------------------------------------------*/
-/**@brief    高低音eq打开
-   @param    sample_rate:采样率
-   @param    ch_num:通道个数
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-void *mix_out_eq_drc_open(u16 sample_rate, u8 ch_num)
-{
-
-#if TCFG_EQ_ENABLE
-
-    struct audio_eq_drc *eq_drc = NULL;
-    struct audio_eq_drc_parm effect_parm = {0};
-#if TCFG_AUDIO_OUT_EQ_ENABLE
-    effect_parm.high_bass = 1;
-    effect_parm.eq_en = 1;
-
-#if TCFG_DRC_ENABLE
-#if TCFG_AUDIO_OUT_DRC_ENABLE
-    effect_parm.drc_en = 1;
-    effect_parm.drc_cb = high_bass_drc_get_filter_info;
-#endif
-#endif
-    log_i("=====sr %d, ch_num %d\n", sample_rate, ch_num);
-
-    if (effect_parm.eq_en) {
-        effect_parm.async_en = 1;
-        effect_parm.out_32bit = 1;
-        effect_parm.online_en = 0;
-        effect_parm.mode_en = 0;
-    }
-
-    effect_parm.eq_name = song_eq_mode;
-#if TCFG_EQ_DIVIDE_ENABLE
-    effect_parm.divide_en = 1;
-#endif
-
-    effect_parm.ch_num = ch_num;
-    effect_parm.sr = sample_rate;
-    printf("ch_num %d\n,sr %d\n", ch_num, sample_rate);
-    eq_drc = audio_eq_drc_open(&effect_parm);
-
-    clock_add(EQ_CLK);
-    if (effect_parm.drc_en) {
-        clock_add(EQ_DRC_CLK);
-    }
-#endif
-    return eq_drc;
-#endif
-
-    return NULL;
-}
-/*----------------------------------------------------------------------------*/
-/**@brief    高低音eq关闭
-   @param    *eq_drc:句柄
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-void mix_out_eq_drc_close(struct audio_eq_drc *eq_drc)
-{
-#if TCFG_EQ_ENABLE
-#if TCFG_AUDIO_OUT_EQ_ENABLE
-    if (eq_drc) {
-        audio_eq_drc_close(eq_drc);
-        eq_drc = NULL;
-        clock_remove(EQ_CLK);
-#if TCFG_DRC_ENABLE
-#if TCFG_AUDIO_OUT_DRC_ENABLE
-        clock_remove(EQ_DRC_CLK);
-#endif
-#endif
-    }
-#endif
-#endif
-
-    return;
-}
-
-/*----------------------------------------------------------------------------*/
-/**@brief    mix out后 做高低音
-   @param    cmd:AUDIO_EQ_HIGH 高音 ,AUDIO_EQ_BASS 低音
-   @param    hb:中心截止频率与增益,频率写0时，使用默认的125 125khz
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-
-void mix_out_high_bass(u32 cmd, struct high_bass *hb)
-{
-    if (mix_eq_drc) {
-        audio_eq_drc_parm_update(mix_eq_drc, cmd, (void *)hb);
-    }
-}
-/*----------------------------------------------------------------------------*/
-/**@brief    mix out后 是否做高低音处理
-   @param    cmd:AUDIO_EQ_HIGH_BASS_DIS
-   @param    dis:0 默认做高低音处理，1：不做高低音处理
-   @return
-   @note    该接口可用于控制某些模式不做高低音
-*/
-/*----------------------------------------------------------------------------*/
-void mix_out_high_bass_dis(u32 cmd, u32 dis)
-{
-    if (mix_eq_drc) {
-        audio_eq_drc_parm_update(mix_eq_drc, cmd, (void *)dis);
-    }
-}
 
 #if AUDIO_OUTPUT_AUTOMUTE
 
@@ -1105,39 +995,6 @@ void mix_out_automute_close()
     }
 }
 #endif  //#if AUDIO_OUTPUT_AUTOMUTE
-
-#if AUDIO_VOCAL_REMOVE_EN
-/*----------------------------------------------------------------------------*/
-/**@brief    人声消除打开例子
-   @param    ch_num:通道个数
-   @return   句柄
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-void *vocal_remove_open(u8 ch_num)
-{
-    vocal_remove_hdl *hdl = NULL;
-    vocal_remove_open_parm parm = {0};
-    parm.channel = ch_num;
-    hdl = audio_vocal_remove_open(&parm);
-    return hdl;
-}
-/*----------------------------------------------------------------------------*/
-/**@brief    人声消除关闭例子
-   @param
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-void vocal_remove_close()
-{
-    if (mix_vocal_remove_hdl) {
-        audio_vocal_remove_close(mix_vocal_remove_hdl);
-        mix_vocal_remove_hdl = NULL;
-    }
-}
-
-#endif
 
 
 /*****************************************************************************
@@ -1259,4 +1116,39 @@ int sys_digvol_group_ch_close(char *logo)
 }
 
 #endif // SYS_DIGVOL_GROUP_EN
+
+
+#if AUDIO_VOCAL_REMOVE_EN
+/*----------------------------------------------------------------------------*/
+/**@brief    人声消除打开例子
+   @param    ch_num:通道个数
+   @return   句柄
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+void *vocal_remove_open(u8 ch_num)
+{
+    vocal_remove_hdl *hdl = NULL;
+    vocal_remove_open_parm parm = {0};
+    parm.channel = ch_num;
+    hdl = audio_vocal_remove_open(&parm);
+    return hdl;
+}
+/*----------------------------------------------------------------------------*/
+/**@brief    人声消除关闭例子
+   @param
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+void vocal_remove_close()
+{
+    if (mix_vocal_remove_hdl) {
+        audio_vocal_remove_close(mix_vocal_remove_hdl);
+        mix_vocal_remove_hdl = NULL;
+    }
+}
+
+#endif
+
 

@@ -25,11 +25,13 @@ static int dev_manager_add_prepare(struct sys_event *event)
     case DRIVER_EVENT_FROM_SD1:
     case DRIVER_EVENT_FROM_SD2:
         //传入0 sd0 1：sd1
+        vddiom_set_dynamic(TCFG_VDDIO_DEV_MOUNT_LEVEL);
         mult_sd_online_mount_before(!!((int)event->arg - DRIVER_EVENT_FROM_SD0), g_usb_id);
         break;
 #if TCFG_UDISK_ENABLE || TCFG_HOST_AUDIO_ENABLE
     case DEVICE_EVENT_FROM_OTG:
         ///host mount
+        vddiom_set_dynamic(TCFG_VDDIO_DEV_MOUNT_LEVEL);
         mult_usb_mount_before(g_usb_id);
 
         ret = usb_host_mount(g_usb_id,
@@ -191,6 +193,9 @@ int dev_status_event_filter(struct sys_event *event)
                 }
 #endif/*TCFG_DEV_UPDATE_IF_NOFILE_ENABLE*/
             } else {
+                if (app_get_curr_task() != APP_MUSIC_TASK) {
+                    vddiom_set_dynamic(TCFG_LOWPOWER_VDDIOM_LEVEL);
+                }
                 ret = false;
             }
         } else {

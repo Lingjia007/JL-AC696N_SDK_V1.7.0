@@ -187,6 +187,8 @@ static int pc_key_event_opr(struct sys_event *event)
 /*----------------------------------------------------------------------------*/
 static void pc_task_start(void)
 {
+    vddiom_set_dynamic(TCFG_VDDIO_DEV_ACCESS_LEVEL);
+
 #if TCFG_USB_DM_MULTIPLEX_WITH_SD_DAT0
     pc_dm_multiplex_init();
 #endif
@@ -271,6 +273,7 @@ static void pc_task_close()
     bt_tws_sync_volume();
 #endif
     pc_idle_flag = 1;
+    vddiom_set_dynamic(TCFG_LOWPOWER_VDDIOM_LEVEL);
 }
 
 //*----------------------------------------------------------------------------*/

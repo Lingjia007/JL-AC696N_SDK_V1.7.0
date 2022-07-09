@@ -43,7 +43,16 @@
 
 
 #if TCFG_APP_FM_EN
+
 static u8 fm_idle_flag = 1;
+static u8 *fm_code_run_addr = NULL;
+static u8 *vm_spi_code_run_addr = NULL;
+
+u8 *get_vm_spi_code_run_addr()
+{
+    return vm_spi_code_run_addr;
+}
+
 //*----------------------------------------------------------------------------*/
 /**@brief    fm按键消息入口
    @param    无
@@ -164,8 +173,49 @@ static int fm_event_handler(struct sys_event *event)
     }
 }
 
+extern u32 __app_movable_slot_start[];
+extern u32 __app_movable_slot2_start[];
+extern u32 __app_movable_slot3_start[];
+extern u32 __app_movable_slot4_start[];
+extern u8 __movable_region_start[];
+extern u8 __movable_region2_start[];
+extern u8 __movable_region3_start[];
+extern u8 __movable_region4_start[];
+extern u8 __fm_overlay_movable_saddr[];
+static u32 *start_of_region_fm = NULL; // 记录当前代码所在区域的起始地址
+static u32 *start_of_region_spi = NULL; // 记录当前代码所在区域的起始地址
+
 static void fm_app_init(void)
 {
+#if TCFG_CODE_RUN_RAM_FM_MODE
+    int code_size = __movable_region2_start - __movable_region_start;
+    printf("code_size:%d\n", code_size);
+    mem_stats();
+    if (code_size && fm_code_run_addr == NULL) {
+#if TCFG_CODE_RUN_OVERLAY_FM_MODE
+        fm_code_run_addr = __fm_overlay_movable_saddr;
+#else
+        fm_code_run_addr = phy_malloc(code_size);
+#endif
+    }
+    if (fm_code_run_addr) {
+        printf("fm_code_run_addr:0x%x", fm_code_run_addr);
+        code_movable_load(__movable_region_start, code_size, fm_code_run_addr, __app_movable_slot_start, __app_movable_slot2_start, &start_of_region_fm);
+        mem_stats();
+    }
+#endif
+
+#if TCFG_VM_SPI_CODE_AT_RAM_DYANMIC
+    int code_size1 = __movable_region4_start - __movable_region3_start;
+    printf("code_size1:%d\n", code_size1);
+    if (code_size1 && vm_spi_code_run_addr == NULL) {
+        vm_spi_code_run_addr = phy_malloc(code_size1);
+    }
+    if (vm_spi_code_run_addr) {
+        printf("vm_spi_code_run_addr:0x%x", vm_spi_code_run_addr);
+        code_movable_load(__movable_region3_start, code_size1, vm_spi_code_run_addr, __app_movable_slot3_start, __app_movable_slot4_start, &start_of_region_spi);
+    }
+#endif
     fm_idle_flag = 0;
     sys_key_event_enable();
     ui_update_status(STATUS_FM_MODE);
@@ -187,6 +237,25 @@ static void fm_app_uninit(void)
     /* tone_play_stop(); */
     tone_play_stop_by_path(tone_table[IDEX_TONE_FM]);
     fm_idle_flag = 1;
+#if TCFG_CODE_RUN_RAM_FM_MODE
+    if (fm_code_run_addr) {
+        mem_stats();
+        code_movable_unload(__movable_region_start, __app_movable_slot_start, __app_movable_slot2_start, &start_of_region_fm);
+#if (!TCFG_CODE_RUN_OVERLAY_FM_MODE)
+        phy_free(fm_code_run_addr);
+#endif
+        fm_code_run_addr = NULL;
+        mem_stats();
+    }
+#endif
+
+#if TCFG_VM_SPI_CODE_AT_RAM_DYANMIC
+    if (vm_spi_code_run_addr) {
+        code_movable_unload(__movable_region3_start, __app_movable_slot3_start, __app_movable_slot4_start, &start_of_region_spi);
+        phy_free(vm_spi_code_run_addr);
+        vm_spi_code_run_addr = NULL;
+    }
+#endif
 }
 
 

@@ -36,7 +36,7 @@ struct sound_box_tool_info {
 };
 
 static struct sound_box_tool_info info = {
-    .s_basic_info.protocolVer = PROTOCOL_VER_AT_OLD,
+    .s_basic_info.protocolVer = PROTOCOL_VER_AT_NEW,
 };
 
 #define TEMP_BUF_SIZE	256
@@ -52,7 +52,6 @@ static u32 size_total_write = 0;
 
 extern void doe(u16 k, void *pBuf, u32 lenIn, u32 addr);
 extern int norflash_erase(u32 cmd, u32 addr);
-extern void delay_2ms(int cnt);//fm
 
 #ifdef ALIGN
 #undef ALIGN
@@ -81,7 +80,6 @@ static u32 sound_box_encode_data_by_user_key(u16 key, u8 *buff, u16 size, u32 de
 
     return dec_addr;
 }
-
 /*全封装与发送*/
 void all_assemble_package_send_to_pc(u8 id, u8 sq, u8 *buf, u32 len)
 {

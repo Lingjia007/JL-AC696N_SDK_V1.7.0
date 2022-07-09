@@ -7,6 +7,7 @@
 
 #include "app_config.h"
 #include "gpio.h"
+#include "system/device/vm.h"
 //#include "power_manage.h"
 //
 #define LOG_TAG_CONST       SETUP
@@ -147,6 +148,35 @@ static void power_sanity_check(void)
     }
 }
 
+sec(.spi_code)
+u8 spi_code_need_load_cache()
+{
+#if VM_SPI_CODE_SEC_AT_DATA_RAM
+    return LOAD_SPI_CODE_NO_NEED;
+#elif TCFG_VM_SPI_CODE_AT_RAM_DYANMIC
+#if ((defined TCFG_FM_ENABLE) && TCFG_FM_ENABLE)
+    extern u8 *get_vm_spi_code_run_addr();
+    if (get_vm_spi_code_run_addr()) {
+        return LOAD_SPI_CODE_NO_NEED;
+    } else
+#endif
+    {
+        return LOAD_SPI_REGION_CODE2CACHE;
+    }
+#else
+    return LOAD_SPI_CODE2CACHE;
+#endif
+}
+
+sec(.spi_code)
+u8 is_spi_code_at_region()
+{
+#if TCFG_VM_SPI_CODE_AT_RAM_DYANMIC
+    return 1;
+#endif
+    return 0;
+}
+
 void memory_init(void);
 void setup_arch()
 {
@@ -218,6 +248,8 @@ void setup_arch()
     //Register debugger interrupt
     request_irq(0, 2, exception_irq_handler, 0);
     request_irq(1, 2, exception_irq_handler, 0);
+
+    code_movable_init();
 
     debug_init();
 

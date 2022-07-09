@@ -907,16 +907,18 @@ static void reset_passkey_cb(u32 *key)
 
 void ble_sm_setup_init(io_capability_t io_type, u8 auth_req, uint8_t min_key_size, u8 security_en)
 {
-    //setup SM: Display only
-    sm_init();
-    sm_set_io_capabilities(io_type);
-    sm_set_authentication_requirements(auth_req);
-    sm_set_encryption_key_size_range(min_key_size, 16);
-    sm_set_request_security(security_en);
-    sm_event_callback_set(&cbk_sm_packet_handler);
+    if (config_le_sm_support_enable) {
+        //setup SM: Display only
+        sm_init();
+        sm_set_io_capabilities(io_type);
+        sm_set_authentication_requirements(auth_req);
+        sm_set_encryption_key_size_range(min_key_size, 16);
+        sm_set_request_security(security_en);
+        sm_event_callback_set(&cbk_sm_packet_handler);
 
-    if (io_type == IO_CAPABILITY_DISPLAY_ONLY) {
-        reset_PK_cb_register(reset_passkey_cb);
+        if (io_type == IO_CAPABILITY_DISPLAY_ONLY) {
+            reset_PK_cb_register(reset_passkey_cb);
+        }
     }
 }
 
@@ -944,6 +946,10 @@ void ble_profile_init(void)
     le_l2cap_register_packet_handler(&cbk_packet_handler);
 
 #if TRANS_ANCS_EN
+    if (!config_le_sm_support_enable) {
+        printf("ANCS need sm support!!!\n");
+        ASSERT(0);
+    }
     //setup GATT client
     gatt_client_init();
 

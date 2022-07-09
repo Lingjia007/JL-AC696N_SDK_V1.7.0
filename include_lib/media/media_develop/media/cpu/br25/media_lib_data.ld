@@ -7,6 +7,12 @@
 		. = EQ_COEFF_BASE + 4 * EQ_SECTION_NUM * 14;
 
         . = ALIGN(4);
+        *(.jlsp_data)
+        . = ALIGN(4);
+        *(.dns_common_data)
+        *(.dns_param_data_single)
+        *(.dns_param_data_dual)
+        . = ALIGN(4);
         *(.aec_data)
         . = ALIGN(4);
         *(.res_data)
@@ -28,6 +34,7 @@
 		/* *(.cvsd_data) */
 		*(.g729_data)
 		*(.g726_data)
+		*(.f2a_dec_data)
 		*(.wtg_dec_data)
 		*(.wtgv2_data)
 		*(.wtgv2dec_data)
@@ -75,6 +82,10 @@
 		*(.audio_dec_app_sync_data)
 		*(.audio_dig_vol_data)
 		*(.audio_echo_reverb_data)
+		*(.echo_cal_data)
+		*(.reverb_cal_data)
+		*(.reverb0_data)
+		*(.platereverb_data)
 		*(.audio_echo_src_data)
 		*(.audio_energy_detect_data)
 		*(.audio_eq_data)
@@ -82,6 +93,7 @@
 		*(.audio_eq_drc_apply_data)
 		*(.audio_equalloudness_data)
 		*(.audio_howling_data)
+		*(.howlings_phf_data)
 		*(.audio_noisegate_data)
 		*(.audio_output_dac_data)
 		*(.audio_pemafrow_data)
@@ -134,6 +146,17 @@
 		*(.alac_data)
         . = ALIGN(4);
 		*(.dec2tws_mem)
+             . = ALIGN(4);
+		*(.midi_mem)
+		*(.midi_ctrl_mem)
+
+		*(.lfwordana_data)
+		*(.pitchshifter_data)
+		*(.sur_LRDRIFT2_cal_data)
+	    *(.sur_ROTATE_cal_data)
+	    *(.sur_TYPE0_cal_data)
+	    *(.sur_TYPE1_cal_data)
+        *(.sur_LRDRIFT_cal_data)
 
 		/* *(.crossOver_code) */
 		/* *(.crossOver_const) */

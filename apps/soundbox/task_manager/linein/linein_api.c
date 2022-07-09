@@ -180,6 +180,7 @@ int linein_start(void)
     }
 
 #if (TCFG_LINEIN_INPUT_WAY == LINEIN_INPUT_WAY_ADC)
+    set_dac_start_delay_time(1, 1); //设置dac 通道的启动延时
     __linein_way_adc_start();
     __this->audio_state = APP_AUDIO_STATE_MUSIC;
 #elif (TCFG_LINEIN_INPUT_WAY == LINEIN_INPUT_WAY_ANALOG)
@@ -234,6 +235,7 @@ void linein_stop(void)
         return;
     }
 #if (TCFG_LINEIN_INPUT_WAY == LINEIN_INPUT_WAY_ADC)
+    set_dac_start_delay_time(0, 0);  //把dac的延时设置回默认的配置
     linein_dec_close();
 #elif (TCFG_LINEIN_INPUT_WAY == LINEIN_INPUT_WAY_ANALOG)
 

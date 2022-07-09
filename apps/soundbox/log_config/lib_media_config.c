@@ -25,82 +25,70 @@ const u8 audio_decoder_occupy_trace_enable = 0;
 const u8 audio_decoder_occupy_trace_dump = 0;
 #endif/*TCFG_AUDIO_DECODER_OCCUPY_TRACE*/
 
+
+/*************************************************************************************************/
+const int config_audio_eq_en = 0
 #if TCFG_EQ_ENABLE
-const int config_audio_eq_en = 1;
-
+                               | EQ_EN         //eq使能
 #if TCFG_EQ_ONLINE_ENABLE
-const int config_audio_eq_online_en = 1;
-#else
-const int config_audio_eq_online_en = 0;
-#endif
-
+                               | EQ_ONLINE_EN  //在线调试使能
+                               | EQ_ONLINE_FILE_SAVE //eq在线调试保存到vm使能
+#endif/*TCFG_AUDIO_OUT_EQ_ENABLE*/
 #if TCFG_USE_EQ_FILE
-const int config_audio_eq_file_en = 1;
-#else
-const int config_audio_eq_file_en = 0;
+                               | EQ_FILE_EN   //使用eq_cfg_hw.bin文件效果
+                               //|EQ_FILE_SWITCH_EN   //使能eq_cfg_hw.bin多文件切换，对应旧版config_audio_eq_file_sw_en
+#endif/*TCFG_USE_EQ_FILE*/
+#if TCFG_AUDIO_OUT_EQ_ENABLE
+                               | EQ_HIGH_BASS_EN //高低音接口使能
+                               | EQ_HIGH_BASS_FADE_EN  //高低音接口数据更新使用淡入淡出,配合config_audio_eq_fade_step步进使用
+#endif/*TCFG_AUDIO_OUT_EQ_ENABLE*/
+#if (RCSP_ADV_EN)&&(JL_EARPHONE_APP_EN)&&(TCFG_DRC_ENABLE == 0)
+                               /* |EQ_FILTER_COEFF_LIMITER_ZERO_EN */
+#endif
+#ifndef CONFIG_SOUNDBOX_FLASH_256K
+                               | EQ_HW_UPDATE_COEFF_ONLY_EN
+                               | EQ_HW_LR_ALONE
+#endif/* CONFIG_SOUNDBOX_FLASH_256K */
+#if defined(EQ_CORE_V1) && TCFG_DRC_ENABLE
+                               | EQ_SUPPORT_MULIT_CHANNEL_EN //eq是否支持多声道（3~8） 打开:支持  否则：仅支持1~2声道*/
+                               | EQ_HW_CROSSOVER_TYPE0_EN //硬件分频器用序列进序列出
+                               //|EQ_HW_CROSSOVER_TYPE1_EN  //硬件分频器使用块出方式，会增加mem(该方式仅支持单声道处理)
+#endif/*(EQ_CORE_V1) && TCFG_DRC_ENABLE*/
+#if defined(TCFG_EQ_DIVIDE_ENABLE) && TCFG_EQ_DIVIDE_ENABLE
+                               | EQ_LR_DIVIDE_EN
+#endif/*TCFG_EQ_DIVIDE_ENABLE*/
+                               | EQ_SUPPORT_32BIT_SYNC_EN //32bit同步方式eq使能,eq_lite_en后，该宏需使能
+                               | EQ_DRC_PROCESS_SPLIT
+
+#if defined(EQ_LITE_CODE) && EQ_LITE_CODE
+                               | EQ_LITE_VER_EN //不支持异步，不支持默认效果切换接口，仅支持文件解析
+#if TCFG_DRC_ENABLE
+                               | EQ_SUPPORT_32BIT_SYNC_EN //32bit同步方式eq使能,eq_lite_en后，该宏需使能
+#endif/*TCFG_DRC_ENABLE*/
+#endif/* EQ_LITE_CODE */
+#if defined(SOUND_TRACK_2_P_X_CH_CONFIG) &&SOUND_TRACK_2_P_X_CH_CONFIG
+                               | EQ_SUPPORT_32BIT_SYNC_EN //32bit同步方式eq使能
 #endif
 
-const int config_audio_eq_file_sw_en = 0;
-#if TCFG_AUDIO_OUT_EQ_ENABLE
-const int config_high_bass_en = 1;
-#else
-const int config_high_bass_en = 0;
-#endif
-const int config_filter_coeff_fade_en = 0;
-const int config_audio_eq_fade_en = 1; //播歌高低音调节使用淡入淡出方式
+                               //|EQ_FILTER_COEFF_FADE_EN//默认系数切换更新时使用淡入淡出
+#endif/* TCFG_EQ_ENABLE */
+                               | 0; //end
+
 const float config_audio_eq_fade_step = 0.1f;//播歌高低音增益调节步进
 
-#if (RCSP_ADV_EN)&&(JL_EARPHONE_APP_EN)&&(TCFG_DRC_ENABLE == 0)
-const int config_filter_coeff_limit_zero = 1;
-#else
-const int config_filter_coeff_limit_zero = 0;
-#endif
-
-#ifdef CONFIG_SOUNDBOX_FLASH_256K
-const int HW_EQ_UPDATE_COEFF_ONLY_EN = 0;
-const int HW_EQ_LR_ALONE = 0 ;
-#else
-const int HW_EQ_UPDATE_COEFF_ONLY_EN = 1;// 有空闲的段可以使用，就不需要切换系数 */
-const int HW_EQ_LR_ALONE = 1 ;// 左右声道分开处理
-#endif
-
-
-#else
-const int config_audio_eq_file_sw_en = 0;
-const int config_audio_eq_file_en = 0;
-const int config_audio_eq_online_en = 0;
-const int config_audio_eq_en = 0;
-const int config_high_bass_en = 0;
-const int config_filter_coeff_fade_en = 0;
-const int config_filter_coeff_limit_zero = 0;
-const int HW_EQ_UPDATE_COEFF_ONLY_EN = 0;
-const int HW_EQ_LR_ALONE = 0 ;
-const int config_audio_eq_fade_en = 0;
-const float config_audio_eq_fade_step = 0;
-#endif
-/*如果打开config_eq_online_file_save,需要定义以下三句话到ini文件中，创建flash自定义区*/
-/*EFFECT_ADR=AUTO; */
-/*EFFECT_LEN=4K; */
-/*EFFECT_OPT=1; */
-const int config_eq_online_file_save = 0;//在线调试效果是否支持保存到FLASH，1：支持， 0：不支持(仅在开了在打开在线调试宏定义时有效)
-
-const int SUPPORT_32BIT_SYNC_EQ = 0;// 支持同步方式32biteq
+const int const_eq_debug = 0;
 const int AUDIO_EQ_CLEAR_MEM_BY_MUTE_TIME_MS = 0;//300 //连续多长时间静音就清除EQ MEM
 const int AUDIO_EQ_CLEAR_MEM_BY_MUTE_LIMIT = 0; //静音判断阀值
-const int hw_eq_support_multi_channels = 0;
 
+const int config_audio_drc_en = 0
 #if TCFG_DRC_ENABLE
-const int config_audio_drc_en = 1;
-#else
-const int config_audio_drc_en = 0;
+                                | DRC_EN  //drc使能
+                                | WDRC_TYPE_EN
+                                /* |DRC_COMPRESSOF_DIS //关闭压缩器 */
+                                /* |DRC_NBAND_DIS //关闭多带压缩器,关闭多带限幅器 */
 #endif
-
-#if TCFG_EFFECT_TOOL_ENABLE
-const new_uart_protol = 1;
-#else
-const new_uart_protol = 0;
-#endif
-
+                                | 0; //end
+/*************************************************************************************************/
 #if TCFG_MIC_EFFECT_ENABLE
 const int config_audio_dac_mix_enable = 1;
 #else
@@ -147,7 +135,11 @@ const  int  silk_fsN_enable = 1;   //支持8-12k采样率
 const  int  silk_fsW_enable = 1;  //支持16-24k采样率
 
 // audio数据流分支cbuf大小控制
+#if RECORDER_MIX_EN
+const int config_audio_stream_frame_copy_cbuf_min = 1024;//增加流控buf，避免多次输出小buf数据，影响效率
+#else
 const int config_audio_stream_frame_copy_cbuf_min = 128;
+#endif
 const int config_audio_stream_frame_copy_cbuf_max = 1024;
 
 #if RECORDER_MIX_EN
@@ -241,13 +233,6 @@ const u8 const_mic_capless_en = 1;
 const u8 const_mic_capless_en = 0;
 #endif/*TCFG_SUPPORT_MIC_CAPLESS*/
 
-#if TCFG_EQ_DIVIDE_ENABLE
-const int config_divide_en = 1;
-#else
-const int config_divide_en = 0;
-#endif
-
-
 #if AUDIO_EQUALLOUDNESS_CONFIG
 const int const_equall_loundness_en = 1;
 #else
@@ -306,13 +291,39 @@ const int config_aac_dec_use_malloc     = 0;
 const int config_aptx_dec_use_malloc    = 0;
 const int config_midi_dec_use_malloc    = 0;
 #endif
+
+enum {
+    PLATFORM_FREQSHIFT_CORDIC = 0,
+    PLATFORM_FREQSHIFT_CORDICV2 = 1
+};
+
+/* 备注:  */
+/* br23/br25/br30/br34/br40是PLATFORM_FREQSHIFT_CORDIC  */
+/* ， br36/br28/br27是PLATFORM_FREQSHIFT_CORDICV2 */
+const  int  howling_freshift_PLATFORM = PLATFORM_FREQSHIFT_CORDIC;
+
 const int vc_pitchshift_fastmode_flag        = 1; //变声快速模式使能
+const  int  vc_pitchshift_only = 0;
+//变声库数学函数版本配置，br23/br25/br30/br34/br40是PLATFORM_VOICECHANGE_CORDIC，br27/br28/br36是PLATFORM_VOICECHANGE_CORDICV2
+const  int  voicechange_mathfun_PLATFORM = PLATFORM_FREQSHIFT_CORDIC;
+//变声库的fft配置，  br28是PLATFORM_VOICECHANGE_FFTV2, br23/br25/br30/br36/br40是PLATFORM_VOICECHANGE_FFT
+const  int  voicechange_fft_PLATFORM = PLATFORM_FREQSHIFT_CORDIC;
+
 const  int  vc_pitchshift_downmode_flag = 0;  //变声下采样处理使能
+const int  VC_KINDO_TVM = 1;       //含义为EFFECT_VOICECHANGE_KIN0是否另一种算法 : 0表示跟原来一样，1表示用另一种
+const  int  howling_freshift_highmode_flag = 0;              //移频快速模式
 const int howling_pitchshift_fastmode_flag   = 1;//移频啸叫抑制快速模式使能
 const  int RS_FAST_MODE_QUALITY = 2;	//软件变采样 滤波阶数配置，范围2到8， 8代表16阶的变采样模式 ,速度跟它的大小呈正相关
+
+#if TCFG_MIC_EFFECT_ENABLE
+const int config_howling_enable_pemafrow_mode = 0;
+const int config_howling_enable_trap_mode     = 1;//陷波啸叫抑制模式使能
+const int config_howling_enable_pitchps_mode  = 1; //移频啸叫抑制模式使能
+#else
 const int config_howling_enable_pemafrow_mode = 0;
 const int config_howling_enable_trap_mode     = 0;//陷波啸叫抑制模式使能
-const int config_howling_enable_pitchps_mode  = 1; //移频啸叫抑制模式使能
+const int config_howling_enable_pitchps_mode  = 0; //移频啸叫抑制模式使能
+#endif
 const  int  ECHO_INT_VAL_OUT = 0;       //  置1: echo的输出是int 后级需接DRC限幅 功能未实现
 
 #if(CONFIG_CPU_BR25)
@@ -333,6 +344,8 @@ const int config_mp3_dec_speed_mode 	=  0;//FAST_FREQ_restrict | FAST_FILTER_res
 
 // 快进快退到文件end返回结束消息
 const int config_decoder_ff_fr_end_return_event_end = 0;
+
+const int USE_PREFILT_EN = 1;
 
 /**
  * @brief Log (Verbose/Info/Debug/Warn/Error)

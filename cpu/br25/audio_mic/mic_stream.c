@@ -15,6 +15,12 @@
 
 #define MIC_STREAM_TASK_NAME				"mic_stream"
 
+#ifdef SUPPORT_MS_EXTENSIONS
+//#pragma bss_seg(".audio_mic_stream_bss")
+//#pragma data_seg(".audio_mic_stream_data")
+#pragma const_seg(".audio_mic_stream_const")
+#pragma code_seg(".audio_mic_stream_code")
+#endif
 
 
 static struct __mic_stream *mic = NULL;
@@ -22,6 +28,8 @@ static struct __mic_stream *mic = NULL;
 
 #define MIC_SIZEOF_ALIN(var,al)     ((((var)+(al)-1)/(al))*(al))
 
+/* extern struct audio_dac_hdl dac_hdl; */
+/* extern struct audio_mixer mixer; */
 
 /*----------------------------------------------------------------------------*/
 /**@brief    唤醒mic数据处理任务
@@ -45,6 +53,7 @@ void mic_stream_adc_resume(void *priv)
    @note
 */
 /*----------------------------------------------------------------------------*/
+
 static int mic_stream_effects_run(struct __mic_stream *stream)
 {
     int res = os_sem_pend(&stream->sem, 0);
@@ -162,6 +171,7 @@ static void adc_output_to_buf(void *priv, s16 *data, int len)
         os_sem_post(&stream->sem);
     }
 }
+
 /*----------------------------------------------------------------------------*/
 /**@brief    打开mic
    @param
@@ -207,7 +217,6 @@ void mic_stream_destroy(struct __mic_stream **hdl)
     while (stream->busy) {
         os_time_dly(5);
     }
-
     audio_mic_close(&stream->mic_ch, &stream->adc_output);
     printf("%s wait busy ok!!!\n", __FUNCTION__);
 
@@ -219,19 +228,6 @@ void mic_stream_destroy(struct __mic_stream **hdl)
     *hdl = NULL;
     __this = NULL;
     local_irq_enable();
-}
-/*----------------------------------------------------------------------------*/
-/**@brief    设置mic 增益
-   @param
-   @return
-   @note
-*/
-/*----------------------------------------------------------------------------*/
-void mic_stream_set_gain(struct __mic_stream  *stream, u8 gain)
-{
-    if (stream) {
-        audio_mic_set_gain(&stream->mic_ch, gain);
-    }
 }
 
 #endif//TCFG_MIC_EFFECT_ENABLE

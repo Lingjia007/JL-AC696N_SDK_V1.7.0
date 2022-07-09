@@ -61,6 +61,9 @@ extern bool dma_pair_state();
 extern int dma_start_voice_recognition(u8 en);
 extern void dueros_dma_manufacturer_info_init();
 extern int dma_disconnect(void *addr);
+extern int dma_update_tws_state_to_lib(int state);
+extern void dma_get_battery_callback_register(bool (*handler)(u8 battery_type, u8 *value));
+extern void dma_set_pid(u32 pid);
 
 
 //DMA apis ends
