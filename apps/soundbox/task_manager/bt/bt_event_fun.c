@@ -1405,6 +1405,47 @@ void bt_status_disconnect_background(struct bt_event *bt)
     __this->tws_local_back_role = 0;
 #endif
 }
+
+
+//来电响铃声过程，不允许打开混响，
+//若已打开，会关闭，待接通或者挂断后，重新开启混响
+void dis_mic_eff(void *p)
+{
+#if (TCFG_MIC_EFFECT_ENABLE)
+    static u8 re_active = 0;
+    static u16 active_timer = 0;
+
+    if (get_call_status() == BT_CALL_INCOMING) {
+        if (mic_effect_get_status()) {
+            mic_effect_stop();
+            re_active = 1;
+            if (active_timer) {
+                sys_timer_del(active_timer);
+                active_timer = 0;
+            }
+            active_timer = sys_timer_add(NULL, dis_mic_eff, 100);
+        }
+    } else {
+        if (re_active) {
+            re_active = 0;
+
+            //notify msg
+            struct sys_event e = {0};
+            e.type = SYS_KEY_EVENT;
+            e.u.key.init = 1;
+            e.u.key.type = KEY_DRIVER_TYPE_SOFTKEY;
+            e.u.key.event = KEY_REVERB_OPEN;
+            sys_event_notify(&e);//重启mic effect
+            puts("re_active mic effect\n");
+
+            if (active_timer) {
+                sys_timer_del(active_timer);
+                active_timer = 0;
+            }
+        }
+    }
+#endif
+}
 /*----------------------------------------------------------------------------*/
 /**@brief  蓝牙status 手机来电
    @param
@@ -1414,6 +1455,8 @@ void bt_status_disconnect_background(struct bt_event *bt)
 /*----------------------------------------------------------------------------*/
 void bt_status_phone_income(struct bt_event *bt)
 {
+
+    dis_mic_eff(NULL);
     __this->esco_dump_packet = ESCO_DUMP_PACKET_CALL;
     ui_update_status(STATUS_PHONE_INCOME);
     u8 tmp_bd_addr[6];

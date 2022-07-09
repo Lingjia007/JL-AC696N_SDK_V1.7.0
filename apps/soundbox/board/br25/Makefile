@@ -60,6 +60,7 @@ LIBS = \
    $(AR_DIR)/dueros_stack.a \
    $(AR_DIR)/tme_stack.a \
    $(AR_DIR)/mma_stack.a \
+   $(ROOT)/apps/common/third_party_profile/tuya_protocol/sdk/lib/libtuya_lib.a \
 
 # $(AR_DIR)/libOpcore_maskrom_pi32v2_OnChip.a \
 

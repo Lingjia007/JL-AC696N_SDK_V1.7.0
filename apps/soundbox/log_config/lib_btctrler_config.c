@@ -207,6 +207,7 @@ const int config_btctler_le_acl_total_nums = 5;
 
 const int CONFIG_A2DP_DELAY_TIME            = 200;
 
+const u8 CONFIG_A2DP_SEQN_VALID_CHECK       = 1; /*较为严格音频流检查，推荐配置1*/
 /* const uint64_t config_btctler_le_features = 0; */
 /* #ifdef ENABLE_BLE */
 /* const int config_btctler_le_roles    = (LE_ADV | LE_SLAVE); */

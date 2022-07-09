@@ -18,7 +18,10 @@
 
 extern void delay_2ms(int cnt);
 
+static struct _fm_dev_info *fm_dev_info = NULL;
 
+#define delay_n10ms(x)      \
+	delay_2ms(x*5)
 
 u8 rda5807_dat[12];
 u8 read_dat[10];
@@ -239,6 +242,99 @@ static const u8 rda5807mp[] = {
     0x1c,//0x18;  //0x25h
 };
 
+u8 rda5807_iic_write(u8 w_chip_id, u8 register_address, u8 *buf, u32 data_len)
+{
+    u8 ret = 1;
+
+    if (fm_dev_info == NULL) {
+        puts("fm_dev_info  not init !!!!!");
+        return 0;
+    }
+
+    iic_start(fm_dev_info->iic_hdl);
+    if (0 == iic_tx_byte(fm_dev_info->iic_hdl, w_chip_id)) {
+        ret = 0;
+        log_e("\n fm iic wr err 0\n");
+        goto __gcend;
+    }
+
+    delay(fm_dev_info->iic_delay);
+
+    if (0 == iic_tx_byte(fm_dev_info->iic_hdl, register_address)) {
+        ret = 0;
+        log_e("\n fm iic wr err 1\n");
+        goto __gcend;
+    }
+    u8 *pbuf = buf;
+
+    while (data_len--) {
+        delay(fm_dev_info->iic_delay);
+
+        if (0 == iic_tx_byte(fm_dev_info->iic_hdl, *pbuf++)) {
+            ret = 0;
+            log_e("\n fm iic wr err 2\n");
+            goto __gcend;
+        }
+    }
+
+__gcend:
+    iic_stop(fm_dev_info->iic_hdl);
+
+    return ret;
+}
+
+u8 rda5807_iic_readn(u8 r_chip_id, u8 register_address, u8 *buf, u8 data_len)
+{
+    u8 read_len = 0;
+
+    if (fm_dev_info == NULL) {
+        puts("fm_dev_info  not init !!!!!");
+        return 0;
+    }
+
+    iic_start(fm_dev_info->iic_hdl);
+    if (0 == iic_tx_byte(fm_dev_info->iic_hdl, (r_chip_id & 0x01) ? (r_chip_id - 1) : (r_chip_id))) {
+        log_e("\n fm iic rd err 0\n");
+        read_len = 0;
+        goto __gdend;
+    }
+
+
+    delay(fm_dev_info->iic_delay);
+    if (0 == iic_tx_byte(fm_dev_info->iic_hdl, register_address)) {
+        log_e("\n fm iic rd err 1\n");
+        read_len = 0;
+        goto __gdend;
+    }
+
+    /* delay(fm_dev_info->iic_delay); */
+    /* iic_start(fm_dev_info->iic_hdl); */
+    /* if (0 == iic_tx_byte(fm_dev_info->iic_hdl, r_chip_id)) { */
+    /* log_e("\n fm iic rd err 2\n"); */
+    /* read_len = 0; */
+    /* goto __gdend; */
+    /* } */
+
+    delay(fm_dev_info->iic_delay);
+
+    for (; data_len > 1; data_len--) {
+        *buf++ = iic_rx_byte(fm_dev_info->iic_hdl, 1);
+        read_len ++;
+    }
+
+    *buf = iic_rx_byte(fm_dev_info->iic_hdl, 0);
+
+__gdend:
+
+    iic_stop(fm_dev_info->iic_hdl);
+    delay(fm_dev_info->iic_delay);
+
+    return read_len;
+}
+
+#define app_IIC_write rda5807_iic_write
+#define app_IIC_readn rda5807_iic_readn
+
 /*----------------------------------------------------------------------------*/
 /**@brief    RDA5807写寄存器函数
    @param    num 需要的数目
@@ -306,7 +402,7 @@ void rda5807mp_init(void)
    @note     void init_RDA5807(void)
 */
 /*----------------------------------------------------------------------------*/
-void rda5807_init(void)
+u8 rda5807_init(void *priv)
 {
     u8 i;
 
@@ -344,12 +440,11 @@ void rda5807_init(void)
     delay_n10ms(5);
     /* os_time_dly(5); */
 
-    /*
-    #if 1
-    rda5807_dat[7] &=~0x0F;
+#if 1
+    rda5807_dat[7] &= ~0x0F;
     rda5807_dat[7] |= 0x0f;
-    #endif
-    */
+#endif
+
     if (fm_type == 3) { //sp
         rda5807sp_init();//	110
     } else if (fm_type == 4) { //hp
@@ -358,11 +453,12 @@ void rda5807_init(void)
         rda5807mp_init();  //72
     }
 
-    dac_channel_on(FM_IIC_CHANNEL, FADE_ON);
+    /* dac_channel_on(FM_IIC_CHANNEL, FADE_ON); */
 
 
     delay_n10ms(5);
     /* os_time_dly(5); */
+    return 0;
 }
 
 /*----------------------------------------------------------------------------*/
@@ -372,12 +468,13 @@ void rda5807_init(void)
    @note     bool set_fre_RDA5807(u16 fre)
 */
 /*----------------------------------------------------------------------------*/
-bool rda5807_set_fre(u16 fre)
+u8 rda5807_set_fre(void *priv, u16 fre)
 {
     u16 pll;
     u8 i;
 
     i = 0;
+    fre /= 10;
 
     printf("set_5807_frq %d ", fre);
 
@@ -411,14 +508,15 @@ bool rda5807_set_fre(u16 fre)
    @note     void RDA5807_PowerDown(void)
 */
 /*----------------------------------------------------------------------------*/
-void rda5807_powerdown(void)
+u8 rda5807_powerdown(void *priv)
 {
     rda5807_dat[1] &= ~(1 << 0);
     rda5807_write(2);
 
-    dac_channel_off(FM_IIC_CHANNEL, FADE_ON);
+    /* dac_channel_off(FM_IIC_CHANNEL, FADE_ON); */
     delay_n10ms(5);
     /* os_time_dly(5); */
+    return 0;
 }
 
 /*----------------------------------------------------------------------------*/
@@ -428,7 +526,7 @@ void rda5807_powerdown(void)
    @note     void RDA5807_mute(dir)
 */
 /*----------------------------------------------------------------------------*/
-void rda5807_mute(u8 dir)
+u8 rda5807_mute(void *priv, u8 dir)
 {
     if (dir) {
         rda5807_dat[0] &= 0xBF;// mute on
@@ -436,6 +534,7 @@ void rda5807_mute(u8 dir)
         rda5807_dat[0] |= 0x40;// mute off
     }
     rda5807_write(2);
+    return 0;
 }
 /*----------------------------------------------------------------------------*/
 /**@brief   FM模块检测，获取RDA5807 模块ID
@@ -444,7 +543,7 @@ void rda5807_mute(u8 dir)
    @note    bool RDA5807_Read_ID(void)
 */
 /*----------------------------------------------------------------------------*/
-bool rda5807_read_id(void)
+u8 rda5807_read_id(void *priv)
 {
 
     rda5807_dat[0] = 0x00;

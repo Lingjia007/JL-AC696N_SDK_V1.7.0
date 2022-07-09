@@ -231,6 +231,39 @@ mp3_decoder
 
 
 wma_decoder
+
+
+
+
+
+
+flac_decoder
+
+
+
+ape_decoder
+
+
+
+m4a_decoder
+
+
+
+
+
+
+alac_decoder
+
+
+
+amr_decoder
+
+
+
+dts_decoder
+
+
+
 g729_decoder
 wav_decoder
 cvsd_encoder
@@ -697,6 +730,7 @@ SECTIONS
   *(.nlp_const)
   *(.qmf_code)
   *(.qmf_const)
+         *(.bark_const)
   *(.bt_audioplc_sparse_code)
   *(.bt_audioplc_code)
   *(.bt_audioplc_const)

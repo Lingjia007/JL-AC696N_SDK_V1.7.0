@@ -171,8 +171,9 @@ CHARGE_PLATFORM_DATA_END()
 
 #if TCFG_IIS_ENABLE
 ALINK_PARM alink_param = {
-    .port_select = ALINK0_PORTA,            //MCLK:PA2 SCLK:PA3  LRCK:PA4 CH0:PA0 CH1:PA1 CH2:PA5 CH3:PA6
-    /* .port_select = ALINK0_PORTB,            //MCLK:PC2 SCLK:PA5  LRCK:PA6 CH0:PA0 CH1:PA2 CH2:PA3 CH3:PA4 */
+    //portA: MCLK:PA2 SCLK:PA3  LRCK:PA4 CH0:PA0 CH1:PA1 CH2:PA5 CH3:PA6
+    //portB: MCLK:PC2 SCLK:PA5  LRCK:PA6 CH0:PA0 CH1:PA2 CH2:PA3 CH3:PA4
+    .port_select = TCFG_IIS_OUTPUT_PORTA,
     .ch_cfg[0].enable = 1,
     .ch_cfg[1].enable = 1,
     .mode = ALINK_MD_IIS,
@@ -222,7 +223,8 @@ struct adc_platform_data adc_data = {
 /*MIC 是否省隔直电容：
     0: 不省电容  1: 省电容 */
 	.mic_capless    = TCFG_MIC_CAPLESS_ENABLE,
-/*MIC免电容方案需要设置，影响MIC的偏置电压
+/*MIC内部上拉电阻挡位配置，影响MIC的偏置电压
+  (G版后的芯片省电容方式这个配置有效, 隔直模式配置这个参数无效，固定为3k, 使用 mic bias 供电硬件最好预留电阻位)
     21:1.18K	20:1.42K 	19:1.55K 	18:1.99K 	17:2.2K 	16:2.4K 	15:2.6K		14:2.91K	13:3.05K 	12:3.5K 	11:3.73K
 	10:3.91K  	9:4.41K 	8:5.0K  	7:5.6K		6:6K		5:6.5K		4:7K		3:7.6K		2:8.0K		1:8.5K				*/
     .mic_bias_res   = 16,

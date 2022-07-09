@@ -9,6 +9,7 @@
 		*(.nlp_const)
 		*(.qmf_code)
 		*(.qmf_const)
+        	*(.bark_const)
 		*(.bt_audioplc_sparse_code)
 		*(.bt_audioplc_code)
 		*(.bt_audioplc_const)

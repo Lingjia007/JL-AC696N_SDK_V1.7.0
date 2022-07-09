@@ -14,7 +14,7 @@
 #include "fm/fm_manage.h"
 #include "BK1080.h"
 
-#if(TCFG_FM_BK1080_ENABLE == ENABLE)
+#if(TCFG_FM_BK1080_ENABLE && TCHFG_SOFT_I2C_ENABLE)
 
 
 extern void delay_2ms(int cnt);
@@ -23,6 +23,29 @@ extern void delay_2ms(int cnt);
 	delay_2ms(x*5)
 
 static struct _fm_dev_info *fm_dev_info;
+
+/**
+*@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@ 必看 @@@@@@@@@@@@@@@@@@@@@@@@@@@
+*@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@ 必看 @@@@@@@@@@@@@@@@@@@@@@@@@@@
+*
+*BK1080H可以使用外部晶振
+*
+*BK1080E不能使用外部晶振，因此主控需要提供一个时钟
+*BK1080E需要的时钟范围是：32.768kHz~38.4MHz
+*可以通过以下bk1080e_set_clk函数让主控在PA0输出一个24MHz的时钟
+*该函数使用时加到int fm_dev_init(void *_data)函数的第一行
+*该时钟及输出的IO口可配置，如需要可联系原厂提供帮助
+*
+*/
+/* void bk1080e_set_clk(void){ */
+/* JL_PORTA->DIR &= ~BIT(0); */
+/* JL_CLOCK->CLK_CON0 &=~ BIT(12); */
+
+/* JL_CLOCK->CLK_CON0 &=~ BIT(11); */
+/* JL_CLOCK->CLK_CON0 |= BIT(10); */
+/* } */
+
+
 /*------------BK1080 Initialization Table-----------------*/
 /*
 const u16 HW_Reg[]=
@@ -263,7 +286,7 @@ void bk1080_setfreq(u16 curFreq)
     u8 curChan;
     u16 temp;
 
-    curChan = curFreq - MIN_FRE;
+    curChan = curFreq - (REAL_FREQ_MIN / 10);
 
     temp = curChan << 8;
     BEKEN_I2c_Write(0x03, (u8 *)&temp, 2); //write reg3,with 2 bytes

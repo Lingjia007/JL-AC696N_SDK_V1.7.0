@@ -193,8 +193,12 @@ int fm_manage_init()
     }
 
     memset(fm_dev_info, 0x00, sizeof(struct _fm_dev_info));
+
+#if TCHFG_SOFT_I2C_ENABLE
     fm_dev_info->iic_hdl = fm_dev_platform_data->iic_hdl;
     fm_dev_info->iic_delay = fm_dev_platform_data->iic_delay;
+    iic_init(fm_dev_info->iic_hdl);
+#endif
 
     fm_manage_check_online();
     if (!fm_hdl) {

@@ -133,7 +133,16 @@
 <Add directory="apps/soundbox/smartbox/smartbox_setting_opt" />
 <Add directory="apps/soundbox/smartbox/smartbox_update" />
 <Add directory="apps/soundbox/smartbox/file_transfer" />
+<Add directory="apps/soundbox/smartbox/tuya" />
 <Add directory="apps/soundbox/include/ui/color_led" />
+<Add directory="apps/common/third_party_profile/tuya_protocol" />
+<Add directory="apps/common/third_party_profile/tuya_protocol/app/demo" />
+<Add directory="apps/common/third_party_profile/tuya_protocol/app/product_test" />
+<Add directory="apps/common/third_party_profile/tuya_protocol/app/uart_common" />
+<Add directory="apps/common/third_party_profile/tuya_protocol/extern_components/mbedtls" />
+<Add directory="apps/common/third_party_profile/tuya_protocol/port" />
+<Add directory="apps/common/third_party_profile/tuya_protocol/sdk/include" />
+<Add directory="apps/common/third_party_profile/tuya_protocol/sdk/lib" />
 </Compiler>
 <Linker>
 <Add option="--plugin-opt=-pi32v2-always-use-itblock=false" />
@@ -213,6 +222,7 @@
 <Add option="include_lib/liba/br25/dueros_stack.a" />
 <Add option="include_lib/liba/br25/tme_stack.a" />
 <Add option="include_lib/liba/br25/mma_stack.a" />
+<Add option="apps/common/third_party_profile/tuya_protocol/sdk/lib/libtuya_lib.a" />
 <Add option="include_lib/liba/br25/lib_midi_dec.a" />
 <Add option="include_lib/liba/br25/btstack.a" />
 <Add option="include_lib/liba/br25/btctrler.a" />
@@ -232,6 +242,7 @@
 <Add before="$compiler $options $includes -D__LD__ -E -P cpu\br25\sdk_used_list.c -o cpu\br25\sdk_used_list.used" />
 <Add before="$compiler $options $includes -D__LD__ -E -P cpu\br25\sdk_ld.c -o cpu\br25\sdk.ld" />
 <Add before="$compiler $options $includes -D__LD__ -E -P cpu\br25\tools\download.c -o cpu\br25\tools\download.bat" />
+<Add before="tools\utils\fixbat.exe cpu\br25\tools\download.bat" />
 <Mode before="always" />
 <Add after="cpu\br25\tools\download.bat sdk" />
 <Mode after="always" />
@@ -421,6 +432,71 @@
 <Unit filename="apps/common/third_party_profile/jieli/trans_data_demo/le_trans_data.h" />
 <Unit filename="apps/common/third_party_profile/jieli/trans_data_demo/spp_trans_data.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/common/third_party_profile/jieli/trans_data_demo/spp_trans_data.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/app/demo/tuya_ble_app_demo.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/app/demo/tuya_ble_app_demo.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/app/demo/tuya_ota.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/app/demo/tuya_ota.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/app/demo/tuya_usertask.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/app/product_test/tuya_ble_app_production_test.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/app/product_test/tuya_ble_app_production_test.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/app/uart_common/tuya_ble_app_uart_common_handler.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/app/uart_common/tuya_ble_app_uart_common_handler.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/extern_components/mbedtls/aes.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/extern_components/mbedtls/aes.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/extern_components/mbedtls/ccm.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/extern_components/mbedtls/ccm.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/extern_components/mbedtls/hmac.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/extern_components/mbedtls/hmac.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/extern_components/mbedtls/md5.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/extern_components/mbedtls/md5.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/extern_components/mbedtls/sha1.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/extern_components/mbedtls/sha1.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/extern_components/mbedtls/sha256.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/extern_components/mbedtls/sha256.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/port/tuya_ble_port.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/port/tuya_ble_port.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/port/tuya_ble_port_AD697x.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/port/tuya_ble_port_peripheral.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/port/tuya_ble_port_peripheral.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/port/tuya_ble_stdlib.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/include/tuya_ble_api.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/include/tuya_ble_bulk_data.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/include/tuya_ble_data_handler.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/include/tuya_ble_event.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/include/tuya_ble_feature_weather.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/include/tuya_ble_gatt_send_queue.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/include/tuya_ble_heap.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/include/tuya_ble_internal_config.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/include/tuya_ble_log.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/include/tuya_ble_log_internal.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/include/tuya_ble_main.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/include/tuya_ble_mem.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/include/tuya_ble_mutli_tsf_protocol.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/include/tuya_ble_queue.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/include/tuya_ble_storage.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/include/tuya_ble_type.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/include/tuya_ble_unix_time.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/include/tuya_ble_utils.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/lib/tuya_ble_event_handler.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/lib/tuya_ble_secure.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_api.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_bulk_data.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_data_handler.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_event.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_event_handler.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_event_handler_weak.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_feature_weather.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_gatt_send_queue.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_heap.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_main.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_mem.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_mutli_tsf_protocol.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_queue.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_storage.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_unix_time.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_utils.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/third_party_profile/tuya_protocol/tuya_ble_config.h" />
+<Unit filename="apps/common/third_party_profile/tuya_protocol/tuya_ble_sdk_version.h" />
 <Unit filename="apps/common/ui/lcd/lcd_ui_api.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/common/ui/lcd_simple/lcd_simple_api.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/common/ui/lcd_simple/ui.c"><Option compilerVer="CC"/></Unit>
@@ -723,6 +799,8 @@
 <Unit filename="apps/soundbox/smartbox/smartbox_update/smartbox_update_tws.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/soundbox/smartbox/smartbox_update/smartbox_update_tws.h" />
 <Unit filename="apps/soundbox/smartbox/switch_device.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/soundbox/smartbox/tuya/tuya_demo.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/soundbox/smartbox/tuya/tuya_demo.h" />
 <Unit filename="apps/soundbox/soundcard/lamp.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/soundbox/soundcard/notice.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/soundbox/soundcard/peripheral.c"><Option compilerVer="CC"/></Unit>

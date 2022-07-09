@@ -275,7 +275,13 @@ int app_common_key_msg_deal(struct sys_event *event)
         if (mic_effect_get_status()) {
             mic_effect_stop();
         } else {
-            mic_effect_start();
+            printf("get_call_status() %d\n", get_call_status());
+            if (get_call_status() == BT_CALL_INCOMING) {
+                //来电响铃声过程，不允许打开混响，
+                log_i("phone ringring, not alloc open mic_effect\n");
+            } else {
+                mic_effect_start();
+            }
         }
         ret = true;
         break;

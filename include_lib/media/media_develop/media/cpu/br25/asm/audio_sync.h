@@ -45,6 +45,7 @@ struct audio_bt_position {
     u16 bt_time_phase;
     s16 bitoff;
     u32 buf_num;
+    u8  latch;
 };
 
 struct audio_output_position {

@@ -2,14 +2,6 @@
 # make 编译并下载
 # make VERBOSE=1 显示编译详细过程
 # make clean 清除编译临时文件
-#
-# 注意： Linux 下编译方式：
-#     1. 从 http://pkgman.jieliapp.com/doc/all 处找到下载链接
-#     2. 下载后，解压到 /opt/jieli 目录下，保证
-#       /opt/jieli/common/bin/clang 存在（注意目录层次）
-#     3. 确认 ulimit -n 的结果足够大（建议大于8096），否则链接可能会因为打开文件太多而失败
-#       可以通过 ulimit -n 8096 来设置一个较大的值
-#
 
 # 工具路径设置
 ifeq ($(OS), Windows_NT)
@@ -24,8 +16,6 @@ RM    := rm -rf
 
 SYS_LIB_DIR := C:/JL/pi32/pi32v2-lib/r3
 SYS_INC_DIR := C:/JL/pi32/pi32v2-include
-EXT_CFLAGS  := # Windows 下不需要 -D__SHELL__
-export PATH:=$(TOOL_DIR);$(PATH)
 
 ## 后处理脚本
 POST_SCRIPT     := cpu\br25\tools\download.bat
@@ -42,8 +32,6 @@ RM    := rm -rf
 
 SYS_LIB_DIR := $(TOOL_DIR)/../lib/r3
 SYS_INC_DIR := $(TOOL_DIR)/../include
-EXT_CFLAGS  := -D__SHELL__ # Linux 下需要这个保证正确处理 download.c
-export PATH:=$(TOOL_DIR):$(PATH)
 
 ## 后处理脚本
 POST_SCRIPT     := cpu/br25/tools/download.sh
@@ -79,10 +67,6 @@ CFLAGS := \
 	-Wundef \
 	-fms-extensions \
 	-w \
-
-
-# C++额外的编译参数
-CXXFLAGS :=
 
 
 # 宏定义
@@ -133,8 +117,6 @@ DEFINES := \
 	-D__GCC_PI32V2__ \
 	-DCONFIG_NEW_ECC_ENABLE \
 
-
-DEFINES += $(EXT_CFLAGS) # 额外的一些定义
 
 # 头文件搜索路径
 INCLUDES := \
@@ -202,7 +184,16 @@ INCLUDES := \
 	-Iapps/soundbox/smartbox/smartbox_setting_opt \
 	-Iapps/soundbox/smartbox/smartbox_update \
 	-Iapps/soundbox/smartbox/file_transfer \
+	-Iapps/soundbox/smartbox/tuya \
 	-Iapps/soundbox/include/ui/color_led \
+	-Iapps/common/third_party_profile/tuya_protocol \
+	-Iapps/common/third_party_profile/tuya_protocol/app/demo \
+	-Iapps/common/third_party_profile/tuya_protocol/app/product_test \
+	-Iapps/common/third_party_profile/tuya_protocol/app/uart_common \
+	-Iapps/common/third_party_profile/tuya_protocol/extern_components/mbedtls \
+	-Iapps/common/third_party_profile/tuya_protocol/port \
+	-Iapps/common/third_party_profile/tuya_protocol/sdk/include \
+	-Iapps/common/third_party_profile/tuya_protocol/sdk/lib \
 	-I$(SYS_INC_DIR) \
 
 
@@ -308,6 +299,36 @@ c_SRC_FILES := \
 	apps/common/third_party_profile/jieli/online_db/spp_online_db.c \
 	apps/common/third_party_profile/jieli/trans_data_demo/le_trans_data.c \
 	apps/common/third_party_profile/jieli/trans_data_demo/spp_trans_data.c \
+	apps/common/third_party_profile/tuya_protocol/app/demo/tuya_ble_app_demo.c \
+	apps/common/third_party_profile/tuya_protocol/app/demo/tuya_ota.c \
+	apps/common/third_party_profile/tuya_protocol/app/demo/tuya_usertask.c \
+	apps/common/third_party_profile/tuya_protocol/app/product_test/tuya_ble_app_production_test.c \
+	apps/common/third_party_profile/tuya_protocol/app/uart_common/tuya_ble_app_uart_common_handler.c \
+	apps/common/third_party_profile/tuya_protocol/extern_components/mbedtls/aes.c \
+	apps/common/third_party_profile/tuya_protocol/extern_components/mbedtls/ccm.c \
+	apps/common/third_party_profile/tuya_protocol/extern_components/mbedtls/hmac.c \
+	apps/common/third_party_profile/tuya_protocol/extern_components/mbedtls/md5.c \
+	apps/common/third_party_profile/tuya_protocol/extern_components/mbedtls/sha1.c \
+	apps/common/third_party_profile/tuya_protocol/extern_components/mbedtls/sha256.c \
+	apps/common/third_party_profile/tuya_protocol/port/tuya_ble_port.c \
+	apps/common/third_party_profile/tuya_protocol/port/tuya_ble_port_AD697x.c \
+	apps/common/third_party_profile/tuya_protocol/port/tuya_ble_port_peripheral.c \
+	apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_api.c \
+	apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_bulk_data.c \
+	apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_data_handler.c \
+	apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_event.c \
+	apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_event_handler.c \
+	apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_event_handler_weak.c \
+	apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_feature_weather.c \
+	apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_gatt_send_queue.c \
+	apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_heap.c \
+	apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_main.c \
+	apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_mem.c \
+	apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_mutli_tsf_protocol.c \
+	apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_queue.c \
+	apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_storage.c \
+	apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_unix_time.c \
+	apps/common/third_party_profile/tuya_protocol/sdk/src/tuya_ble_utils.c \
 	apps/common/ui/lcd/lcd_ui_api.c \
 	apps/common/ui/lcd_simple/lcd_simple_api.c \
 	apps/common/ui/lcd_simple/ui.c \
@@ -482,6 +503,7 @@ c_SRC_FILES := \
 	apps/soundbox/smartbox/smartbox_update/smartbox_update.c \
 	apps/soundbox/smartbox/smartbox_update/smartbox_update_tws.c \
 	apps/soundbox/smartbox/switch_device.c \
+	apps/soundbox/smartbox/tuya/tuya_demo.c \
 	apps/soundbox/soundcard/lamp.c \
 	apps/soundbox/soundcard/notice.c \
 	apps/soundbox/soundcard/peripheral.c \
@@ -638,14 +660,6 @@ s_SRC_FILES :=
 cpp_SRC_FILES :=
 
 
-# 需要编译的 .cc 文件
-cc_SRC_FILES :=
-
-
-# 需要编译的 .cxx 文件
-cxx_SRC_FILES :=
-
-
 # 链接参数
 LFLAGS := \
 	--plugin-opt=-pi32v2-always-use-itblock=false \
@@ -725,6 +739,7 @@ LFLAGS := \
 	include_lib/liba/br25/dueros_stack.a \
 	include_lib/liba/br25/tme_stack.a \
 	include_lib/liba/br25/mma_stack.a \
+	apps/common/third_party_profile/tuya_protocol/sdk/lib/libtuya_lib.a \
 	include_lib/liba/br25/lib_midi_dec.a \
 	include_lib/liba/br25/btstack.a \
 	include_lib/liba/br25/btctrler.a \
@@ -758,10 +773,8 @@ c_OBJS    := $(c_SRC_FILES:%.c=%.c.o)
 S_OBJS    := $(S_SRC_FILES:%.S=%.S.o)
 s_OBJS    := $(s_SRC_FILES:%.s=%.s.o)
 cpp_OBJS  := $(cpp_SRC_FILES:%.cpp=%.cpp.o)
-cxx_OBJS  := $(cxx_SRC_FILES:%.cxx=%.cxx.o)
-cc_OBJS   := $(cc_SRC_FILES:%.cc=%.cc.o)
 
-OBJS      := $(c_OBJS) $(S_OBJS) $(s_OBJS) $(cpp_OBJS) $(cxx_OBJS) $(cc_OBJS)
+OBJS      := $(c_OBJS) $(S_OBJS) $(s_OBJS) $(cpp_OBJS)
 DEP_FILES := $(OBJS:%.o=%.d)
 
 
@@ -776,82 +789,51 @@ else
 QUITE := @
 endif
 
-# 一些旧的 make 不支持 file 函数，需要 make 的时候指定 LINK_AT=0 make
-LINK_AT ?= 1
-
-# 表示下面的不是一个文件的名字，无论是否存在 all, clean, pre_build 这样的文件
-# 还是要执行命令
-# see: https://www.gnu.org/software/make/manual/html_node/Phony-Targets.html
 .PHONY: all clean pre_build
 
-# 不要使用 make 预设置的规则
-# see: https://www.gnu.org/software/make/manual/html_node/Suffix-Rules.html
-.SUFFIXES:
-
 all: pre_build $(OUT_ELF)
-	$(info +POST-BUILD)
+	@echo +POST-BUILD
 	$(QUITE) $(RUN_POST_SCRIPT) sdk
 
 pre_build:
-	$(info +PRE-BUILD)
+	@echo +PRE-BUILD
 	$(QUITE) $(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -D__LD__ -E -P cpu/br25/sdk_used_list.c -o cpu/br25/sdk_used_list.used
 	$(QUITE) $(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -D__LD__ -E -P cpu/br25/sdk_ld.c -o cpu/br25/sdk.ld
 	$(QUITE) $(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -D__LD__ -E -P cpu/br25/tools/download.c -o $(POST_SCRIPT)
+	$(QUITE) tools\utils\fixbat.exe $(POST_SCRIPT)
 
 clean:
 	$(QUITE) $(RM) $(OUT_ELF)
-	$(QUITE) $(RM) $(BUILD_DIR)
+	$(QUITE) $(RM) $(OBJS)
+	$(QUITE) $(RM) $(DEP_FILES)
 
-
-
-ifeq ($(LINK_AT), 1)
 $(OUT_ELF): $(OBJS)
-	$(info +LINK $@)
-	$(shell $(MKDIR) $(@D))
+	@echo +LINK $@
 	$(file >$(OBJ_FILE), $(OBJS))
 	$(QUITE) $(LD) -o $(OUT_ELF) @$(OBJ_FILE) $(LFLAGS) $(LIBPATHS) $(LIBS)
-else
-$(OUT_ELF): $(OBJS)
-	$(info +LINK $@)
-	$(shell $(MKDIR) $(@D))
-	$(QUITE) $(LD) -o $(OUT_ELF) $(OBJS) $(LFLAGS) $(LIBPATHS) $(LIBS)
-endif
-
 
 $(BUILD_DIR)/%.c.o : %.c
-	$(info +CC $<)
+	@echo +CC $<
 	@$(MKDIR) $(@D)
-	@$(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -MM -MT $@ $< -o $(@:.o=.d)
+	@$(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -MM -MT "$@" $< -o $(@:.o=.d)
 	$(QUITE) $(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -c $< -o $@
 
 $(BUILD_DIR)/%.S.o : %.S
-	$(info +AS $<)
+	@echo +AS $<
 	@$(MKDIR) $(@D)
-	@$(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -MM -MT $@ $< -o $(@:.o=.d)
+	@$(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -MM -MT "$@" $< -o $(@:.o=.d)
 	$(QUITE) $(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -c $< -o $@
 
 $(BUILD_DIR)/%.s.o : %.s
-	$(info +AS $<)
+	@echo +AS $<
 	@$(MKDIR) $(@D)
-	@$(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -MM -MT $@ $< -o $(@:.o=.d)
+	@$(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -MM -MT "$@" $< -o $(@:.o=.d)
 	$(QUITE) $(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -c $< -o $@
 
 $(BUILD_DIR)/%.cpp.o : %.cpp
-	$(info +CXX $<)
+	@echo +CXX $<
 	@$(MKDIR) $(@D)
-	@$(CXX) $(CFLAGS) $(CXXFLAGS) $(DEFINES) $(INCLUDES) -MM -MT $@ $< -o $(@:.o=.d)
-	$(QUITE) $(CXX) $(CXXFLAGS) $(CFLAGS) $(DEFINES) $(INCLUDES) -c $< -o $@
-
-$(BUILD_DIR)/%.cxx.o : %.cxx
-	$(info +CXX $<)
-	@$(MKDIR) $(@D)
-	@$(CXX) $(CFLAGS) $(CXXFLAGS) $(DEFINES) $(INCLUDES) -MM -MT $@ $< -o $(@:.o=.d)
-	$(QUITE) $(CXX) $(CXXFLAGS) $(CFLAGS) $(DEFINES) $(INCLUDES) -c $< -o $@
-
-$(BUILD_DIR)/%.cc.o : %.cc
-	$(info +CXX $<)
-	@$(MKDIR) $(@D)
-	@$(CXX) $(CFLAGS) $(CXXFLAGS) $(DEFINES) $(INCLUDES) -MM -MT $@ $< -o $(@:.o=.d)
-	$(QUITE) $(CXX) $(CXXFLAGS) $(CFLAGS) $(DEFINES) $(INCLUDES) -c $< -o $@
+	@$(CXX) $(CFLAGS) $(DEFINES) $(INCLUDES) -MM -MT "$@" $< -o $(@:.o=.d)
+	$(QUITE) $(CXX) $(CFLAGS) $(DEFINES) $(INCLUDES) -c $< -o $@
 
 -include $(DEP_FILES)

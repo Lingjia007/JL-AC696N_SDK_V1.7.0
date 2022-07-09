@@ -1539,6 +1539,7 @@ void mic_mode_switch(u8 eff_mode)
         break;
     }
 #endif//TCFG_KARAOKE_EARPHONE
+
 }
 
 #endif//TCFG_MIC_EFFECT_ENABLE

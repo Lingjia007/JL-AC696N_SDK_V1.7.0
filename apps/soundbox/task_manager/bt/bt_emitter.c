@@ -703,6 +703,7 @@ u8 search_bd_name_filt(char *data, u8 len, u32 dev_class, char rssi)
 /*----------------------------------------------------------------------------*/
 u8 emitter_search_result(char *name, u8 name_len, u8 *addr, u32 dev_class, char rssi)
 {
+#if (SEARCH_LIMITED_MODE == SEARCH_BD_NAME_LIMITED)
     if (name == NULL) {
         struct inquiry_noname_remote *remote = malloc(sizeof(struct inquiry_noname_remote));
         remote->match  = 0;
@@ -717,6 +718,7 @@ u8 emitter_search_result(char *name, u8 name_len, u8 *addr, u32 dev_class, char 
             user_send_cmd_prepare(USER_CTRL_READ_REMOTE_NAME, 6, addr);
         }
     }
+#endif
     /* #if (RCSP_BTMATE_EN) */
     /*     rcsp_msg_post(RCSP_MSG_BT_SCAN, 5, dev_class, addr, rssi, name, name_len); */
     /* #endif */

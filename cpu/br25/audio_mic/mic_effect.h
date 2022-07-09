@@ -306,4 +306,7 @@ u16 mic_effect_get_cur_mode(void);
 /*----------------------------------------------------------------------------*/
 void mic_effect_to_usbmic_onoff(u8 mark);
 
+//来电响铃声过程，不允许打开混响
+//若已打开，会关闭，待接通或者挂断后，重新开启混响
+void dis_mic_eff();
 #endif// __MIC_EFFECT_H__

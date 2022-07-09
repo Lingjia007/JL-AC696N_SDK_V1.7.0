@@ -49,9 +49,9 @@
 //*********************************************************************************//
 //                                 IIC配置                                        //
 //*********************************************************************************//
-/*软件IIC设置*/
-#define TCFG_SW_I2C0_CLK_PORT               IO_PORTA_09                             //软件IIC  CLK脚选择
-#define TCFG_SW_I2C0_DAT_PORT               IO_PORTA_10                             //软件IIC  DAT脚选择
+#define TCHFG_SOFT_I2C_ENABLE               DISABLE_THIS_MOUDLE                     //软件IIC使能
+#define TCFG_SW_I2C0_CLK_PORT               IO_PORTB_00                             //软件IIC  CLK脚选择
+#define TCFG_SW_I2C0_DAT_PORT               IO_PORTB_03                             //软件IIC  DAT脚选择
 #define TCFG_SW_I2C0_DELAY_CNT              50                                      //IIC延时参数，影响通讯时钟频率
 
 /*硬件IIC端口选择
@@ -61,6 +61,7 @@
   'C': IO_PORTB_06  IO_PORTB_07
   'D': IO_PORTA_05  IO_PORTA_06
  */
+#define TCHFG_HW_I2C_ENABLE                 DISABLE_THIS_MOUDLE                     //硬件IIC使能
 #define TCFG_HW_I2C0_PORTS                  'B'
 #define TCFG_HW_I2C0_CLK                    100000                                  //硬件IIC波特率
 //*********************************************************************************//
@@ -638,9 +639,9 @@ DAC硬件上的连接方式,可选的配置：
 //*********************************************************************************//
 #define TCFG_FM_ENABLE							TCFG_APP_FM_EN // fm 使能
 #define TCFG_FM_INSIDE_ENABLE					ENABLE
-#define TCFG_FM_RDA5807_ENABLE					DISABLE
-#define TCFG_FM_BK1080_ENABLE					DISABLE
-#define TCFG_FM_QN8035_ENABLE					DISABLE
+#define TCFG_FM_RDA5807_ENABLE					DISABLE //需要使能软件IIC模块
+#define TCFG_FM_BK1080_ENABLE					DISABLE //需要使能软件IIC模块
+#define TCFG_FM_QN8035_ENABLE					DISABLE //需要使能软件IIC模块
 
 #define TCFG_FMIN_LADC_IDX				1				// linein使用的ladc通道，对应ladc_list
 #define TCFG_FMIN_LR_CH					AUDIO_LIN1_LR

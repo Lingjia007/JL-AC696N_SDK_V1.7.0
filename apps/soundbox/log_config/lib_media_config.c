@@ -14,6 +14,7 @@
 #include "app_config.h"
 #include "system/includes.h"
 #include "audio_config.h"
+#include "media/includes.h"
 
 
 #if (TCFG_AUDIO_DECODER_OCCUPY_TRACE)
@@ -253,6 +254,9 @@ const int const_surround_en = 0;
 #endif
 
 
+// pcm_dual_to_dual_or_single()函数功能控制
+const int config_pcm_dual_to_dual_or_single_ch = 0xff;//BIT(AUDIO_CHANNEL_DIFF);	// 通道使能
+const int config_pcm_dual_to_dual_or_single_half_en = 0; // 左右声道叠加除2使能
 
 
 

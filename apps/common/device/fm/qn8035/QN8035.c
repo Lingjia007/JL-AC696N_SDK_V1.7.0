@@ -13,7 +13,7 @@
 #include "fm/fm_manage.h"
 #include "QN8035.h"
 
-#if(TCFG_FM_QN8035_ENABLE == ENABLE)
+#if(TCFG_FM_QN8035_ENABLE && TCHFG_SOFT_I2C_ENABLE)
 
 
 //#include "sdmmc_api.h"
@@ -35,7 +35,14 @@ bool qn8035_online;
 //短天线配置:
 
 
-extern bool g_iic_busy;
+
+static struct _fm_dev_info *fm_dev_info = NULL;
+
+extern void delay_2ms(int cnt);
+
+#define delay_n10ms(x)      \
+	delay_2ms(x*5)
+
 
 
 u16  aa;
@@ -60,23 +67,23 @@ u8  qnd_ChipID;
 #define	qn8035_pilot_cca  	0
 #define	qn8035_inductor  	1
 #define	qn8075_snr   		25
-u8 _xdata qnd_PreNoiseFloor = 35;   //越大台越少
-u8 _xdata  qnd_NoiseFloor = 35;
+u8 qnd_PreNoiseFloor = 35;   //越大台越少
+u8 qnd_NoiseFloor = 35;
 
 
 u8 QND_ReadReg(u8 addr)
 {
     u8  byte;
 
-    g_iic_busy = 1;
-    iic_start();                    //I2C启动
-    iic_sendbyte(0x20);             //写命令
-    iic_sendbyte(addr);         //写地址
-    iic_start();                    //写转为读命令，需要再次启动I2C
-    iic_sendbyte(0x21);             //读命令
-    byte = iic_revbyte(1);
-    iic_stop();                     //I2C停止
-    g_iic_busy = 0;
+    iic_start(fm_dev_info->iic_hdl);                    //I2C启动
+    iic_tx_byte(fm_dev_info->iic_hdl, 0x20); 		//写命令
+    iic_tx_byte(fm_dev_info->iic_hdl, addr); 		//写地址
+
+    iic_start(fm_dev_info->iic_hdl);                    //写转为读命令，需要再次启动I2C
+    iic_tx_byte(fm_dev_info->iic_hdl, 0x21); 		//读命令
+    byte = iic_rx_byte(fm_dev_info->iic_hdl, 1);
+
+    iic_stop(fm_dev_info->iic_hdl);                     //I2C停止
     return  byte;
 }
 
@@ -108,6 +115,99 @@ u8 sd_iic_readQN(u8 addr)
     return res;
 }
 #endif
+
+u8 qn8035_iic_write(u8 w_chip_id, u8 register_address, u8 *buf, u32 data_len)
+{
+    u8 ret = 1;
+
+    if (fm_dev_info == NULL) {
+        puts("fm_dev_info  not init !!!!!");
+        return 0;
+    }
+
+    iic_start(fm_dev_info->iic_hdl);
+    if (0 == iic_tx_byte(fm_dev_info->iic_hdl, w_chip_id)) {
+        ret = 0;
+        log_e("\n fm iic wr err 0\n");
+        goto __gcend;
+    }
+
+    delay(fm_dev_info->iic_delay);
+
+    if (0 == iic_tx_byte(fm_dev_info->iic_hdl, register_address)) {
+        ret = 0;
+        log_e("\n fm iic wr err 1\n");
+        goto __gcend;
+    }
+    u8 *pbuf = buf;
+
+    while (data_len--) {
+        delay(fm_dev_info->iic_delay);
+
+        if (0 == iic_tx_byte(fm_dev_info->iic_hdl, *pbuf++)) {
+            ret = 0;
+            log_e("\n fm iic wr err 2\n");
+            goto __gcend;
+        }
+    }
+
+__gcend:
+    iic_stop(fm_dev_info->iic_hdl);
+
+    return ret;
+}
+
+u8 qn8035_iic_readn(u8 r_chip_id, u8 register_address, u8 *buf, u8 data_len)
+{
+    u8 read_len = 0;
+
+    if (fm_dev_info == NULL) {
+        puts("fm_dev_info  not init !!!!!");
+        return 0;
+    }
+
+    iic_start(fm_dev_info->iic_hdl);
+    if (0 == iic_tx_byte(fm_dev_info->iic_hdl, (r_chip_id & 0x01) ? (r_chip_id - 1) : (r_chip_id))) {
+        log_e("\n fm iic rd err 0\n");
+        read_len = 0;
+        goto __gdend;
+    }
+
+
+    delay(fm_dev_info->iic_delay);
+    if (0 == iic_tx_byte(fm_dev_info->iic_hdl, register_address)) {
+        log_e("\n fm iic rd err 1\n");
+        read_len = 0;
+        goto __gdend;
+    }
+
+    /* delay(fm_dev_info->iic_delay); */
+    /* iic_start(fm_dev_info->iic_hdl); */
+    /* if (0 == iic_tx_byte(fm_dev_info->iic_hdl, r_chip_id)) { */
+    /* log_e("\n fm iic rd err 2\n"); */
+    /* read_len = 0; */
+    /* goto __gdend; */
+    /* } */
+
+    delay(fm_dev_info->iic_delay);
+
+    for (; data_len > 1; data_len--) {
+        *buf++ = iic_rx_byte(fm_dev_info->iic_hdl, 1);
+        read_len ++;
+    }
+
+    *buf = iic_rx_byte(fm_dev_info->iic_hdl, 0);
+
+__gdend:
+
+    iic_stop(fm_dev_info->iic_hdl);
+    delay(fm_dev_info->iic_delay);
+
+    return read_len;
+}
+
+#define app_IIC_write qn8035_iic_write
+#define app_IIC_readn qn8035_iic_readn
 
 /*----------------------------------------------------------------------------*/
 /**@brief    QN8035 写寄存器函数
@@ -176,7 +276,7 @@ void qn8035_mute1(bool On)
     QND_WriteReg(0x4a,  On ? 0x30 : 0x10);
     //QND_WriteReg(0x4a, 0x30);
 }
-#define QNF_SetMute(x) 	qn8035_mute(x)
+#define QNF_SetMute(x,y) 	qn8035_mute(x,y)
 /**********************************************************************
 void QNF_SetMute(u8 On)
 **********************************************************************
@@ -187,10 +287,11 @@ On:        1: mute, 0: unmute
 Return Value:
 None
 **********************************************************************/
-void qn8035_mute(u8 On)
+u8 qn8035_mute(void *priv, u8 On)
 {
     QND_WriteReg(REG_DAC, On ? 0x1B : 0x10);
     //QND_WriteReg(0x4a,  On?0x30:0x10);
+    return 0;
 }
 
 #if SCAN_NOISE_FLOOR_CCA
@@ -300,12 +401,15 @@ void QND_RXSetTH(void)
 /**@brief    QN0835 初始化
    @param    无
    @return   无
-   @note     void qn8035_init(void)
+   @note     u8 qn8035_init(void *priv)
 */
 /*----------------------------------------------------------------------------*/
-void qn8035_init(void)
+u8 qn8035_init(void *priv)
 {
-
+    if (fm_dev_info == NULL) {
+        fm_dev_info = (struct _fm_dev_info *)priv;
+    }
+    puts("qn8035_init\n");
     QND_WriteReg(0x00, 0x81);
     delay_n10ms(1);
 
@@ -336,10 +440,11 @@ void qn8035_init(void)
     QND_WriteReg(0x34, SMSTART_VAL); ///set SMSTART
     QND_WriteReg(0x35, SNCSTART_VAL); ///set SNCSTART
     QND_WriteReg(0x36, HCCSTART_VAL); ///set HCCSTART
-    QNF_SetMute(0);
+    QNF_SetMute((void *)fm_dev_info, 0);
 
     //dac_channel_on(FM_IIC_CHANNEL, FADE_ON);
 
+    return 0;
 
 }
 
@@ -348,17 +453,21 @@ void qn8035_init(void)
 /**@brief    关闭 QN0835的电源
    @param    无
    @return   无
-   @note     void QN8035_powerdown(void)
+   @note     u8 QN8035_powerdown(void *priv)
 */
 /*----------------------------------------------------------------------------*/
-void qn8035_powerdown(void)
+u8 qn8035_powerdown(void *priv)
 {
+    if (fm_dev_info == NULL) {
+        fm_dev_info = (struct _fm_dev_info *)priv;
+    }
     puts("qn8035_powerdown\n");
 //	QND_SetSysMode(0);
-    QNF_SetMute(1);
+    QNF_SetMute((void *)fm_dev_info, 1);
     QND_WriteReg(SYSTEM1, 0x20);
 
     //dac_channel_off(FM_IIC_CHANNEL, FADE_ON);
+    return 0;
 }
 /**********************************************************************
 void QND_TuneToCH(UINT16 ch)
@@ -394,7 +503,7 @@ void QND_TuneToCH(u16 channel)
     }
     QND_WriteReg(CCA, reg);
 #endif
-    QNF_SetMute(1);
+    QNF_SetMute((void *)fm_dev_info, 1);
     QNF_SetCh(ch, ch, 1);
     //enable CCA mode with user write into frequency
     QND_WriteReg(0x00, 0x13);
@@ -415,7 +524,7 @@ void QND_TuneToCH(u16 channel)
 
     ///decrease reference PLL charge pump current.
     QND_WriteReg(REG_REF, 0x70);
-    QNF_SetMute(0);
+    QNF_SetMute((void *)fm_dev_info, 0);
 }
 
 
@@ -429,6 +538,7 @@ void QND_TuneToCH(u16 channel)
 /*----------------------------------------------------------------------------*/
 bool QND_RXValidCH(u16 freq)
 {
+    /* printf("set_8035_frq %d ", freq); */
     u8 regValue;
     u8 timeOut;
     u8 isValidChannelFlag;
@@ -436,7 +546,7 @@ bool QND_RXValidCH(u16 freq)
 #if PILOT_CCA
     u8 snr, readCnt, stereoCount = 0;
 #endif
-    freq = freq * 10;
+    /* freq = freq * 10; */
 #if SCAN_NOISE_FLOOR_CCA
     switch (freq) {
     case 8750:
@@ -523,7 +633,7 @@ bool QND_RXValidCH(u16 freq)
     return 0;
 }
 /**/
-bool qn8035_set_fre(u16 fre)
+u8 qn8035_set_fre(void *priv, u16 fre)
 {
     if (QND_RXValidCH(fre)) {
         QND_TuneToCH(fre);
@@ -563,10 +673,10 @@ void QND_SetVol(u8 vol)
 /**@brief   FM模块检测，获取QN0835 模块ID
    @param   无
    @return  检测到QN0835模块返回1，否则返回0
-   @note    bool QN8035_Read_ID(void)
+   @note    u8 QN8035_Read_ID(void *priv)
 */
 /*----------------------------------------------------------------------------*/
-bool qn8035_read_id(void)
+u8 qn8035_read_id(void *priv)
 {
     u8 cChipID;
 
@@ -596,4 +706,3 @@ REGISTER_FM(qn8035) = {
 };
 
 #endif
-

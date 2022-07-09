@@ -28,3 +28,4 @@ include $(ROOT)/apps/$(APP_CASE)/smartbox/smartbox_setting/Makefile
 include $(ROOT)/apps/$(APP_CASE)/smartbox/smartbox_setting_opt/Makefile
 include $(ROOT)/apps/$(APP_CASE)/smartbox/smartbox_update/Makefile
 include $(ROOT)/apps/$(APP_CASE)/smartbox/file_transfer/Makefile
+include $(ROOT)/apps/$(APP_CASE)/smartbox/tuya/Makefile

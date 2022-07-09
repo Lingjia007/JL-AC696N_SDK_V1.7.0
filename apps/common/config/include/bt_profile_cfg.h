@@ -28,6 +28,7 @@
 #define DEF_BLE_DEMO_CLIENT               7 //
 #define DEF_BLE_ANCS_ADV				  9
 #define DEF_BLE_DEMO_MULTI                11 //
+#define DEF_BLE_DEMO_TUYA                 12 //
 
 //配置选择的demo
 #if TCFG_USER_BLE_ENABLE
@@ -54,6 +55,9 @@
 
 #elif AI_APP_PROTOCOL
 #define TCFG_BLE_DEMO_SELECT          DEF_BLE_DEMO_NULL
+
+#elif DEF_BLE_DEMO_TUYA
+#define TCFG_BLE_DEMO_SELECT          DEF_BLE_DEMO_TUYA
 
 #else
 #define TCFG_BLE_DEMO_SELECT          DEF_BLE_DEMO_ADV

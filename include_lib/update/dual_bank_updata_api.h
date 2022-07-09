@@ -47,6 +47,8 @@ u32 dual_bank_update_verify(void (*crc_init_hdl)(void), u16(*crc_calc_hdl)(u16 i
  */
 u32 dual_bank_update_burn_boot_info(int (*burn_boot_info_result_hdl)(int err));
 
+u8 dual_bank_update_verify_without_crc(void);
+
 enum {
 
     CLEAR_APP_RUNNING_BANK = 0,

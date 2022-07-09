@@ -37,16 +37,24 @@
 #define AUDIO_INPUT_FILE          0x01
 #define AUDIO_INPUT_FRAME         0x02
 
+#define AUDIO_CHANNEL_LR 		0 //立体声
+#define AUDIO_CHANNEL_L			1 //左声道（单声道）
+#define AUDIO_CHANNEL_R			2 //右声道（单声道）
+#define AUDIO_CHANNEL_DIFF		3 //差分（单声道）
+#define AUDIO_CHANNEL_DUAL_L	4 //双声道都为左
+#define AUDIO_CHANNEL_DUAL_R	5 //双声道都为右
+#define AUDIO_CHANNEL_DUAL_LR	6 //双声道为左右混合
+#define AUDIO_CHANNEL_QUAD		7 //四声道（LRLR）
 
 enum audio_channel {
-    AUDIO_CH_LR = 0,       	//立体声
-    AUDIO_CH_L,           	//左声道（单声道）
-    AUDIO_CH_R,           	//右声道（单声道）
-    AUDIO_CH_DIFF,        	//差分（单声道）
-    AUDIO_CH_DUAL_L,  		//双声道都为左
-    AUDIO_CH_DUAL_R,  		//双声道都为右
-    AUDIO_CH_DUAL_LR,  		//双声道为左右混合
-    AUDIO_CH_QUAD,  		//四声道（LRLR）
+    AUDIO_CH_LR		 	= AUDIO_CHANNEL_LR,
+    AUDIO_CH_L 			= AUDIO_CHANNEL_L,
+    AUDIO_CH_R 			= AUDIO_CHANNEL_R,
+    AUDIO_CH_DIFF 		= AUDIO_CHANNEL_DIFF,
+    AUDIO_CH_DUAL_L 	= AUDIO_CHANNEL_DUAL_L,
+    AUDIO_CH_DUAL_R 	= AUDIO_CHANNEL_DUAL_R,
+    AUDIO_CH_DUAL_LR 	= AUDIO_CHANNEL_DUAL_LR,
+    AUDIO_CH_QUAD 		= AUDIO_CHANNEL_QUAD,
 
     AUDIO_CH_MAX = 0xff,
 };

@@ -5,11 +5,11 @@
 #if(TCFG_FM_RDA5807_ENABLE == ENABLE)
 
 
-void rda5807_init(void);
-bool rda5807_set_fre(u16 fre);
-void rda5807_powerdown(void);
-void rda5807_mute(u8 dir);
-bool rda5807_read_id(void);
+u8 rda5807_init(void *priv);
+u8 rda5807_set_fre(void *priv, u16 fre);
+u8 rda5807_powerdown(void *priv);
+u8 rda5807_mute(void *priv, u8 dir);
+u8 rda5807_read_id(void *priv);
 void rda5807_setch(u8 db);
 
 //extern u8 rda5807_dat[12];

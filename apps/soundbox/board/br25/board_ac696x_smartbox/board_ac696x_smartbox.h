@@ -615,12 +615,14 @@ DAC硬件上的连接方式,可选的配置：
 #define	   ANCS_CLIENT_EN			 0
 #define	   BLE_CLIENT_EN 			 0
 #define	   AI_APP_PROTOCOL 			 1
+#define    TUYA_DEMO_EN              0
 #else
 #define    SMART_BOX_EN 			 0
 #define    TRANS_DATA_EN             0
 #define	   ANCS_CLIENT_EN			 0
 #define	   BLE_CLIENT_EN 			 0
 #define    AI_APP_PROTOCOL           0
+#define    TUYA_DEMO_EN              0
 #endif
 
 ///注意：对应的第三方应用平台是否需要支持语音上报， 如果需要请使能BT_MIC_EN
@@ -855,13 +857,13 @@ DAC硬件上的连接方式,可选的配置：
 //*********************************************************************************//
 #define TCFG_IIS_ENABLE                       DISABLE_THIS_MOUDLE
 #define TCFG_IIS_OUTPUT_EN                    ENABLE //
-#define TCFG_IIS_OUTPUT_PORT                  ALINK0_PORTA
+#define TCFG_IIS_OUTPUT_PORT                  (0) // 0:portA  1:portB
 #define TCFG_IIS_OUTPUT_CH_NUM                1 //0:mono,1:stereo
 #define TCFG_IIS_OUTPUT_SR                    44100
 #define TCFG_IIS_OUTPUT_DATAPORT_SEL          (BIT(0)|BIT(1))
 
 #define TCFG_IIS_INPUT_EN                    DISABLE
-#define TCFG_IIS_INPUT_PORT                  ALINK0_PORTA
+#define TCFG_IIS_INPUT_PORT                  (0) // 0:portA  1:portB
 #define TCFG_IIS_INPUT_CH_NUM                1 //0:mono,1:stereo
 #define TCFG_IIS_INPUT_SR                    44100
 #define TCFG_IIS_INPUT_DATAPORT_SEL          (BIT(0))

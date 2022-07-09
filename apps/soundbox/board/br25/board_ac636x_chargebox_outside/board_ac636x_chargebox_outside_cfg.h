@@ -842,13 +842,13 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_IIS_MODE                         (0)   //  0:master  1:slave
 
 #define TCFG_IIS_OUTPUT_EN                    (ENABLE && TCFG_IIS_ENABLE)
-#define TCFG_IIS_OUTPUT_PORT                  ALINK0_PORTA
+#define TCFG_IIS_OUTPUT_PORT                  (0) // 0:portA  1:portB
 #define TCFG_IIS_OUTPUT_CH_NUM                1 //0:mono,1:stereo
 #define TCFG_IIS_OUTPUT_SR                    44100
 #define TCFG_IIS_OUTPUT_DATAPORT_SEL          (BIT(0)|BIT(1))
 
 #define TCFG_IIS_INPUT_EN                    (DISABLE && TCFG_IIS_ENABLE)
-#define TCFG_IIS_INPUT_PORT                  ALINK0_PORTA
+#define TCFG_IIS_INPUT_PORT                  (0) // 0:portA  1:portB
 #define TCFG_IIS_INPUT_CH_NUM                1 //0:mono,1:stereo
 #define TCFG_IIS_INPUT_SR                    44100
 #define TCFG_IIS_INPUT_DATAPORT_SEL          (BIT(0))

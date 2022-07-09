@@ -144,6 +144,7 @@ include $(ROOT)/apps/$(APP_CASE)/ui/lcd_simple/Makefile
 include $(ROOT)/apps/$(APP_CASE)/third_party_profile/Makefile
 include $(ROOT)/apps/$(APP_CASE)/ui/color_led/Makefile
 include $(ROOT)/apps/common/ui/lcd_simple/Makefile
+include $(ROOT)/apps/common/third_party_profile/tuya_protocol/Makefile
 
 objs += \
 	$(ROOT)/apps/$(APP_CASE)/common/task_table.o \

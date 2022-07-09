@@ -1466,7 +1466,9 @@ int app_audio_output_channel_get(void)
 #if AUDIO_OUTPUT_INCLUDE_DAC
     return audio_dac_get_channel(&dac_hdl);
 #endif
-    return 0;
+#if AUDIO_OUTPUT_INCLUDE_IIS
+    return 2;
+#endif
 }
 
 /*******************************************************
@@ -1495,7 +1497,7 @@ int app_audio_output_channel_set(u8 channel)
 int app_audio_output_write(void *buf, int len)
 {
 #if AUDIO_OUTPUT_INCLUDE_DAC
-    return audio_dac_write(&dac_hdl, buf, len);
+    return audio_dac_write(&default_dac, buf, len);
 #elif AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_FM
     return fm_emitter_cbuf_write(buf, len);
 #endif
@@ -1524,7 +1526,7 @@ int app_audio_output_start(void)
 int app_audio_output_stop(void)
 {
 #if AUDIO_OUTPUT_INCLUDE_DAC
-    audio_dac_stop(&dac_hdl);
+    audio_dac_channel_stop(&default_dac);
 #endif
     return 0;
 }

@@ -48,8 +48,9 @@
 #define AUDIO_DAC_SYNC_NO_DATA          3
 #define AUDIO_DAC_SYNC_ALIGN_COMPLETE   4
 
-#define DAC_DSM_6MHz                    0
-#define DAC_DSM_12MHz                   1
+#define DAC_DSM_DEFAULT                 0
+#define DAC_DSM_6MHz                    1
+#define DAC_DSM_12MHz                   2
 
 #define FADE_OUT_IN           1
 #define PCM_PHASE_BIT         8
@@ -72,6 +73,8 @@ enum {
 };
 
 struct dac_platform_data {
+    void (*analog_open_cb)(struct audio_dac_hdl *);
+    void (*analog_close_cb)(struct audio_dac_hdl *);
     u32 output : 4;             //DAC输出模式
     u32 ldo_volt : 4;           //DACVDD_LDO电压档选择
     u32 ldo_isel : 4;           //LDO偏置电流选择档位, 0:5u, 1:10u, 2:15u, 3:20u, 4:25u, 5:30u, 6:35u, 7:40u
@@ -281,7 +284,7 @@ void audio_dac_irq_handler(struct audio_dac_hdl *dac);
  *=======================================================================*/
 int audio_dac_set_buff(struct audio_dac_hdl *dac, s16 *buf, int len);
 
-int audio_dac_write(struct audio_dac_hdl *dac, void *buf, int len);
+int audio_dac_write(struct audio_dac_channel *ch, void *buf, int len);
 
 s16 *audio_dac_get_write_ptr(struct audio_dac_hdl *dac, int *len);
 
@@ -311,6 +314,9 @@ int audio_dac_set_digital_vol(struct audio_dac_hdl *dac, u16 vol);
 int audio_dac_set_analog_vol(struct audio_dac_hdl *dac, u16 vol);
 int audio_dac_mix_ch_get_datasize(struct audio_dac_hdl *dac);
 int audio_dac_start(struct audio_dac_hdl *dac);
+
+
+int audio_dac_channel_stop(struct audio_dac_channel *ch);
 
 int audio_dac_stop(struct audio_dac_hdl *dac);
 

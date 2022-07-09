@@ -32,13 +32,9 @@
 
 //crystal clock is 32768HZ
 
-#define QND_XTAL_DIV0                   0xDC
-#define QND_XTAL_DIV1                   0x02
-#define QND_XTAL_DIV2                   0x54
-
-
-
-
+#define QND_XTAL_DIV0                   0x01
+#define QND_XTAL_DIV1                   0x08
+#define QND_XTAL_DIV2                   0x5C
 /*
 //crystal clock is 32768HZ
 #define QND_XTAL_DIV0                   0x01
@@ -262,11 +258,11 @@ void QND_RXSetTH(void);
 void QND_SetVol(u8 vol);
 bool QND_RXValidCH(u16 freq);
 
-void qn8035_init(void);
-bool qn8035_set_fre(u16 freq);
-void qn8035_mute(u8 On);
-bool qn8035_read_id(void);
-void qn8035_powerdown(void);
+u8 qn8035_init(void *priv);
+u8 qn8035_set_fre(void *priv, u16 freq);
+u8 qn8035_mute(void *priv, u8 On);
+u8 qn8035_read_id(void *priv);
+u8 qn8035_powerdown(void *priv);
 void qn8035_setch(u8 db);
 
 //extern _no_init bool _bit qn8035_online;

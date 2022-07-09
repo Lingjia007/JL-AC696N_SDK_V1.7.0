@@ -207,9 +207,6 @@ void audio_iis_tx_isr(u8 idx, s16 *data, u32 len)
     u32 wlen = 0;
     u32 rlen = 0;
     if (iis_output_hdl) {
-        if (iis_samp_sync && iis_samp_sync_step == 2) {
-            audio_irq_update_sample_sync_position(iis_samp_sync, (len >> 1) / 2);
-        }
         local_irq_disable();
         if (iis_output_hdl->need_resume) {
             iis_output_hdl->need_resume = 0;
@@ -238,6 +235,9 @@ void audio_iis_tx_isr(u8 idx, s16 *data, u32 len)
             wlen = cbuf_read(&(iis_output_hdl->cbuf), data, rlen);
             memset((u8 *)data + rlen, 0x00, len - rlen);
             iis_output_hdl->flag = 0;
+        }
+        if (iis_samp_sync && iis_samp_sync_step == 2) {
+            audio_irq_update_sample_sync_position(iis_samp_sync, (wlen >> 1) / 2);
         }
     }
 }

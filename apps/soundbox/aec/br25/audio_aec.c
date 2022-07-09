@@ -61,7 +61,11 @@ const u8 CONST_AEC_EXPORT = 1;
 const u8 CONST_AEC_EXPORT = 0;
 #endif/*AUDIO_PCM_DEBUG*/
 
-/*ANS等级:0 or 1,等级1比等级0多6k左右的ram*/
+/*
+ *ANS等级:0~2,
+ *等级1比等级0多6k左右的ram
+ *等级2比等级1多3k左右的ram
+ */
 const u8 CONST_ANS_MODE = 1;
 
 /*

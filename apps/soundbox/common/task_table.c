@@ -79,7 +79,10 @@ const struct task_info task_info_table[] = {
     {"uac_play",            6,     768,   0    },
     {"uac_record",          6,     768,   32   },
 #endif
+#if (TUYA_DEMO_EN)
+    {"user_deal",           7,     512,   512   },//定义线程 tuya任务调度
+    {"dw_update",           2,     256,   128  },
+#endif
     {0, 0},
 };
-
 
