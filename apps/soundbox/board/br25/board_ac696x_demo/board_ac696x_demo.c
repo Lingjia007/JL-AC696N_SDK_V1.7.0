@@ -448,7 +448,11 @@ struct otg_dev_data otg_data = {
 	.slave_offline_cnt = TCFG_OTG_SLAVE_OFFLINE_CNT,
 	.host_online_cnt = TCFG_OTG_HOST_ONLINE_CNT,
 	.host_offline_cnt = TCFG_OTG_HOST_OFFLINE_CNT,
+#if TCFG_USB_CDC_BACKGROUND_RUN
+	.detect_mode = TCFG_OTG_MODE | OTG_SLAVE_MODE,
+#else
 	.detect_mode = TCFG_OTG_MODE,
+#endif
 	.detect_time_interval = TCFG_OTG_DET_INTERVAL,
 };
 #endif

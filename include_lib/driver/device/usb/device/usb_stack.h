@@ -90,6 +90,7 @@ u32 usb_root2_testing();
 extern void usb_start();
 extern void usb_stop();
 extern void usb_pause();
+extern void usb_cdc_background_run();
 
 /* #define usb_add_desc_config(fn) \                                    */
 /*     const desc_config usb_desc_config##fn sec(.usb.desc_config) = fn */

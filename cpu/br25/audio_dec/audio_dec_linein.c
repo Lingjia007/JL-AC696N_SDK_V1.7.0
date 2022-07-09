@@ -257,7 +257,11 @@ int linein_dec_start()
     // 设置叠加功能
     audio_mixer_ch_open_head(&dec->mix_ch, p_mixer);
     audio_mixer_ch_set_no_wait(&dec->mix_ch, 1, 10); // 超时自动丢数
-    audio_mixer_ch_follow_resample_enable(&dec->mix_ch, dec, audio_linein_input_sample_rate);
+    audio_mixer_ch_set_sample_rate(&dec->mix_ch, dec->pcm_dec.sample_rate);
+    if ((dec->pcm_dec.sample_rate == audio_mixer_get_sample_rate(p_mixer)) && (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DAC)) {
+    } else {
+        audio_mixer_ch_follow_resample_enable(&dec->mix_ch, dec, audio_linein_input_sample_rate);
+    }
     dec->eq_drc = linein_eq_drc_open(dec->pcm_dec.sample_rate, dec->pcm_dec.output_ch_num);
     // 数据流串联
     struct audio_stream_entry *entries[8] = {NULL};

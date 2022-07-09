@@ -190,6 +190,7 @@ static void  line_tone_play_end_callback(void *priv, int flag)
 
     switch (index) {
     case IDEX_TONE_LINEIN:
+        set_dac_start_delay_time(1, 1); //设置dac通道的启动延时
         ///提示音播放结束， 启动播放器播放
         app_task_put_key_msg(KEY_LINEIN_START, 0);
         break;
@@ -338,6 +339,7 @@ void app_linein_task()
         }
 
         if (app_task_exitting()) {
+            set_dac_start_delay_time(0, 0); //把dac的延时设置回默认的配置
             linein_task_close();
             return;
         }

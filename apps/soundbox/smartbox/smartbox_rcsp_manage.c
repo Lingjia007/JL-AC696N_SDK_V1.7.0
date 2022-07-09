@@ -128,6 +128,12 @@ int JL_rcsp_event_handler(struct rcsp_event *rcsp)
             music_player_time_timer_deal(rcsp->args[0]);
         }
         break;
+    case MSG_JL_PLAYER_STATE_CHANGE:
+        music_player_status_change();
+        break;
+    case MSG_JL_AVRCP_CH_SYNC_MUSIC_INFO:
+        music_sync_info();
+        break;
 #endif
 
     default:

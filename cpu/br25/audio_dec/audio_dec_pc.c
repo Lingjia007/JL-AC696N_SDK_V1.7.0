@@ -27,6 +27,7 @@
 #if TCFG_APP_PC_EN
 
 //////////////////////////////////////////////////////////////////////////////
+#define VOL_INDEPENDENT_EN       0  //左右声道的音量是否要单独设置,置1则单独设置
 
 struct uac_dec_hdl {
     struct audio_stream *stream;	// 音频流
@@ -425,7 +426,14 @@ static int uac_audio_start(void)
     u16 l_volume, r_volume;
     uac_get_cur_vol(0, &l_volume, &r_volume);
     u8 vol = uac_vol_switch(l_volume);
+    u8 vol_r = uac_vol_switch(r_volume);
+
+#if !VOL_INDEPENDENT_EN
     app_audio_set_volume(APP_AUDIO_STATE_MUSIC, vol, 0);
+#else
+    app_audio_set_volume_each_channel(APP_AUDIO_STATE_MUSIC, vol, vol_r, 1);
+#endif
+
 #if (TCFG_DEC2TWS_ENABLE)
     bt_tws_sync_volume();
 #endif
@@ -651,8 +659,15 @@ static int usb_device_event_handler(u8 event, int value)
         usb_audio_mic_set_gain(value);
         break;
     case USB_AUDIO_SET_PLAY_VOL:
+#if !VOL_INDEPENDENT_EN
         value = uac_vol_switch(value & 0xffff);  //left ch volume
         app_audio_set_volume(APP_AUDIO_STATE_MUSIC, value, 1);
+#else
+        u32 vol_l, vol_r = 0;
+        vol_l = uac_vol_switch(value & 0xffff);  //left ch volume
+        vol_r = uac_vol_switch((value >> 16) & 0xffff);
+        app_audio_set_volume_each_channel(APP_AUDIO_STATE_MUSIC, vol_l, vol_r, 1);
+#endif
 #if (TCFG_DEC2TWS_ENABLE)
         bt_tws_sync_volume();
 #endif

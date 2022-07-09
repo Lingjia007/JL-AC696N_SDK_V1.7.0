@@ -90,6 +90,8 @@ enum RCSP_MSG_T {
     MSG_JL_FIND_DEVICE_STOP,
     MSG_JL_UPDATE_ANC_VOICE,
     MSG_JL_UPDATE_ANC_VOICE_MAX_SYNC,
+    MSG_JL_PLAYER_STATE_CHANGE,
+    MSG_JL_AVRCP_CH_SYNC_MUSIC_INFO,
 };
 
 void JL_rcsp_event_to_user(u32 type, u8 event, u8 *msg, u8 size);

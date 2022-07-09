@@ -50,6 +50,7 @@
 <Add option="-DVM_ITEM_MAX_NUM=256" />
 <Add option="-DCONFIG_TWS_ENABLE" />
 <Add option="-DCONFIG_SOUNDBOX_CASE_ENABLE" />
+<Add option="-DCONFIG_NEW_CFG_TOOL_ENABLE" />
 <Add option="-DCONFIG_LITE_AEC_ENABLE=0" />
 <Add option="-DAUDIO_REC_POOL_NUM=1" />
 <Add option="-DAUDIO_DEC_POOL_NUM=3" />
@@ -638,11 +639,12 @@
 <Unit filename="apps/soundbox/board/br25/board_ac696x_tws_box/key_table/rdec_key_table.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/soundbox/board/br25/board_ac696x_tws_box/key_table/touch_key_table.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/soundbox/board/br25/board_config.h" />
+<Unit filename="apps/soundbox/common/app_sound_box_tool.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/soundbox/common/dev_status.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/soundbox/common/init.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/soundbox/common/task_table.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/soundbox/common/tone_table.c"><Option compilerVer="CC"/></Unit>
-<Unit filename="apps/soundbox/common/user_cfg.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/soundbox/common/user_cfg_new.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/soundbox/font/fontinit.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/soundbox/include/aec_user.h" />
 <Unit filename="apps/soundbox/include/app_action.h" />
@@ -652,6 +654,7 @@
 <Unit filename="apps/soundbox/include/app_main.h" />
 <Unit filename="apps/soundbox/include/app_online_cfg.h" />
 <Unit filename="apps/soundbox/include/app_power_manage.h" />
+<Unit filename="apps/soundbox/include/app_sound_box_tool.h" />
 <Unit filename="apps/soundbox/include/app_task.h" />
 <Unit filename="apps/soundbox/include/common/Resample_api.h" />
 <Unit filename="apps/soundbox/include/common/app_common.h" />
@@ -913,8 +916,11 @@
 <Unit filename="cpu/br25/audio_dec/audio_sync.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="cpu/br25/audio_dec/audio_usb_mic.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="cpu/br25/audio_dec/tone_player.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="cpu/br25/audio_demo/audio_cvp_demo.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="cpu/br25/audio_demo/audio_fft_demo.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="cpu/br25/audio_effect/eq_config.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="cpu/br25/audio_enc/audio_adc_demo.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="cpu/br25/audio_enc/audio_cvp.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="cpu/br25/audio_enc/audio_dongle_codec.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="cpu/br25/audio_enc/audio_dongle_codec.h" />
 <Unit filename="cpu/br25/audio_enc/audio_enc.c"><Option compilerVer="CC"/></Unit>
@@ -1132,6 +1138,7 @@
 <Unit filename="include_lib/media/media_develop/media/equalloudness/loudness_api.h" />
 <Unit filename="include_lib/media/media_develop/media/esco_decoder.h" />
 <Unit filename="include_lib/media/media_develop/media/file_decoder.h" />
+<Unit filename="include_lib/media/media_develop/media/hw_fft.h" />
 <Unit filename="include_lib/media/media_develop/media/includes.h" />
 <Unit filename="include_lib/media/media_develop/media/midi_ctrl_decoder.h" />
 <Unit filename="include_lib/media/media_develop/media/mixer.h" />

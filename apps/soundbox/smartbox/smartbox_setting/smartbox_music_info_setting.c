@@ -69,6 +69,11 @@ void get_music_info(void)
 
 void btstack_avrcp_ch_creat_ok(void)
 {
+    JL_rcsp_event_to_user(DEVICE_EVENT_FROM_RCSP, MSG_JL_AVRCP_CH_SYNC_MUSIC_INFO, NULL, 0);
+}
+
+void music_sync_info(void)
+{
     if (tws_api_get_role() == TWS_ROLE_SLAVE) {
         //printf("\n\n\n\nrcsp ge music info\n");
         tws_api_sync_call_by_uuid(TWS_FUNC_APP_OPT_UUID, APP_OPT_SYNC_CMD_MUSIC_INFO, 300);
@@ -184,11 +189,16 @@ void bt_status_change(u8 state)
     if ((tws_api_get_tws_state() & TWS_STA_SIBLING_CONNECTED) == 0) {
         rcsp_update_player_state();
     } else {
-        if (tws_api_get_role() == TWS_ROLE_MASTER) {
-            tws_api_sync_call_by_uuid(TWS_FUNC_APP_OPT_UUID, APP_OPT_SYNC_CMD_MUSIC_PLAYER_STATE, 300);
-        } else {
-            tws_api_sync_call_by_uuid(TWS_FUNC_APP_OPT_UUID, APP_OPT_SYNC_CMD_MUSIC_PLAYER_TIEM_EN, 300);
-        }
+        JL_rcsp_event_to_user(DEVICE_EVENT_FROM_RCSP, MSG_JL_PLAYER_STATE_CHANGE, NULL, 0);
+    }
+}
+
+void music_player_status_change(void)
+{
+    if (tws_api_get_role() == TWS_ROLE_MASTER) {
+        tws_api_sync_call_by_uuid(TWS_FUNC_APP_OPT_UUID, APP_OPT_SYNC_CMD_MUSIC_PLAYER_STATE, 300);
+    } else {
+        tws_api_sync_call_by_uuid(TWS_FUNC_APP_OPT_UUID, APP_OPT_SYNC_CMD_MUSIC_PLAYER_TIEM_EN, 300);
     }
 }
 

@@ -138,5 +138,22 @@
 
 #define TCFG_OTG_DET_INTERVAL               50
 
+#if (TCFG_USB_CDC_BACKGROUND_RUN)
+
+#if (USB_DEVICE_CLASS_CONFIG & CDC_CLASS)
+#error  "CDC_CLASS and TCFG_COMM_TYPE==TCFG_USB_COMM 不能同时打开"
+#else
+#undef TCFG_USB_SLAVE_CDC_ENABLE
+#define TCFG_USB_SLAVE_CDC_ENABLE           1
+#endif
+#undef  TCFG_USB_SLAVE_ENABLE
+#define TCFG_USB_SLAVE_ENABLE               1
+
+#if (!TCFG_PC_ENABLE && !TCFG_UDISK_ENABLE)
+#undef TCFG_OTG_MODE
+#define TCFG_OTG_MODE   (OTG_SLAVE_MODE | OTG_CHARGE_MODE)
+#endif
+
+#endif
 
 #endif

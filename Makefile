@@ -25,7 +25,6 @@ RM    := rm -rf
 SYS_LIB_DIR := C:/JL/pi32/pi32v2-lib/r3
 SYS_INC_DIR := C:/JL/pi32/pi32v2-include
 EXT_CFLAGS  := # Windows 下不需要 -D__SHELL__
-export PATH:=$(TOOL_DIR);$(PATH)
 
 ## 后处理脚本
 FIXBAT          := tools\utils\fixbat.exe # 用于处理 utf8->gbk 编码问题
@@ -44,7 +43,6 @@ RM    := rm -rf
 SYS_LIB_DIR := $(TOOL_DIR)/../lib/r3
 SYS_INC_DIR := $(TOOL_DIR)/../include
 EXT_CFLAGS  := -D__SHELL__ # Linux 下需要这个保证正确处理 download.c
-export PATH:=$(TOOL_DIR):$(PATH)
 
 ## 后处理脚本
 FIXBAT          := touch # Linux下不需要处理 bat 编码问题
@@ -115,6 +113,7 @@ DEFINES := \
 	-DVM_ITEM_MAX_NUM=256 \
 	-DCONFIG_TWS_ENABLE \
 	-DCONFIG_SOUNDBOX_CASE_ENABLE \
+	-DCONFIG_NEW_CFG_TOOL_ENABLE \
 	-DCONFIG_LITE_AEC_ENABLE=0 \
 	-DAUDIO_REC_POOL_NUM=1 \
 	-DAUDIO_DEC_POOL_NUM=3 \
@@ -459,11 +458,12 @@ c_SRC_FILES := \
 	apps/soundbox/board/br25/board_ac696x_tws_box/key_table/irkey_table.c \
 	apps/soundbox/board/br25/board_ac696x_tws_box/key_table/rdec_key_table.c \
 	apps/soundbox/board/br25/board_ac696x_tws_box/key_table/touch_key_table.c \
+	apps/soundbox/common/app_sound_box_tool.c \
 	apps/soundbox/common/dev_status.c \
 	apps/soundbox/common/init.c \
 	apps/soundbox/common/task_table.c \
 	apps/soundbox/common/tone_table.c \
-	apps/soundbox/common/user_cfg.c \
+	apps/soundbox/common/user_cfg_new.c \
 	apps/soundbox/font/fontinit.c \
 	apps/soundbox/log_config/app_config.c \
 	apps/soundbox/log_config/lib_btctrler_config.c \
@@ -618,8 +618,11 @@ c_SRC_FILES := \
 	cpu/br25/audio_dec/audio_sync.c \
 	cpu/br25/audio_dec/audio_usb_mic.c \
 	cpu/br25/audio_dec/tone_player.c \
+	cpu/br25/audio_demo/audio_cvp_demo.c \
+	cpu/br25/audio_demo/audio_fft_demo.c \
 	cpu/br25/audio_effect/eq_config.c \
 	cpu/br25/audio_enc/audio_adc_demo.c \
+	cpu/br25/audio_enc/audio_cvp.c \
 	cpu/br25/audio_enc/audio_dongle_codec.c \
 	cpu/br25/audio_enc/audio_enc.c \
 	cpu/br25/audio_enc/audio_enc_file.c \
@@ -868,37 +871,37 @@ endif
 $(BUILD_DIR)/%.c.o : %.c
 	$(info +CC $<)
 	@$(MKDIR) $(@D)
-	@$(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -MM -MT $@ $< -o $(@:.o=.d)
+	@$(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -MM -MT "$@" $< -o $(@:.o=.d)
 	$(QUITE) $(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -c $< -o $@
 
 $(BUILD_DIR)/%.S.o : %.S
 	$(info +AS $<)
 	@$(MKDIR) $(@D)
-	@$(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -MM -MT $@ $< -o $(@:.o=.d)
+	@$(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -MM -MT "$@" $< -o $(@:.o=.d)
 	$(QUITE) $(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -c $< -o $@
 
 $(BUILD_DIR)/%.s.o : %.s
 	$(info +AS $<)
 	@$(MKDIR) $(@D)
-	@$(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -MM -MT $@ $< -o $(@:.o=.d)
+	@$(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -MM -MT "$@" $< -o $(@:.o=.d)
 	$(QUITE) $(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -c $< -o $@
 
 $(BUILD_DIR)/%.cpp.o : %.cpp
 	$(info +CXX $<)
 	@$(MKDIR) $(@D)
-	@$(CXX) $(CFLAGS) $(CXXFLAGS) $(DEFINES) $(INCLUDES) -MM -MT $@ $< -o $(@:.o=.d)
+	@$(CXX) $(CFLAGS) $(CXXFLAGS) $(DEFINES) $(INCLUDES) -MM -MT "$@" $< -o $(@:.o=.d)
 	$(QUITE) $(CXX) $(CXXFLAGS) $(CFLAGS) $(DEFINES) $(INCLUDES) -c $< -o $@
 
 $(BUILD_DIR)/%.cxx.o : %.cxx
 	$(info +CXX $<)
 	@$(MKDIR) $(@D)
-	@$(CXX) $(CFLAGS) $(CXXFLAGS) $(DEFINES) $(INCLUDES) -MM -MT $@ $< -o $(@:.o=.d)
+	@$(CXX) $(CFLAGS) $(CXXFLAGS) $(DEFINES) $(INCLUDES) -MM -MT "$@" $< -o $(@:.o=.d)
 	$(QUITE) $(CXX) $(CXXFLAGS) $(CFLAGS) $(DEFINES) $(INCLUDES) -c $< -o $@
 
 $(BUILD_DIR)/%.cc.o : %.cc
 	$(info +CXX $<)
 	@$(MKDIR) $(@D)
-	@$(CXX) $(CFLAGS) $(CXXFLAGS) $(DEFINES) $(INCLUDES) -MM -MT $@ $< -o $(@:.o=.d)
+	@$(CXX) $(CFLAGS) $(CXXFLAGS) $(DEFINES) $(INCLUDES) -MM -MT "$@" $< -o $(@:.o=.d)
 	$(QUITE) $(CXX) $(CXXFLAGS) $(CFLAGS) $(DEFINES) $(INCLUDES) -c $< -o $@
 
 -include $(DEP_FILES)

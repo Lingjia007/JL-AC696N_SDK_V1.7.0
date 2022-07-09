@@ -97,6 +97,8 @@ struct low_power_param {
     u32 osc_delay_us;
     u8  virtual_rtc;
     u16 virtual_rtc_interval;
+
+    u8 rtc_clk;
 };
 
 #define BLUETOOTH_RESUME    BIT(1)

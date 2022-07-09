@@ -925,7 +925,6 @@ int bt_key_event_handler(struct sys_event *event)
     int key_event = event->u.key.event;
     int key_value = event->u.key.value;
 
-
     log_debug("bt key_event:%d %d %d %d\n", key_event, key->value, key->event, key->init);
 
     if (bt_key_event_filter_after(key_event) == true) {
@@ -1096,7 +1095,6 @@ static int bt_sys_event_handler(struct sys_event *event)
             app_online_event_handle(event->u.dev.value);
         }
 #endif /* #if TCFG_EARTCH_EVENT_HANDLE_ENABLE */
-
         break;
     default:
         return false;

@@ -51,9 +51,9 @@ static u8 ep0_dma_buffer[EP0_SETUP_LEN]     __attribute__((aligned(4))) SEC(.usb
 
 #if TCFG_USB_SLAVE_CDC_ENABLE
 #if CDC_INTR_EP_ENABLE
-#define     CDC_DMA_SIZE    (64*3)
+#define     CDC_DMA_SIZE    (128*3)
 #else
-#define     CDC_DMA_SIZE    (64*2)
+#define     CDC_DMA_SIZE    (128*2)
 #endif
 #else
 #define     CDC_DMA_SIZE    0
@@ -74,7 +74,7 @@ static struct usb_config_var_t _usb_config_var SEC(.usb_config_var);
 
 #define USB_DMA_BUF_ALIGN	(8)
 #ifndef USB_DMA_BUF_MAX_SIZE
-#define USB_DMA_BUF_MAX_SIZE (HID_DMA_SIZE +USB_DMA_BUF_ALIGN+ AUDIO_DMA_SIZE +USB_DMA_BUF_ALIGN+ MSD_DMA_SIZE + USB_DMA_BUF_ALIGN+CDC_DMA_SIZE + USB_DMA_BUF_ALIGN)
+#define USB_DMA_BUF_MAX_SIZE (HID_DMA_SIZE +USB_DMA_BUF_ALIGN+ AUDIO_DMA_SIZE +USB_DMA_BUF_ALIGN+ MSD_DMA_SIZE + USB_DMA_BUF_ALIGN+CDC_DMA_SIZE + USB_DMA_BUF_ALIGN + 100)
 #endif//USB_DMA_BUF_MAX_SIZE
 
 static u8 usb_dma_buf[USB_DMA_BUF_MAX_SIZE] SEC(.usb_msd_dma) __attribute__((aligned(8)));

@@ -671,6 +671,8 @@ u32 phone_close_recfile(REC_FILE *pfile)
 
     memset(&file_h, 0xff, sizeof(PHONE_RECFILEHEAD));
     //file_h->crc;
+    pfile->w_len = pfile->rw_p;
+
     pfile->len = pfile->w_len;
     pfile->rw_p = 0;//sizeof(PHONE_RECFILEHEAD);
     file_h.len = pfile->w_len;

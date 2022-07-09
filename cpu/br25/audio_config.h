@@ -42,6 +42,7 @@
 #define TCFG_MC_BIAS_AUTO_ADJUST	MC_BIAS_ADJUST_DISABLE
 #define TCFG_MC_CONVERGE_TRACE		0	//省电容mic收敛值跟踪
 #endif/*TCFG_MIC_CAPLESS_ENABLE*/
+#define TCFG_MC_MIC_ONLINE_CHECK_EN	0	//省电容mic在线检测
 /*
  *省电容mic收敛步进限制
  *0:自适应步进调整, >0:收敛步进最大值
@@ -163,6 +164,7 @@ int app_audio_output_ch_digital_gain_set(u8 ch, u32 dgain);
 int app_audio_output_get_cur_buf_points(void);
 s8 app_audio_get_volume(u8 state);
 void app_audio_set_volume(u8 state, s8 volume, u8 fade);
+void app_audio_set_volume_each_channel(u8 state, s8 volume_l, s8 volume_r, u8 fade);
 void app_audio_volume_up(u8 value);
 void app_audio_volume_down(u8 value);
 void app_audio_state_switch(u8 state, s16 max_volume);
@@ -196,5 +198,6 @@ int mic_test_stop();
 
 void dac_power_on(void);
 void dac_power_off(void);
+void set_dac_start_delay_time(u16 dac_delay_ms, u8 save_last_config_en); //设置dac通道的启动延时
 
 #endif/*_AUDIO_CONFIG_H_*/

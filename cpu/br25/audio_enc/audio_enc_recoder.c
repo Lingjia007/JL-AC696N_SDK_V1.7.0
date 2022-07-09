@@ -104,10 +104,16 @@ void audio_adc_linein_demo(void)
 #define ADC_BUFS_SIZE      (ADC_BUF_NUM *ADC_CH_NUM* ADC_IRQ_POINTS)
 
 #if TCFG_MIC_EFFECT_ENABLE
-#define ADC_STORE_PCM_SIZE	(ADC_BUFS_SIZE * 6)
+#define ADC_STORE_PCM_SIZE     (ADC_BUFS_SIZE * 6)
 #else
-#define ADC_STORE_PCM_SIZE	(ADC_BUFS_SIZE * 16)
+#define ADC_STORE_PCM_SIZE     (ADC_BUFS_SIZE * 16)
 #endif/*TCFG_MIC_EFFECT_ENABLE*/
+
+
+#define ADC_LINEIN_IRQ_POINTS         32
+#define ADC_LINEIN_BUFS_SIZE          (ADC_BUF_NUM *ADC_CH_NUM* ADC_LINEIN_IRQ_POINTS)
+#define ADC_LINEIN_STORE_PCM_SIZE     (ADC_LINEIN_BUFS_SIZE * 6)
+
 
 struct linein_sample_hdl {
     OS_SEM sem;
@@ -222,7 +228,7 @@ __retry:
 
     }
 #endif
-    int rlen = cbuf_read(&linein->cbuf, data, len);
+    int rlen = cbuf_read(&linein->cbuf, data, 64);
     local_irq_disable();
     if (rlen < len) {
         linein->wait_resume = 1;
@@ -257,7 +263,7 @@ void *linein_sample_open(u8 source, u16 sample_rate)
 
     memset(linein, 0x0, sizeof(struct linein_sample_hdl));
 
-    linein->store_pcm_buf = malloc(ADC_STORE_PCM_SIZE);
+    linein->store_pcm_buf = malloc(ADC_LINEIN_STORE_PCM_SIZE);
     if (!linein->store_pcm_buf) {
         return NULL;
     }
@@ -266,7 +272,7 @@ void *linein_sample_open(u8 source, u16 sample_rate)
         audio_adc_linein_open(&linein->linein_ch, (source << 2), &adc_hdl);
     }
 
-    cbuf_init(&linein->cbuf, linein->store_pcm_buf, ADC_STORE_PCM_SIZE);
+    cbuf_init(&linein->cbuf, linein->store_pcm_buf, ADC_LINEIN_STORE_PCM_SIZE);
     linein->sample_rate = sample_rate;
     linein->audio_track = audio_local_sample_track_open(linein->channel_num, sample_rate, 1000);
     os_sem_create(&linein->sem, 0);
@@ -276,8 +282,7 @@ void *linein_sample_open(u8 source, u16 sample_rate)
     linein->channel_num = adc_hdl.channel;
     audio_adc_linein_set_sample_rate(&linein->linein_ch, sample_rate);
     audio_adc_linein_set_gain(&linein->linein_ch, 3);
-
-    audio_adc_set_buffs(&linein->linein_ch, linein->adc_buf, ADC_CH_NUM * ADC_IRQ_POINTS * 2, ADC_BUF_NUM);
+    audio_adc_set_buffs(&linein->linein_ch, linein->adc_buf, ADC_CH_NUM * ADC_LINEIN_IRQ_POINTS * 2, ADC_BUF_NUM);
 
     linein->sample_output.handler = linein_sample_output_handler;
     linein->sample_output.priv = linein;

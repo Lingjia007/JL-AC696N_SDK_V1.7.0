@@ -6,13 +6,14 @@
 #include "online_db/online_db_deal.h"
 #include "application/audio_eq_drc_apply.h"
 #include "config/config_interface.h"
+#include "app_sound_box_tool.h"
 
 /* #define LOG_TAG     "[APP-EQ]" */
 /* #define LOG_ERROR_ENABLE */
 /* #define LOG_INFO_ENABLE */
 /* #define LOG_DUMP_ENABLE */
 /* #include "debug.h" */
-
+extern const new_uart_protol;
 const u8 audio_eq_sdk_name[16] 		= "AC696N";
 const u8 audio_eq_ver[4] 			= {0, 7, 2, 0};
 
@@ -540,16 +541,29 @@ int ci_send_cmd(void *priv, u32 id, u8 *packet, int size)
 {
     EQ_CFG *eq_cfg = (EQ_CFG *)priv;
     ASSERT(eq_cfg);
-    if (eq_cfg->app) {
+
+#if TCFG_EFFECT_TOOL_ENABLE
+    if (new_uart_protol) {
+        u16 _id = (id & 0xff);
+        u16 sq = ((id >> 16) & 0xff);
+#if (TCFG_SOUNDBOX_TOOL_ENABLE || TCFG_ONLINE_ENABLE)
+        all_assemble_package_send_to_pc(id, sq, packet, size);
+#endif
+    } else
+#endif
+    {
+
+        if (eq_cfg->app) {
 #if APP_ONLINE_DEBUG
-        if (EQ_CONFIG_ID == id) {
-            app_online_db_ack(eq_cfg->parse_seq, packet, size);
-        }
+            if (EQ_CONFIG_ID == id) {
+                app_online_db_ack(eq_cfg->parse_seq, packet, size);
+            }
 #endif
-    } else {
+        } else {
 #if TCFG_ONLINE_ENABLE
-        ci_send_packet(id, packet, size);
+            ci_send_packet(id, packet, size);
 #endif
+        }
     }
     return 0;
 }
@@ -649,5 +663,12 @@ int eq_init(void)
 }
 __initcall(eq_init);
 
+#if TCFG_EFFECT_TOOL_ENABLE
+extern void eq_online_callback(uint8_t *_packet, uint16_t size);
+REGISTER_DETECT_TARGET(eq_adj_target) = {
+    .id         = EQ_CONFIG_ID,//EFF_CONFIG_ID,
+    .tool_message_deal   = eq_online_callback,
+};
+#endif
 
 #endif

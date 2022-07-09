@@ -83,6 +83,7 @@ struct adc_platform_data {
     u8 ladc_num;
     const struct ladc_port *ladc;
     u8 dither_amplitude;
+    u8 dither_frequency;
 };
 
 struct capless_low_pass {
@@ -181,6 +182,20 @@ int audio_adc_linein_close(struct audio_adc_ch *ch);
 #define ADC_DITHER_NEG_24dB  2  //ADC DITHER 幅度为-24db
 #define ADC_DITHER_NEG_30dB  3  //ADC DITHER 幅度为-30db
 void  audio_adc_set_dither_amplitude(u8 dither_amplitude);
+/*
+*********************************************************************
+*                  Audio ADC Dither Frequency
+* Description: 设置ADC Dither频率的大小
+* Arguments  : dither_frequency  ADC Dither 的频率大小
+* Return	 : None.
+* Note(s)    : None.
+*********************************************************************
+*/
+
+#define ADC_DITHER_FRE_23kHz  0  //ADC DITHER 频率为23kHz
+#define ADC_DITHER_FRE_11Hz  1  //ADC DITHER 频率为11Hz
+void  audio_adc_set_dither_frequency(u8 dither_frequency);
+
 
 void audio_mic_0dB_en(bool en);
 

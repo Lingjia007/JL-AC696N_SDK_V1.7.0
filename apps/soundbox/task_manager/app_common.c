@@ -354,13 +354,19 @@ static void app_common_device_event_handler(struct sys_event *event)
     u8 app  = 0xff ;
     u8 alarm_flag = 0;
     switch ((u32)event->arg) {
+#if (TCFG_SOUNDBOX_TOOL_ENABLE || TCFG_ONLINE_ENABLE)
+    case DEVICE_EVENT_FROM_SOUNDBOX_TOOL:
+        extern int app_soundbox_tool_event_handler(struct soundbox_tool_event * soundbox_tool_dev);
+        app_soundbox_tool_event_handler(&event->u.soundbox_tool);
+        break;
+#endif
 #if TCFG_CHARGE_ENABLE
     case DEVICE_EVENT_FROM_CHARGE:
         app_charge_event_handler(&event->u.dev);
         break;
 #endif//TCFG_CHARGE_ENABLE
 
-#if TCFG_ONLINE_ENABLE
+#if (TCFG_ONLINE_ENABLE || TCFG_SOUNDBOX_TOOL_ENABLE)
     case DEVICE_EVENT_FROM_CI_UART:
         ci_data_rx_handler(CI_UART);
         break;
@@ -394,7 +400,7 @@ static void app_common_device_event_handler(struct sys_event *event)
         usb_msg = (const char *)event->u.dev.value;
         if (usb_msg[0] == 's') {
             ///是从机
-#if TCFG_PC_ENABLE
+#if (TCFG_PC_ENABLE || TCFG_USB_CDC_BACKGROUND_RUN)
             ret = pc_device_event_handler(event);
             if (ret == true) {
                 app = APP_PC_TASK;

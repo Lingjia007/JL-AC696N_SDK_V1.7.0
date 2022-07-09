@@ -95,11 +95,19 @@ const int config_audio_drc_en = 1;
 const int config_audio_drc_en = 0;
 #endif
 
+#if TCFG_EFFECT_TOOL_ENABLE
+const new_uart_protol = 1;
+#else
+const new_uart_protol = 0;
+#endif
+
 #if TCFG_MIC_EFFECT_ENABLE
 const int config_audio_dac_mix_enable = 1;
 #else
 const int config_audio_dac_mix_enable = 0;
 #endif
+
+const int config_audio_dac_noisefloor_optimize_enable = 0;
 
 #ifdef CONFIG_SOUNDBOX_FLASH_256K
 // mixer模块使能。不使能将关闭大部分功能，mix为直通
@@ -261,7 +269,7 @@ const int const_surround_en = 0;
 
 // pcm_dual_to_dual_or_single()函数功能控制
 const int config_pcm_dual_to_dual_or_single_ch = 0xff;//BIT(AUDIO_CHANNEL_DIFF);	// 通道使能
-const int config_pcm_dual_to_dual_or_single_half_en = 0; // 左右声道叠加除2使能
+const int config_pcm_dual_to_dual_or_single_half_en = 1; // 左右声道叠加除2使能
 
 
 

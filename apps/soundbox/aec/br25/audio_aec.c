@@ -48,6 +48,9 @@
 #define AEC_UL_EQ_EN		0
 #endif/*TCFG_EQ_ENABLE*/
 
+/*使能即可跟踪通话过程的内存情况*/
+#define CVP_MEM_TRACE_ENABLE	0
+
 #ifdef CONFIG_FPGA_ENABLE
 const u8 CONST_AEC_ENABLE = 0;
 #else
@@ -169,6 +172,7 @@ void aec_param_dump(struct aec_s_attr *param)
     log_info("toggle:%d\n", param->toggle);
     log_info("EnableBit:%x\n", param->EnableBit);
     log_info("ul_eq_en:%x\n", param->ul_eq_en);
+    log_info("agc_en:%x\n", param->agc_en);
     //log_info("AGC_fade:%d\n", (int)(param->AGC_gain_step * 100));
     log_info("AGC_NDT_max_gain:%d\n", (int)(param->AGC_NDT_max_gain * 100));
     log_info("AGC_NDT_min_gain:%d\n", (int)(param->AGC_NDT_min_gain * 100));
@@ -295,6 +299,16 @@ static int audio_aec_post(s16 *data, u16 len)
     return 0;
 }
 
+/*跟踪系统内存使用情况:physics memory size xxxx bytes*/
+static void sys_memory_trace(void)
+{
+    static int cnt = 0;
+    if (cnt++ > 200) {
+        cnt = 0;
+        mem_stats();
+    }
+}
+
 /*
 *********************************************************************
 *                  Audio AEC Output Handle
@@ -308,6 +322,10 @@ static int audio_aec_post(s16 *data, u16 len)
 extern void esco_enc_resume(void);
 static int audio_aec_output(s16 *data, u16 len)
 {
+#if CVP_MEM_TRACE_ENABLE
+    sys_memory_trace();
+#endif/*CVP_MEM_TRACE_ENABLE*/
+
     if (aec_hdl->dump_packet) {
         aec_hdl->dump_packet--;
         memset(data, 0, len);
@@ -369,6 +387,20 @@ int audio_aec_output_read(s16 *buf, u16 len)
     return rlen;
 }
 
+static const char *CVP_ModuleName[] = {
+    "AEC", "NLP", "ANS", "ENC", "AGC"
+};
+static const char *CVP_ModuleStatus[] = {
+    "Disable", "Enable"
+};
+static void dumpModulaStatus(int EnableBit)
+{
+    printf("EnableBitDebug = 0x%x\n", EnableBit);
+    for (int i = 0; i < 5; i++) {
+        int k = 1 << i;
+        printf("%s : %s\n", CVP_ModuleName[i], CVP_ModuleStatus[((EnableBit & k) != 0)]);
+    }
+}
 /*
 *********************************************************************
 *                  Audio AEC Parameters
@@ -403,17 +435,17 @@ static void audio_aec_param_read_config(struct aec_s_attr *p)
         p->ES_Unconverge_OverDrive = cfg.es_min_suppress;
         p->ANS_AggressFactor = cfg.ans_aggress;
         p->ANS_MinSuppress = cfg.ans_suppress;
-        if (cfg.aec_mode == 0) {
+        //dumpModulaStatus(cfg.aec_mode);
+        p->EnableBit = (cfg.aec_mode & AEC_MODE_ADVANCE);
+        if (p->EnableBit == 0) {
             p->toggle = 0;
-            p->EnableBit = 0;
-        } else if (cfg.aec_mode == 1) {
-            p->toggle = 1;
-            p->EnableBit = AEC_MODE_REDUCE;
-        } else if (cfg.aec_mode == 2) {
-            p->toggle = 1;
-            p->EnableBit = AEC_MODE_ADVANCE;
+            printf("cvp toggle off\n");
+        }
+        if ((cfg.aec_mode & AGC_EN) == 0) {
+            p->agc_en = (cfg.aec_mode & AGC_EN) ? 1 : 0;
         }
         p->ul_eq_en = cfg.ul_eq_en;
+        printf("aec_mode:%x,agc_en:%d,ul_eq_en:%d\n", cfg.aec_mode, p->agc_en, p->ul_eq_en);
         //aec_param_dump(p);
     } else {
         log_error("read audio_aec param err:%x", ret);
@@ -435,6 +467,9 @@ static void audio_aec_param_read_config(struct aec_s_attr *p)
 int audio_aec_open(u16 sample_rate, s16 enablebit, int (*out_hdl)(s16 *data, u16 len))
 {
     struct aec_s_attr *aec_param;
+
+    printf("audio_aec_open\n");
+    mem_stats();
 #if AEC_USER_MALLOC_ENABLE
     aec_hdl = zalloc(sizeof(struct audio_aec_hdl));
     if (aec_hdl == NULL) {
@@ -452,10 +487,10 @@ int audio_aec_open(u16 sample_rate, s16 enablebit, int (*out_hdl)(s16 *data, u16
     aec_hdl->output_fade_in_gain = 0;
     aec_param = &aec_hdl->attr;
 
-#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_DAC)
-    aec_param->output_way = 0;
-#elif (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_FM)
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_FM)
     aec_param->output_way = 1;
+#else
+    aec_param->output_way = 0;
 #endif
 
     aec_param->toggle = 1;
@@ -596,6 +631,8 @@ int audio_aec_open(u16 sample_rate, s16 enablebit, int (*out_hdl)(s16 *data, u16
 #if AEC_TOGGLE
     aec_open(aec_param);
 #endif
+    mem_stats();
+    printf("audio_aec_open succ\n");
     return 0;
 }
 

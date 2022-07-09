@@ -28,6 +28,8 @@ enum RCSP_MSG_T {
     MSG_JL_UPDAET_ADV_STATE_INFO,
     MSG_JL_REBOOT_DEV,
     MSG_JL_USER_SPP_BLE_STATE,
+    MSG_JL_PLAYER_STATE_CHANGE,
+    MSG_JL_AVRCP_CH_SYNC_MUSIC_INFO,
 };
 
 int smartbox_soundbox_state_init();

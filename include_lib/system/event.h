@@ -58,6 +58,7 @@
 
 #define DEVICE_EVENT_FROM_AT_UART      (('A' << 24) | ('T' << 16) | ('U' << 8) | '\0')
 #define DEVICE_EVENT_FROM_CHARGE	   (('C' << 24) | ('H' << 16) | ('G' << 8) | '\0')
+#define DEVICE_EVENT_FROM_SOUNDBOX_TOOL	   (('S' << 24) | ('B' << 16) | ('T' << 8) | '\0')
 #define DEVICE_EVENT_FROM_POWER		   (('P' << 24) | ('O' << 16) | ('W' << 8) | '\0')
 #define DEVICE_EVENT_FROM_CI_UART	   (('C' << 24) | ('I' << 16) | ('U' << 8) | '\0')
 #define DEVICE_EVENT_FROM_CI_TWS 	   (('C' << 24) | ('I' << 16) | ('T' << 8) | '\0')
@@ -171,6 +172,12 @@ struct chargestore_event {
     u8 size;
 };
 
+struct soundbox_tool_event {
+    u8 event;
+    u8 *packet ;
+    u8 size;
+};
+
 struct ancbox_event {
     u8 event;
     u32 value;
@@ -261,6 +268,7 @@ struct sys_event {
         struct bt_event 	bt;
         struct msg_event 	msg;
         struct chargestore_event chargestore;
+        struct soundbox_tool_event soundbox_tool;
         struct ir_event     ir;
         struct pbg_event    pbg;
         struct uart_event	uart;

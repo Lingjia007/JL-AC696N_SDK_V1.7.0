@@ -189,7 +189,7 @@ int main()
 #else
 
 #if ((TCFG_AEC_ENABLE) && (TCFG_USER_TWS_ENABLE))
-    clock_set_sfc_max_freq(80 * 1000000, 80 * 1000000);
+    clock_set_sfc_max_freq(100 * 1000000, 100 * 1000000);
 #else
     clock_set_sfc_max_freq(64 * 1000000, 64 * 1000000);
 #endif

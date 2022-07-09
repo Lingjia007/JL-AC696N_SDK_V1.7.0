@@ -147,8 +147,6 @@
 
 #define TCFG_KEEP_CARD_AT_ACTIVE_STATUS      1 //保持卡活跃状态
 
-
-
 //*********************************************************************************//
 //                                 USB 配置                                        //
 //*********************************************************************************//
@@ -158,8 +156,8 @@
 #define TCFG_HID_HOST_ENABLE				DISABLE_THIS_MOUDLE
 #define TCFG_OTG_USB_DEV_EN                 BIT(0)//USB0 = BIT(0)  USB1 = BIT(1)
 
-#include "usb_std_class_def.h"
-
+#undef USB_MEM_NO_USE_OVERLAY_EN
+#define USB_MEM_NO_USE_OVERLAY_EN           0//必须为0,否则ram不够
 
 #define TCFG_USB_PORT_CHARGE            DISABLE
 
@@ -537,7 +535,7 @@ DAC硬件上的连接方式,可选的配置：
 //EQ配置，使用在线EQ时，EQ文件和EQ模式无效。有EQ文件时，使能TCFG_USE_EQ_FILE,默认不用EQ模式切换功能
 #define TCFG_EQ_ENABLE                      1     //支持EQ功能,EQ总使能
 #if TCFG_EQ_ENABLE
-#define TCFG_EQ_ONLINE_ENABLE               0     //支持在线EQ调试,sdk默认使用uart串口调试，如需使用spp调试，需使能 APP_ONLINE_DEBUG(二选一)
+#define TCFG_EQ_ONLINE_ENABLE               0     //eq drc在线调试功能en,need en TCFG_EFFECT_TOOL_ENABLE
 #define TCFG_BT_MUSIC_EQ_ENABLE             1      //支持蓝牙音乐EQ
 #define TCFG_PHONE_EQ_ENABLE                1      //支持通话近端EQ
 #define TCFG_MUSIC_MODE_EQ_ENABLE           1     //支持音乐模式EQ
@@ -547,7 +545,7 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_PC_MODE_EQ_ENABLE              1     //支持pc模式EQ
 #define TCFG_AUDIO_OUT_EQ_ENABLE			0 	  //mix_out后高低音EQ
 
-#define TCFG_USE_EQ_FILE                    0    //离线eq使用配置文件还是默认系数表 1：使用文件  0 使用默认系数表
+#define TCFG_USE_EQ_FILE                    0    //离线eq使用配置文件还是默认系数表 1：使用文件(使用效果文件时，需关闭在线调试宏定义)  0 使用默认系数表
 #if !TCFG_USE_EQ_FILE
 #define TCFG_USER_EQ_MODE_NUM               7    //eq默认系数表的模式个数，默认是7个
 #endif
@@ -566,17 +564,26 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_AUDIO_OUT_DRC_ENABLE			0 	  //mix_out后drc
 #endif//TCFG_DRC_ENABLE
 
-// ONLINE CCONFIG
-// 如果调试串口是DP DM,使用eq调试串口时，需关闭usb宏
-#define TCFG_ONLINE_ENABLE                  (TCFG_EQ_ONLINE_ENABLE)    //是否支持EQ在线调试功能
-#define TCFG_ONLINE_TX_PORT					IO_PORT_DP                 //EQ调试TX口选择
-#define TCFG_ONLINE_RX_PORT					IO_PORT_DM                 //EQ调试RX口选择
 
-/*在线调试，需要打开SPP和在线调试功能*/
-#define APP_ONLINE_DEBUG                    0
+//*********************************************************************************//
+//                          新音箱配置工具 && 调音工具                             //
+//*********************************************************************************//
+#define TCFG_SOUNDBOX_TOOL_ENABLE			DISABLE		  	//是否支持音箱在线配置工具
+#define TCFG_EFFECT_TOOL_ENABLE				DISABLE		  	//是否支持在线音效调试,使能该项还需使能EQ总使能TCFG_EQ_ENABL,
+#define TCFG_NULL_COMM						0				//不支持通信
+#define TCFG_UART_COMM						1				//串口通信
+#define TCFG_USB_COMM						2				//USB通信
+#if (TCFG_SOUNDBOX_TOOL_ENABLE || TCFG_EFFECT_TOOL_ENABLE)
+#define TCFG_COMM_TYPE						TCFG_USB_COMM	//通信方式选择
+#else
+#define TCFG_COMM_TYPE						TCFG_NULL_COMM
+#endif
+#define TCFG_TOOL_TX_PORT					IO_PORT_DP      //UART模式调试TX口选择
+#define TCFG_TOOL_RX_PORT					IO_PORT_DM      //UART模式调试RX口选择
+#define TCFG_ONLINE_ENABLE                  (TCFG_EFFECT_TOOL_ENABLE)    //是否支持音效在线调试功能
 
 /***********************************非用户配置区***********************************/
-#if TCFG_EQ_ONLINE_ENABLE
+#if TCFG_EFFECT_TOOL_ENABLE
 #if APP_ONLINE_DEBUG
 #undef TCFG_ONLINE_ENABLE
 #define TCFG_ONLINE_ENABLE  0
@@ -591,6 +598,29 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_AUDIO_OUT_EQ_ENABLE            0    //开在线调试时，关闭高低音
 #endif
 #endif
+
+#if (TCFG_SOUNDBOX_TOOL_ENABLE || TCFG_ONLINE_ENABLE)
+#if TCFG_COMM_TYPE == TCFG_UART_COMM
+#undef TCFG_UDISK_ENABLE
+#define TCFG_UDISK_ENABLE 0
+#undef TCFG_SD0_PORTS
+#define TCFG_SD0_PORTS 'D'
+#endif
+#endif
+
+#include "usb_std_class_def.h"
+#if (TCFG_SOUNDBOX_TOOL_ENABLE || TCFG_EFFECT_TOOL_ENABLE)
+#if (TCFG_COMM_TYPE == TCFG_USB_COMM)
+#define TCFG_USB_CDC_BACKGROUND_RUN         ENABLE
+#if (TCFG_USB_CDC_BACKGROUND_RUN && (!TCFG_PC_ENABLE))
+#undef TCFG_OTG_USB_DEV_EN
+#define TCFG_OTG_USB_DEV_EN                 0
+#endif
+#endif
+#if (TCFG_COMM_TYPE == TCFG_UART_COMM)
+#define TCFG_USB_CDC_BACKGROUND_RUN         DISABLE
+#endif
+#endif
 /**********************************************************************************/
 
 
@@ -599,7 +629,7 @@ DAC硬件上的连接方式,可选的配置：
 //*********************************************************************************//
 #define TCFG_MIC_EFFECT_ENABLE       DISABLE
 #define TCFG_MIC_EFFECT_DEBUG        0//调试打印
-#define TCFG_MIC_EFFECT_ONLINE_ENABLE  0//混响音效在线调试使能
+#define TCFG_MIC_EFFECT_ONLINE_ENABLE  (TCFG_EFFECT_TOOL_ENABLE)//混响音效在线调试使能
 #if ((TCFG_ONLINE_ENABLE == 0) && TCFG_MIC_EFFECT_ONLINE_ENABLE)
 #undef TCFG_ONLINE_ENABLE
 #define TCFG_ONLINE_ENABLE 1
@@ -770,12 +800,12 @@ DAC硬件上的连接方式,可选的配置：
 #define TCFG_DEC_MP3_ENABLE					ENABLE
 #define TCFG_DEC_WMA_ENABLE					ENABLE
 #define TCFG_DEC_WAV_ENABLE					ENABLE
-#define TCFG_DEC_FLAC_ENABLE				ENABLE
-#define TCFG_DEC_APE_ENABLE					ENABLE
-#define TCFG_DEC_M4A_ENABLE					ENABLE
-#define TCFG_DEC_ALAC_ENABLE				ENABLE
-#define TCFG_DEC_AMR_ENABLE					ENABLE
-#define TCFG_DEC_DTS_ENABLE					ENABLE
+#define TCFG_DEC_FLAC_ENABLE				DISABLE
+#define TCFG_DEC_APE_ENABLE					DISABLE
+#define TCFG_DEC_M4A_ENABLE					DISABLE
+#define TCFG_DEC_ALAC_ENABLE				DISABLE
+#define TCFG_DEC_AMR_ENABLE					DISABLE
+#define TCFG_DEC_DTS_ENABLE					DISABLE
 #define TCFG_DEC_MIDI_ENABLE                DISABLE
 #define TCFG_DEC_G726_ENABLE                DISABLE
 #define TCFG_DEC_MTY_ENABLE					DISABLE
@@ -934,15 +964,22 @@ DAC硬件上的连接方式,可选的配置：
 #else
 #define TCFG_AUDIO_DEC_OUT_TASK				0	// 解码使用单独任务做输出
 #endif
-
+#if TCFG_EFFECT_TOOL_ENABLE
+#undef TCFG_MEDIA_LIB_USE_MALLOC
+#define TCFG_MEDIA_LIB_USE_MALLOC			1
+#endif
 
 
 //*********************************************************************************//
 //                                 编译警告                                         //
 //*********************************************************************************//
-#if ((ANCS_CLIENT_EN || TRANS_DATA_EN || ((TCFG_ONLINE_TX_PORT == IO_PORT_DP) && TCFG_ONLINE_ENABLE)) && (TCFG_PC_ENABLE || TCFG_UDISK_ENABLE || TCFG_SD0_PORTS == 'E'))
+#if ((ANCS_CLIENT_EN || TRANS_DATA_EN || ((TCFG_TOOL_TX_PORT == IO_PORT_DP) && (TCFG_COMM_TYPE == TCFG_UART_COMM) && TCFG_ONLINE_ENABLE) || ((TCFG_TOOL_TX_PORT == IO_PORT_DP) && (TCFG_COMM_TYPE == TCFG_UART_COMM) && TCFG_SOUNDBOX_TOOL_ENABLE)) && (TCFG_PC_ENABLE || TCFG_UDISK_ENABLE || TCFG_SD0_PORTS == 'E'))
 #error "eq online adjust enable, plaease close usb marco  and sdcard port not e!!!"
 #endif// ((TRANS_DATA_EN || TCFG_ONLINE_ENABLE) && (TCFG_PC_ENABLE || TCFG_UDISK_ENABLE))
+
+#if ((TCFG_COMM_TYPE == TCFG_UART_COMM) && TCFG_ONLINE_ENABLE) && (TCFG_PC_ENABLE || TCFG_UDISK_ENABLE)
+#error "eq online adjust enable, plaease close usb marco"
+#endif// ((TCFG_ONLINE_ENABLE) && (TCFG_PC_ENABLE || TCFG_UDISK_ENABLE))
 
 #if TCFG_UI_ENABLE
 #if ((TCFG_SPI_LCD_ENABLE &&  TCFG_CODE_FLASH_ENABLE) && (TCFG_FLASH_DEV_SPI_HW_NUM == TCFG_TFT_LCD_DEV_SPI_HW_NUM))
@@ -994,6 +1031,10 @@ DAC硬件上的连接方式,可选的配置：
 
 #if ((TCFG_BD_NUM == 2)&&((TCFG_DEC_M4A_ENABLE)||(TCFG_DEC_ALAC_ENABLE)))
 #error "1to2 不支持ma4、alac格式！！！"
+#endif
+
+#if (TCFG_EQ_ONLINE_ENABLE && (!TCFG_EFFECT_TOOL_ENABLE) || (!TCFG_EQ_ONLINE_ENABLE && (TCFG_EFFECT_TOOL_ENABLE)))
+#error "音效在线调试需使能调音工具宏TCFG_EFFECT_TOOL_ENABLE"
 #endif
 
 ///<<<<所有宏定义不要在编译警告后面定义！！！！！！！！！！！！！！！！！！！！！！！！！！

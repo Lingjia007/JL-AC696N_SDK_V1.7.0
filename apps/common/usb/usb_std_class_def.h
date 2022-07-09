@@ -88,9 +88,9 @@
 
 
 ////////////CDC Class
-#define     CDC_DATA_EP_IN              2
-#define     CDC_DATA_EP_OUT             2
-#define     CDC_INTR_EP_IN              3
+#define     CDC_DATA_EP_IN              4
+#define     CDC_DATA_EP_OUT             4
+#define     CDC_INTR_EP_IN              5
 
 #define     MAXP_SIZE_CDC_BULKIN        64
 #define     MAXP_SIZE_CDC_BULKOUT       64

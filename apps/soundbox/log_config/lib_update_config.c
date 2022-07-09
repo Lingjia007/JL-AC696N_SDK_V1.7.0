@@ -40,6 +40,8 @@ const int support_ota_tws_same_time_new =  1;
 const int support_ota_tws_same_time_new =  0;
 #endif
 
+/* u32 config_update_features = BIT(CONFIG_UPDATE_FEATRUES_CONTENT_COMPARE_EN); */
+
 //是否支持升级之后保留vm数据
 #if (((defined CONFIG_CPU_BR25) || (defined CONFIG_CPU_BR23)) && SMART_BOX_EN)
 const int support_vm_data_keep = 1;

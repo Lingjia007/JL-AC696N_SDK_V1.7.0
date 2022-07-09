@@ -39,6 +39,36 @@ static const u8 user_stirng[] = {
     '.', 0x00,
     '0', 0x00,
 };
+static const u8 user80_stirng[] = {
+    24,
+    0x03,
+    'U', 0x00,
+    'S', 0x00,
+    'B', 0x00,
+    '_', 0x00,
+    'C', 0x00,
+    'D', 0x00,
+    'C', 0x00,
+    '0', 0x00,
+    '0', 0x00,
+    '0', 0x00,
+    '0', 0x00,
+};
+static const u8 user81_stirng[] = {
+    24,
+    0x03,
+    'U', 0x00,
+    'S', 0x00,
+    'B', 0x00,
+    '_', 0x00,
+    'C', 0x00,
+    'D', 0x00,
+    'C', 0x00,
+    '1', 0x00,
+    '1', 0x00,
+    '1', 0x00,
+    '1', 0x00,
+};
 
 #if TCFG_USB_APPLE_DOCK_EN
 static const u8 IAP_interface_string[]  = {
@@ -121,6 +151,22 @@ static u32 setup_device(struct usb_device_t *usb_device, struct usb_ctrlrequest 
                     ret = 0;
                 } else {
                     usb_set_data_payload(usb_device, req, user_stirng, sizeof(user_stirng));
+                    ret = 1;
+                }
+                break;
+            case 0x80:
+                if (usb_device->bDeviceStates == USB_DEFAULT) {
+                    ret = 0;
+                } else {
+                    usb_set_data_payload(usb_device, req, user80_stirng, sizeof(user80_stirng));
+                    ret = 1;
+                }
+                break;
+            case 0x81:
+                if (usb_device->bDeviceStates == USB_DEFAULT) {
+                    ret = 0;
+                } else {
+                    usb_set_data_payload(usb_device, req, user81_stirng, sizeof(user81_stirng));
                     ret = 1;
                 }
                 break;

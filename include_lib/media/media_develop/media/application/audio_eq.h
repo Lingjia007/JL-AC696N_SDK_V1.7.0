@@ -92,6 +92,7 @@ struct audio_eq {
     struct eq_seg_info *eq_seg_tab;                 //运算前系数表
     int *eq_coeff_tab;                              //运算后系数表
     void *entry;                                   //无效
+    const char *event_owner;                        //记录data_handler所处的任务
 };
 
 /*----------------------------------------------------------------------------*/

@@ -3,6 +3,8 @@
 #include "update/update.h"
 #include "update/update_loader_download.h"
 #include "app_config.h"
+#include "tone_player.h"
+#include "app_task.h"
 
 #if defined(CONFIG_SD_UPDATE_ENABLE) || defined(CONFIG_USB_UPDATE_ENABLE)
 #define DEV_UPDATE_EN		1
@@ -245,12 +247,52 @@ static void dev_update_before_jump_handle(u16 up_type)
 #endif      //DEV_UPDATE_SUPPORT_JUMP
 }
 
+static void before_update_prompt_opt(u8 flag)
+{
+#if DEV_BEFORE_UPDATE_PROMPT
+    if (APP_POWERON_TASK != app_get_curr_task()) {
+        static OS_SEM update_prompt_sem;
+        switch (flag) {
+        case 0:
+            // 创建
+            os_sem_create(&update_prompt_sem, 0);
+            break;
+        case 1:
+            // 播放提示音，post
+            tone_play_index(IDEX_TONE_NORMAL, 1);
+            while (tone_get_dec_status()) {
+                os_time_dly(1);
+            }
+            os_sem_post(&update_prompt_sem);
+            break;
+        case 2:
+            // pend
+            os_sem_pend(&update_prompt_sem, 100);
+            break;
+        }
+    }
+#endif
+}
+
 static void dev_update_state_cbk(int type, u32 state, void *priv)
 {
+    static u8 update_file_same_flag = 0;
     update_ret_code_t *ret_code = (update_ret_code_t *)priv;
 
     switch (state) {
+    case UPDATE_CH_INIT:
+        before_update_prompt_opt(1);
+        break;
+
+    case UPDATE_CH_SAME:
+        printf("update file is same\n");
+        update_file_same_flag = 1;
+        break;
     case UPDATE_CH_EXIT:
+        if (update_file_same_flag) {
+            update_file_same_flag = 0;
+            break;
+        }
         if ((0 == ret_code->stu) && (0 == ret_code->err_code)) {
             update_mode_api_v2(type,
                                dev_update_param_private_handle,
@@ -296,6 +338,8 @@ u16 dev_update_check(char *logo)
             return UPDATA_DEV_ERR;
         }
 
+        before_update_prompt_opt(0);
+
 #if(USER_UART_UPDATE_ENABLE) && (UART_UPDATE_ROLE == UART_UPDATE_MASTER)
         uart_update_send_update_ready(update_path);
         while (get_uart_update_sta()) {
@@ -322,6 +366,8 @@ u16 dev_update_check(char *logo)
         app_active_update_task_init(&info);
 
 #endif// USER_UART_UPDATE_ENABLE
+
+        before_update_prompt_opt(2);
 
 #endif//DEV_UPDATE_EN
     }

@@ -13,6 +13,7 @@
 #include "app_action.h"
 #include "os/os_api.h"
 #include "device/sdmmc.h"
+#include "app_sound_box_tool.h"
 
 #include "app_charge.h"
 #include "asm/charge.h"
@@ -170,12 +171,59 @@ static void usb_cdc_wakeup(struct usb_device_t *usb_device)
     //或者先post到任务，由任务调用cdc_read_data()读取再执行后续工作
     const usb_dev usb_id = usb_device2id(usb_device);
     u8 buf[64] = {0};
+    static u8 buf_rx[256] = {0};
+    static u8 rx_len_total = 0;
     u32 rlen;
 
     log_debug("cdc rx hook");
     rlen = cdc_read_data(usb_id, buf, 64);
-    put_buf(buf, rlen);
-    cdc_write_data(usb_id, buf, rlen);
+
+    /* put_buf(buf, rlen);//固件三部测试使用 */
+    /* cdc_write_data(usb_id, buf, rlen);//固件三部测试使用 */
+
+    if ((buf[0] == 0x5A) && (buf[1] == 0xAA) && (buf[2] == 0xA5)) {
+        memset(buf_rx, 0, 256);
+        memcpy(buf_rx, buf, rlen);
+        /* log_info("need len = %d\n", buf_rx[5] + 6); */
+        /* log_info("rx len = %d\n", rlen); */
+        if ((buf_rx[5] + 6) == rlen) {
+            rx_len_total = 0;
+#if (TCFG_SOUNDBOX_TOOL_ENABLE || TCFG_EFFECT_TOOL_ENABLE)
+#if (TCFG_COMM_TYPE == TCFG_USB_COMM)
+            /* put_buf(buf_rx, rlen); */
+            online_cfg_tool_data_deal(buf_rx, rlen);
+#else
+            put_buf(buf, rlen);
+            cdc_write_data(usb_id, buf, rlen);
+#endif
+#endif
+        } else {
+            rx_len_total += rlen;
+        }
+    } else {
+        if ((rx_len_total + rlen) > 256) {
+            memset(buf_rx, 0, 256);
+            rx_len_total = 0;
+            return;
+        }
+        memcpy(buf_rx + rx_len_total, buf, rlen);
+        /* log_info("need len = %d\n", buf_rx[5] + 6); */
+        /* log_info("rx len = %d\n", rx_len_total + rlen); */
+        if ((buf_rx[5] + 6) == (rx_len_total + rlen)) {
+#if (TCFG_SOUNDBOX_TOOL_ENABLE || TCFG_EFFECT_TOOL_ENABLE)
+#if (TCFG_COMM_TYPE == TCFG_USB_COMM)
+            /* put_buf(buf_rx, rx_len_total + rlen); */
+            online_cfg_tool_data_deal(buf_rx, rx_len_total + rlen);
+#else
+            put_buf(buf, rlen);
+            cdc_write_data(usb_id, buf, rlen);
+#endif
+#endif
+            rx_len_total = 0;
+        } else {
+            rx_len_total += rlen;
+        }
+    }
 }
 #endif
 
@@ -188,7 +236,12 @@ void usb_start()
 
 #ifdef USB_DEVICE_CLASS_CONFIG
     g_printf("USB_DEVICE_CLASS_CONFIG:%x", USB_DEVICE_CLASS_CONFIG);
+#if TCFG_USB_CDC_BACKGROUND_RUN
+    usb_device_mode(usbfd, USB_DEVICE_CLASS_CONFIG | CDC_CLASS);
+#else
     usb_device_mode(usbfd, USB_DEVICE_CLASS_CONFIG);
+#endif
+
 #endif
 
 
@@ -260,6 +313,14 @@ void usb_stop()
     usb_sie_close(usbfd);
 }
 
+#if TCFG_USB_CDC_BACKGROUND_RUN
+void usb_cdc_background_run()
+{
+    g_printf("CDC is running in the background");
+    usb_device_mode(0, CDC_CLASS);
+    cdc_set_wakeup_handler(usb_cdc_wakeup);
+}
+#endif
 
 int pc_device_event_handler(struct sys_event *event)
 {
@@ -278,14 +339,44 @@ int pc_device_event_handler(struct sys_event *event)
 #if   USB_PC_NO_APP_MODE
             usb_start();
 #elif TCFG_USB_DM_MULTIPLEX_WITH_SD_DAT0
+
+#if TCFG_USB_CDC_BACKGROUND_RUN
+            mult_sdio_suspend();
+            usb_cdc_background_run();
+            switch_app_case = 0;
+#else
             usb_otg_suspend(0, OTG_KEEP_STATE);
             mult_sdio_suspend();
             usb_pause();
             mult_sdio_resume();
+            switch_app_case = 0;
+#endif//TCFG_USB_CDC_BACKGROUND_RUN
+
+#else
+
+
+#if (TWFG_APP_POWERON_IGNORE_DEV && TCFG_USB_CDC_BACKGROUND_RUN && TCFG_PC_ENABLE)
+            if (jiffies_to_msecs(jiffies) < TWFG_APP_POWERON_IGNORE_DEV) {
+                usb_cdc_background_run();
+                switch_app_case = 0;
+            } else {
+                usb_pause();
+                switch_app_case = 1;
+            }
+#elif (!TCFG_PC_ENABLE)
+            usb_cdc_background_run();
+            switch_app_case = 0;
+
+#elif (TWFG_APP_POWERON_IGNORE_DEV == 0)
+            usb_pause();
+            switch_app_case = 1;
+
 #else
             usb_pause();
-#endif
             switch_app_case = 1;
+#endif
+
+#endif
         } else if (event->u.dev.event == DEVICE_EVENT_OUT) {
             log_info("usb %c offline", usb_msg[2]);
             switch_app_case = 2;

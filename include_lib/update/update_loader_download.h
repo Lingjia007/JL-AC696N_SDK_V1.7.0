@@ -173,5 +173,9 @@ void update_tws_api_register(const update_op_tws_api_t *op);
 int app_active_update_task_init(update_mode_info_t *info);
 int update_file_verify(u32 ufw_addr, u16(*ufw_read)(void *buf, u32 addr, u32 len));
 
+enum {
+    CONFIG_UPDATE_FEATRUES_CONTENT_COMPARE_EN = 0,
+};
+
 #endif /*_UPDATE_LOADER_DOWNLOAD_H_*/
 

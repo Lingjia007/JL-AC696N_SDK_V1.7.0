@@ -62,7 +62,14 @@ static const char *audio_state[] = {
     "err",
 };
 
+struct dac_ch_delay_config {
+    u32 delay_time;
+    u32 protect_time;
+    u32 start_delay;
+};
+
 static struct app_audio_config app_audio_cfg = {0};
+static struct dac_ch_delay_config dac_ch_delay_cfg = {0};
 
 #define __this      (&app_audio_cfg)
 extern struct dac_platform_data dac_data;
@@ -76,7 +83,40 @@ s16 dac_buff[1 * 1024] SEC(.dac_buff);
 s16 dac_buff[1 * 1024] SEC(.dac_buff);
 #elif AUDIO_OUTPUT_INCLUDE_DAC
 s16 dac_buff[4 * 1024] SEC(.dac_buff);
+/* s16 dac_buff[128] SEC(.dac_buff); */
 #endif
+
+
+/*
+*********************************************************************
+*                  Set Dac Channel Delay Time
+* Description: 设置DAC 通道的启动延时
+* Arguments  : dac_delay_ms			启动延时(单位：ms,传0代表使用默认配置)
+*			   save_last_config_en	是否保存上一次DAC的延时配置(1:保存，0：不保存)
+* Return	 : NULL
+* Note(s)    : 该接口用于设置DAC通道启动的延时
+*********************************************************************
+*/
+void set_dac_start_delay_time(u16 dac_delay_ms, u8 save_last_config_en)
+{
+    struct audio_dac_channel_attr attr;
+    audio_dac_channel_get_attr(&default_dac, &attr);
+    if (save_last_config_en) {
+        dac_ch_delay_cfg.delay_time = attr.delay_time;
+        dac_ch_delay_cfg.start_delay = attr.start_delay;
+        dac_ch_delay_cfg.protect_time = attr.protect_time;
+    }
+    if (dac_delay_ms) {
+        attr.start_delay = dac_delay_ms;
+        attr.protect_time = 0;
+        audio_dac_channel_set_attr(&default_dac, &attr);
+    } else {
+        attr.delay_time = dac_ch_delay_cfg.delay_time;
+        attr.protect_time = dac_ch_delay_cfg.protect_time;
+        attr.start_delay = dac_ch_delay_cfg.start_delay;
+        audio_dac_channel_set_attr(&default_dac, &attr);
+    }
+}
 
 /*从audio中申请一块空间给use使用*/
 void *app_audio_alloc_use_buff(int use_len)
@@ -475,7 +515,7 @@ void app_audio_set_volume(u8 state, s8 volume, u8 fade)
                 return;
             }
             if (strcmp(digvol_type, "music_type") == 0) {
-                for (int i = 0; music_dig_logo[i] != "NULL"; i++) {
+                for (int i = 0; strcmp(music_dig_logo[i], "NULL") != 0; i++) {
                     /* printf("%s\n", music_dig_logo[i]); */
                     if (audio_dig_vol_group_hdl_get(sys_digvol_group, music_dig_logo[i]) == NULL) {
                         continue;
@@ -505,6 +545,141 @@ void app_audio_set_volume(u8 state, s8 volume, u8 fade)
     }
     app_audio_volume_change();
 }
+
+void app_audio_set_volume_each_channel(u8 state, s8 volume_l, s8 volume_r, u8 fade)
+{
+    char *digvol_type = NULL ;
+    switch (state) {
+    case APP_AUDIO_STATE_IDLE:
+    case APP_AUDIO_STATE_MUSIC:
+    case APP_AUDIO_STATE_LINEIN:
+#if SYS_DIGVOL_GROUP_EN
+        digvol_type = "music_type";
+#endif
+        app_var.music_volume = volume_l;
+        app_var.music_volume_r = volume_r;
+        if (app_var.music_volume > get_max_sys_vol()) {
+            app_var.music_volume = get_max_sys_vol();
+        }
+        if (app_var.music_volume_r > get_max_sys_vol()) {
+            app_var.music_volume_r = get_max_sys_vol();
+        }
+
+        volume_l = app_var.music_volume;
+        volume_r = app_var.music_volume_r;
+        break;
+    case APP_AUDIO_STATE_CALL:
+#if SYS_DIGVOL_GROUP_EN
+        digvol_type = "call_esco";
+#endif
+
+        app_var.call_volume = volume_l;
+        app_var.call_volume_r = volume_r;
+        if (app_var.call_volume > 15) {
+            app_var.call_volume = 15;
+        }
+        if (app_var.call_volume_r > 15) {
+            app_var.call_volume_r = 15;
+        }
+
+        volume_l = app_var.aec_dac_gain * app_var.call_volume / 15;
+        volume_r = app_var.aec_dac_gain * app_var.call_volume_r / 15;
+#if TCFG_CALL_USE_DIGITAL_VOLUME
+        audio_digital_vol_set(volume_l);
+        return;
+#endif
+        break;
+    case APP_AUDIO_STATE_WTONE:
+#if SYS_DIGVOL_GROUP_EN
+        digvol_type = "tone_tone";
+#endif
+
+
+#if (TONE_MODE_DEFAULE_VOLUME != 0)
+        app_var.wtone_volume = TONE_MODE_DEFAULE_VOLUME;
+        volume_l = volume_r = app_var.wtone_volume;
+        break;
+#endif
+#if (APP_AUDIO_STATE_WTONE_BY_MUSIC == 1)
+        app_var.wtone_volume = app_var.music_volume;
+        app_var.wtone_volume_r = app_var.music_volume_r;
+        if (app_var.wtone_volume < 5) {
+            app_var.wtone_volume = 5;
+        }
+        if (app_var.wtone_volume_r < 5) {
+            app_var.wtone_volume_r = 5;
+        }
+
+#else
+        app_var.wtone_volume = volume_l;
+        app_var.wtone_volume_r = volume_r;
+#endif
+        if (app_var.wtone_volume > get_max_sys_vol()) {
+            app_var.wtone_volume = get_max_sys_vol();
+        }
+        if (app_var.wtone_volume_r > get_max_sys_vol()) {
+            app_var.wtone_volume_r = get_max_sys_vol();
+        }
+
+        volume_l = app_var.wtone_volume;
+        volume_r = app_var.wtone_volume_r;
+        break;
+    default:
+        return;
+    }
+
+    if (state == __this->state) {
+#if (AUDIO_OUTPUT_WAY == AUDIO_OUTPUT_WAY_FM)
+        fm_emitter_manage_set_vol(volume);
+#else
+#if defined (VOL_TYPE_DIGGROUP) && defined (SYS_DIGVOL_GROUP_EN)
+        if (state == APP_AUDIO_STATE_LINEIN) {
+            //printf("linein analog vol:%d\n",volume);
+            audio_fade_in_fade_out(volume_l, volume_r, fade);
+            return;
+        }
+
+        if (SYS_VOL_TYPE == VOL_TYPE_DIGGROUP && SYS_DIGVOL_GROUP_EN) {
+            if (sys_digvol_group == NULL) {
+                /* printf("the sys_digvol_group is NULL\n-------------------------------------------------------------"); */
+                return;
+            }
+            if (strcmp(digvol_type, "music_type") == 0) {
+                for (int i = 0; music_dig_logo[i] != "NULL"; i++) {
+                    /* printf("%s\n", music_dig_logo[i]); */
+                    if (audio_dig_vol_group_hdl_get(sys_digvol_group, music_dig_logo[i]) == NULL) {
+                        continue;
+                    }
+
+                    audio_dig_vol_set(audio_dig_vol_group_hdl_get(sys_digvol_group, digvol_type),  AUDIO_DIG_VOL_CH(0), volume_l);
+                    audio_dig_vol_set(audio_dig_vol_group_hdl_get(sys_digvol_group, digvol_type),  AUDIO_DIG_VOL_CH(1), volume_r);
+
+                    /* audio_dig_vol_group_vol_set(sys_digvol_group, music_dig_logo[i], AUDIO_DIG_VOL_ALL_CH, volume); */
+                }
+            } else {
+                if (audio_dig_vol_group_hdl_get(sys_digvol_group, digvol_type) == NULL) {
+                    return;
+                }
+
+                audio_dig_vol_set(audio_dig_vol_group_hdl_get(sys_digvol_group, digvol_type),  AUDIO_DIG_VOL_CH(0), volume_l);
+                audio_dig_vol_set(audio_dig_vol_group_hdl_get(sys_digvol_group, digvol_type),  AUDIO_DIG_VOL_CH(1), volume_r);
+
+                /* audio_dig_vol_group_vol_set(sys_digvol_group, digvol_type, AUDIO_DIG_VOL_ALL_CH, volume); */
+            }
+        } else {
+            audio_fade_in_fade_out(volume_l, volume_r, fade);
+        }
+
+#else
+        audio_fade_in_fade_out(volume_l, volume_r, fade);
+#endif  //vol_type_diggroup
+
+#endif  //audio_output_way
+
+    }
+    app_audio_volume_change();
+}
+
 
 void app_audio_volume_init(void)
 {
@@ -1053,9 +1228,15 @@ void mic_capless_auto_adjust_exit()
 /*
  *return -1:非省电容模式
  *return -2:校准失败
+ *return -3:麦掉线（坏了或者没焊接）
  *return  0:默认值合法，不用校准
  *return  1:默认值非法，启动校准
  */
+#define MC_ERR_MODE			-1
+#define MC_ERR_TRIM_FAIL	-2
+#define MC_ERR_MIC_OFFLINE	-3
+#define MC_ERR_VALID		0
+#define MC_ERR_INVALID		1
 s8 mic_capless_auto_adjust(void)
 {
     u16 mic_bias_val = 0;
@@ -1095,6 +1276,28 @@ s8 mic_capless_auto_adjust(void)
         log_info("mic_bias_val:%d,idx:%d,rsel:%d\n", mic_bias_val, mic_bias_idx, mic_bias_tab[mic_bias_idx]);
     }
 #endif
+
+
+#if TCFG_MC_MIC_ONLINE_CHECK_EN
+    u8 tmp_rsel_idx = 1;
+    MIC_BIAS_RSEL(mic_bias_tab[tmp_rsel_idx]);
+    delay_2ms(25);//延时等待偏置电压稳定
+    u16 mic_bias_val_0 = adc_get_voltage(ADC_MIC_CH);
+    log_info("mic_bias_val:%d,idx:%d,rsel:%d\n", mic_bias_val_0, tmp_rsel_idx, mic_bias_tab[mic_bias_idx]);
+
+    tmp_rsel_idx = 16;
+    MIC_BIAS_RSEL(mic_bias_tab[tmp_rsel_idx]);
+    delay_2ms(25);//延时等待偏置电压稳定
+    u16 mic_bias_val_1 = adc_get_voltage(ADC_MIC_CH);
+    log_info("mic_bias_val:%d,idx:%d,rsel:%d\n", mic_bias_val_1, tmp_rsel_idx, mic_bias_tab[mic_bias_idx]);
+    u16 mic_bias_val_diff = __builtin_abs(mic_bias_val_0 - mic_bias_val_1);
+    log_info("mic_bias_val_diff:%d\n", mic_bias_val_diff);
+    if (mic_bias_val_diff < 500) {
+        printf("MIC_offline,Please check your layout!\n");
+        mic_capless_auto_adjust_exit();
+        return MC_ERR_MIC_OFFLINE;
+    }
+#endif/*TCFG_MC_MIC_ONLEIN_CHECK_EN*/
 
     while (1) {
         wdt_clear();
@@ -1286,6 +1489,10 @@ void _audio_dac_trim_hook(u8 pos)
             mic_capless_auto_adjust_init();
             os_time_dly(25);
             ret = mic_capless_auto_adjust();
+            if (ret == MC_ERR_MIC_OFFLINE) {
+                log_info("mic offline,return\n");
+                return;
+            }
             /*
              *预收敛条件：
              *1、开机检查发现mic的偏置非法，则校准回来，同时重新收敛,比如中途更换mic头的情况

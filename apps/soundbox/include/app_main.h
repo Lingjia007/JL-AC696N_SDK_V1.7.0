@@ -3,12 +3,41 @@
 
 typedef struct _APP_VAR {
     s8 music_volume;
+    s8 music_volume_r;
     s8 call_volume;
+    s8 call_volume_r;
     s8 wtone_volume;
+    s8 wtone_volume_r;
     u8 opid_play_vol_sync;
+
     u8 aec_dac_gain;
     u8 aec_mic_gain;
+    u8 aec_mode;        	//AEC模式,default:advance(diable(0), reduce(1), advance(2))
+    u8 ul_eq_en;        	//上行EQ使能,default:enable(disable(0), enable(1))
+    /*AGC*/
+    float ndt_fade_in;  	//单端讲话淡入步进default: 1.3f(0.1 ~ 5 dB)
+    float ndt_fade_out;  	//单端讲话淡出步进default: 0.7f(0.1 ~ 5 dB)
+    float dt_fade_in;  		//双端讲话淡入步进default: 1.3f(0.1 ~ 5 dB)
+    float dt_fade_out;  	//双端讲话淡出步进default: 0.7f(0.1 ~ 5 dB)
+    float ndt_max_gain;   	//单端讲话放大上限,default: 12.f(0 ~ 24 dB)
+    float ndt_min_gain;   	//单端讲话放大下限,default: 0.f(-20 ~ 24 dB)
+    float ndt_speech_thr;   //单端讲话放大阈值,default: -50.f(-70 ~ -40 dB)
+    float dt_max_gain;   	//双端讲话放大上限,default: 12.f(0 ~ 24 dB)
+    float dt_min_gain;   	//双端讲话放大下限,default: 0.f(-20 ~ 24 dB)
+    float dt_speech_thr;    //双端讲话放大阈值,default: -40.f(-70 ~ -40 dB)
+    float echo_present_thr; //单端双端讲话阈值,default:-70.f(-70 ~ -40 dB)
+    /*AEC*/
+    float aec_dt_aggress;   //原音回音追踪等级, default: 1.0f(1 ~ 5)
+    float aec_refengthr;    //进入回音消除参考值, default: -70.0f(-90 ~ -60 dB)
+    /*ES*/
+    float es_aggress_factor;//回音前级动态压制,越小越强,default: -3.0f(-1 ~ -5)
+    float es_min_suppress;	//回音后级静态压制,越大越强,default: 4.f(0 ~ 10)
+    /*ANS*/
+    float ans_aggress;    	//噪声前级动态压制,越大越强default: 1.25f(1 ~ 2)
+    float ans_suppress;    	//噪声后级静态压制,越小越强default: 0.04f(0 ~ 1)
+
     u8 rf_power;
+    u8 ble_rf_power;
     u8 poweron_charge;                  //开机进充电标志
     u8 goto_poweroff_flag;
     u8 goto_poweroff_cnt;

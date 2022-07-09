@@ -4,6 +4,7 @@
 #include "app_online_cfg.h"
 #include "asm/uart_dev.h"
 #include "app_config.h"
+#include "app_sound_box_tool.h"
 
 #define LOG_TAG     "[CI-UART]"
 /* #define LOG_ERROR_ENABLE */
@@ -11,7 +12,7 @@
 /* #define LOG_DUMP_ENABLE */
 #include "debug.h"
 
-#if	TCFG_ONLINE_ENABLE
+#if (TCFG_ONLINE_ENABLE || TCFG_SOUNDBOX_TOOL_ENABLE)
 struct config_uart {
     u32 baudrate;
     int flowcontrol;
@@ -50,11 +51,26 @@ typedef struct {
 
 #define UART_FORMAT_HEAD  sizeof(uart_packet_t)
 
+typedef struct {
+    //head
+    u16 preamble0;
+    u8  preamble1;
+    u16 crc16;
+    u8  length;
+    u8 	type;
+    u8  sq;
+    u8 	payload[0];
+} _GNU_PACKED_	uart_tool_packet_t;
+
+#define UART_TOOL_FORMAT_HEAD  sizeof(uart_tool_packet_t)
+
 extern u16 crc_get_16bit(const void *src, u32 len);
 
 static void dummy_handler(const u8 *packet, int size);
 
-#define UART_PREAMBLE       0xBED6
+#define UART_PREAMBLE       		 0xBED6
+#define UART_NEW_TOOL_PREAMBLE0      0xAA5A
+#define UART_NEW_TOOL_PREAMBLE1      0xA5
 
 #define UART_RX_SIZE        0x100
 #define UART_TX_SIZE        0x30
@@ -76,11 +92,12 @@ static u8 devBuffer_static[UART_DB_SIZE] __attribute__((aligned(4)));       //de
 void ci_data_rx_handler(u8 type)
 {
     u16 crc16;
-    uart_packet_t *p;
+    uart_tool_packet_t *p_newtool;
 
     __this->rx_type = type;
+
     if (type == CI_UART && __this->udev) {
-        __this->data_length += __this->udev->read(&__this->pRxBuffer[__this->data_length], (UART_RX_SIZE - __this->data_length), 100);//串口读取buf剩余空间的长度，实际长度比buf长，导致越界改写问题
+        __this->data_length += __this->udev->read(&__this->pRxBuffer[__this->data_length], (UART_RX_SIZE - __this->data_length), 0);//串口读取buf剩余空间的长度，实际长度比buf长，导致越界改写问题
     }
 
     /* log_info("Rx : %d", __this->data_length); */
@@ -94,8 +111,7 @@ void ci_data_rx_handler(u8 type)
     if (__this->data_length >= 2) {
         unsigned i = 0;
         for (i = 0; i < __this->data_length - 1; ++i) {
-            if (tmp_buf[i] == 0xD6 &&
-                tmp_buf[i + 1] == 0xBE) {
+            if ((tmp_buf[i] == 0x5A) && (tmp_buf[i + 1] == 0xAA) && (tmp_buf[i + 2] == 0xA5)) {
                 break;
             }
         }
@@ -108,33 +124,28 @@ void ci_data_rx_handler(u8 type)
         }
     }
 
-    if (__this->data_length <= UART_FORMAT_HEAD) {
+    if (__this->data_length <= UART_TOOL_FORMAT_HEAD) {
         return;
     }
 
-    p = __this->pRxBuffer;
+    p_newtool = __this->pRxBuffer;
 
-    if (p->preamble != UART_PREAMBLE) {
-        log_info("preamble err\n");
+    if ((p_newtool->preamble0 != UART_NEW_TOOL_PREAMBLE0) || (p_newtool->preamble1 != UART_NEW_TOOL_PREAMBLE1)) {
+        log_error("preamble err\n");
         log_info_hexdump(__this->pRxBuffer, __this->data_length);
         goto reset_buf;
     }
 
-    crc16 = crc_get_16bit(__this->pRxBuffer, UART_FORMAT_HEAD - 3);
-    /* log_info("CRC8 0x%x / 0x%x", crc16, p->crc8); */
-    if (p->crc8 != (crc16 & 0xff)) {
-        log_info("crc8 err\n");
-        goto reset_buf;
-    }
-    if (__this->data_length >= p->length + UART_FORMAT_HEAD) {
-        /* log_info("Total length : 0x%x / Rx length : 0x%x", __this->data_length, p->length + CI_FORMAT_HEAD); */
-        crc16 = crc_get_16bit(p->payload, p->length);
-        /* log_info("CRC16 0x%x / 0x%x", crc16, p->crc16); */
-        if (p->crc16 != crc16) {
-            log_info("crc16 err\n");
+    if (__this->data_length >= p_newtool->length + 6) {
+        crc16 = crc_get_16bit(&p_newtool->length, p_newtool->length + 1);
+        /* log_info("CRC16 0x%x / 0x%x", crc16, p_newtool->crc16); */
+        if (p_newtool->crc16 != crc16) {
+            log_error("crc16 err\n");
+            log_info_hexdump(__this->pRxBuffer, __this->data_length);
             goto reset_buf;
         }
-        __this->packet_handler(p->payload, p->length);
+        /* log_info_hexdump(p_newtool, p_newtool->length + 6); */
+        online_cfg_tool_data_deal(p_newtool, p_newtool->length + 6);
     } else {
         return;
     }
@@ -159,8 +170,12 @@ static void ci_uart_isr_cb(void *ut_bus, u32 status)
 static int ci_uart_init()
 {
     struct uart_platform_data_t ut = {0};
-    ut.tx_pin = TCFG_ONLINE_TX_PORT;
-    ut.rx_pin = TCFG_ONLINE_RX_PORT;
+#if (TCFG_ONLINE_ENABLE || TCFG_SOUNDBOX_TOOL_ENABLE)
+#if (TCFG_COMM_TYPE == TCFG_UART_COMM)
+    ut.tx_pin = TCFG_TOOL_TX_PORT;
+    ut.rx_pin = TCFG_TOOL_RX_PORT;
+#endif
+#endif
     ut.baud = __this->config.baudrate;
     ut.rx_timeout = 1;
     ut.isr_cbfun = ci_uart_isr_cb;
@@ -186,7 +201,7 @@ static void ci_uart_putbyte(char a)
     }
 }
 
-static void ci_uart_write(char *buf, u16 len)
+void ci_uart_write(char *buf, u16 len)
 {
     if (__this->udev) {
         __this->udev->write(buf, len);

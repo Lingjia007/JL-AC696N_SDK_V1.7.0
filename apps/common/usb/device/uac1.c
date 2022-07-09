@@ -27,7 +27,7 @@ static u32 mic_samplingfrequency;
 */
 /*********************************************************/
 ///Standard Interface Association Descriptor
-static const u8 uac_spk_interface_association[] = {
+static const u8 uac_audio_interface_association[] = {
     USB_DT_INTERFACE_ASSOCIATION_SIZE, //Size of this descriptor in bytes: 8
     USB_DT_INTERFACE_ASSOCIATION,//INTERFACE ASSOCIATION Descriptor
     0,//Interface number of the first interface that is associated with this function
@@ -1190,6 +1190,11 @@ u32 uac_audio_desc_config(const usb_dev usb_id, u8 *ptr, u32 *cur_itf_num)
     u8 *tptr = ptr;
     u32 offset;
     u32 frame_len;
+
+    memcpy(tptr, (u8 *)uac_audio_interface_association, sizeof(uac_audio_interface_association));
+    tptr[2] = *cur_itf_num;
+    tptr[3] = 3;
+    tptr += sizeof(uac_audio_interface_association);//0x09
 
     memcpy(tptr, (u8 *)uac_ac_standard_interface_desc, sizeof(uac_ac_standard_interface_desc));
     tptr[2] = *cur_itf_num;

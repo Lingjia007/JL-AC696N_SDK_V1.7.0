@@ -893,7 +893,10 @@ void bt_task_start()
         return;
     }
 #else
-    app_var.goto_poweroff_flag = 0;
+    /*注释掉app_var.goto_poweroff_flag = 0;
+     *为了防止关机过程中运行至此处时关机标志
+     *被清0导致不能正常关机的情况*/
+    /* app_var.goto_poweroff_flag = 0; */
 #endif
     bt_function_select_init();
     bredr_handle_register();

@@ -71,12 +71,17 @@ EQ_SECTION_NUM = 10+MIC_EFFECT_EQ_SECTION;
 
 MEMORY
 {
+#if ((defined CONFIG_NEW_CFG_TOOL_ENABLE) && (defined CONFIG_SOUNDBOX))
+	code0(rx)    	  : ORIGIN =  0x1E00100,  LENGTH = CONFIG_FLASH_SIZE
+#else
 	code0(rx)    	  : ORIGIN =  0x1E00120,  LENGTH = CONFIG_FLASH_SIZE
+#endif
 	ram0(rwx)         : ORIGIN =  RAM_BEGIN, LENGTH = RAM_SIZE
 }
 
 
 ENTRY(_start)
+EXTERN(lib_update_version)
 
 SECTIONS
 {
@@ -148,6 +153,11 @@ SECTIONS
         fm_emitter_dev_end = .;
 
 		. = ALIGN(4);
+		tool_interface_begin = .;
+		KEEP(*(.tool_interface))
+		tool_interface_end = .;
+
+		. = ALIGN(4);
         adapter_idev_begin = .;
         KEEP(*(.adapter_idev))
         adapter_idev_end = .;
@@ -208,6 +218,7 @@ SECTIONS
 		. = ALIGN(4);
         __VERSION_BEGIN = .;
         KEEP(*(.sys.version))
+		KEEP(*(.version))
         __VERSION_END = .;
         *(.noop_version)
 
@@ -371,11 +382,18 @@ SECTIONS
         . = ALIGN(4);
 		*(.non_volatile_ram)
 		. = ALIGN(32);
+#if TCFG_USB_CDC_BACKGROUND_RUN
+        *(.usb_cdc_dma)
+        *(.usb_config_var)
+        *(.cdc_var)
+#endif
+
 #if (USB_MEM_NO_USE_OVERLAY_EN)
         *(.usb_audio_play_dma)
         *(.usb_audio_rec_dma)
         *(.uac_rx)
         *(.mass_storage)
+
         *(.usb_msd_dma)
         *(.usb_hid_dma)
         *(.usb_iso_dma)

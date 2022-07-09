@@ -38,6 +38,9 @@ struct syscfg_operataions {
 // 		2)调用本读写接口时应该习惯性判断返回值来检查read/write动作是否执行正确;    //
 //=================================================================================//
 int syscfg_read(u16 item_id, void *buf, u16 len);
+
+int syscfg_read_btmac_blemac_from_bin(u16 item_id, void *buf, u16 len);
+
 int syscfg_write(u16 item_id, void *buf, u16 len);
 
 //该接口默认会以dma的方式写vm区域, 请注意buf地址需要按照4byte对齐
@@ -138,6 +141,8 @@ u8 *syscfg_ptr_read(u16 item_id, u16 *len);
 //=========== btif & cfg_tool.bin & vm ============//
 #define		CFG_BT_NAME    				101
 #define     CFG_BT_MAC_ADDR             102
+#define 	CFG_BLE_NAME				103
+#define     CFG_BLE_MAC_ADDR            104
 #define     VM_BLE_LOCAL_INFO           109
 #define     CFG_BT_FRE_OFFSET			110
 #define 	VM_GMA_ALI_PARA				111
@@ -208,6 +213,7 @@ u8 *syscfg_ptr_read(u16 item_id, u16 *len);
 #define    	CFG_LRC_ID   				607
 #define    	CFG_DMS_ID   	            609
 #define    	CFG_ANC_ID   	            610
+#define     CFG_BLE_RF_POWER_ID			615
 
 //其它类配置项[651 ~ 700]
 #define 	CFG_STORE_BIN_ONLY_END		700

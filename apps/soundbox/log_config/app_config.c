@@ -65,6 +65,12 @@ const char log_tag_const_d_APP_CHARGESTORE AT(.LOG_TAG_CONST) = FALSE;
 const char log_tag_const_w_APP_CHARGESTORE AT(.LOG_TAG_CONST) = TRUE;
 const char log_tag_const_e_APP_CHARGESTORE AT(.LOG_TAG_CONST) = TRUE;
 
+const char log_tag_const_v_APP_SOUNDBOX_TOOL AT(.LOG_TAG_CONST) = FALSE;
+const char log_tag_const_i_APP_SOUNDBOX_TOOL AT(.LOG_TAG_CONST) = TRUE;
+const char log_tag_const_d_APP_SOUNDBOX_TOOL AT(.LOG_TAG_CONST) = FALSE;
+const char log_tag_const_w_APP_SOUNDBOX_TOOL AT(.LOG_TAG_CONST) = TRUE;
+const char log_tag_const_e_APP_SOUNDBOX_TOOL AT(.LOG_TAG_CONST) = TRUE;
+
 const char log_tag_const_v_APP_IDLE AT(.LOG_TAG_CONST) = FALSE;
 const char log_tag_const_i_APP_IDLE AT(.LOG_TAG_CONST) = TRUE;
 const char log_tag_const_d_APP_IDLE AT(.LOG_TAG_CONST) = FALSE;

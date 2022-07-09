@@ -12,6 +12,7 @@
 #define AEC_EN				BIT(0)	//回音消除
 #define NLP_EN				BIT(1)	//回音压制
 #define	ANS_EN				BIT(2)	//语音降噪
+#define AGC_EN				BIT(4)	//AGC自动增益控制
 /*TDE_EN和TDEYE_EN只有在TCFG_AUDIO_SMS_ENABLE = SMS_TDE有效*/
 #define TDE_EN				BIT(5)	//延时估计模块使能
 #define TDEYE_EN			BIT(6)	//延时估计模块结果使用(前提是模块使能)

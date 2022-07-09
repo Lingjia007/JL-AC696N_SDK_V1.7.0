@@ -82,6 +82,9 @@ static void pc_start()
     log_info("App Start - PC");
 
     app_status_handler(APP_STATUS_PC);
+#if TCFG_USB_CDC_BACKGROUND_RUN
+    usb_stop();
+#endif
 #if TCFG_PC_ENABLE
     usb_start();
 #endif
@@ -99,6 +102,10 @@ static void pc_stop()
 #if TCFG_PC_ENABLE
     usb_stop();
 #endif
+
+#if TCFG_USB_CDC_BACKGROUND_RUN
+    usb_cdc_background_run();
+#endif
 }
 
 static void pc_hold()
@@ -112,6 +119,10 @@ static void pc_hold()
     log_info("App Hold- PC");
 #if TCFG_PC_ENABLE
     usb_pause();
+#endif
+
+#if TCFG_USB_CDC_BACKGROUND_RUN
+    usb_cdc_background_run();
 #endif
 }
 
@@ -232,6 +243,9 @@ bool pc_backmode_check(struct sys_event *event)
                     pc_task_start();
                 } else if (event->u.dev.event == DEVICE_EVENT_OUT) {
                     pc_app_uninit();
+#if TCFG_USB_CDC_BACKGROUND_RUN
+                    usb_cdc_background_run();
+#endif
                 }
                 return true;
             }

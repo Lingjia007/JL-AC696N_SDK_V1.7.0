@@ -49,6 +49,16 @@ extern void *audio_energy_detect_entry_get(void *_hdl);
 extern void *audio_energy_detect_open(audio_energy_detect_param *param);
 
 /*******************************************************
+* Function name	: audio_energy_detect_modify
+* Description	: 修改能量计算的参数
+* Parameter		:
+*   @hdl_arg        能量计算句柄
+*   @param	     	能量获取配置参数
+* Return        : NULL
+********************************************************/
+void *audio_energy_detect_modify(void *hdl_arg, audio_energy_detect_param *param);
+
+/*******************************************************
 * Function name	: audio_energy_detect_run
 * Description	: 能量计算运算
 * Parameter		:

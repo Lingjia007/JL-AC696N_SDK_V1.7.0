@@ -186,7 +186,7 @@ static u32 cdc_setup(struct usb_device_t *usb_device, struct usb_ctrlrequest *ct
                 cdc_hdl->bmTransceiver |= BIT(4);  //cfg done
             }
             usb_set_setup_phase(usb_device, USB_EP0_STAGE_SETUP);
-            cdc_endpoint_init(usb_device, (ctrl_req->wIndex & USB_RECIP_MASK));
+            //cdc_endpoint_init(usb_device, (ctrl_req->wIndex & USB_RECIP_MASK));
             break;
         default:
             log_error("unsupported class req");
@@ -385,6 +385,9 @@ u32 cdc_write_data(const usb_dev usb_id, u8 *buf, u32 len)
             break;
         }
         offset += txlen;
+    }
+    if (txlen == MAXP_SIZE_CDC_BULKIN) {
+        txlen = usb_g_bulk_write(usb_id, CDC_DATA_EP_IN, NULL, 0);
     }
     os_mutex_post(&cdc_hdl->mutex_data);
     return offset;

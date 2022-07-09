@@ -30,7 +30,7 @@ static void tws_app_opt_sync_call_fun(int cmd)
     sys_event_notify(&event);
 }
 
-TWS_SYNC_CALL_REGISTER(tws_tone_sync) = {
+TWS_SYNC_CALL_REGISTER(tws_app_opt_sync) = {
     .uuid = TWS_FUNC_APP_OPT_UUID,
     .func = tws_app_opt_sync_call_fun,
 };

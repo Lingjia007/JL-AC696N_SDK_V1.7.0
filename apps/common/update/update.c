@@ -41,7 +41,7 @@ extern u8 get_ota_status();
 extern void get_nor_update_param(void *buf);
 extern s32 vm_write(vm_hdl hdl, u8 *data_buf, u16 len);
 extern const int support_norflash_update_en;
-
+extern u32 config_update_features;
 
 #ifdef DEV_UPDATE_SUPPORT_JUMP
 extern void __JUMP_TO_MASKROM();
@@ -99,7 +99,8 @@ void update_result_set(u16 result)
 
 bool update_success_boot_check(void)
 {
-    if (!UPDATE_SUPPORT_DEV_IS_NULL()) {
+    if ((0 == config_update_features & BIT(CONFIG_UPDATE_FEATRUES_CONTENT_COMPARE_EN))
+        && !UPDATE_SUPPORT_DEV_IS_NULL()) {
         u16 result = g_updata_flag & 0xffff;
         u16 up_tpye = g_updata_flag >> 16;
         if ((UPDATA_SUCC == result) && ((SD0_UPDATA == up_tpye) || (USB_UPDATA == up_tpye))) {
