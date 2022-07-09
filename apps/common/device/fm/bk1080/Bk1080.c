@@ -436,6 +436,10 @@ bool bk1080_read_id(void *priv)
 {
     u16 bk_id;
 
+    if (fm_dev_info == NULL) {
+        fm_dev_info = (struct _fm_dev_info *)priv;
+    }
+
     BEKEN_I2c_Read(0x01, (u8 *)&bk_id, 2); 	//read reg3,with 2 bytes
 
     printf("bk1080_read_id %x", bk_id);

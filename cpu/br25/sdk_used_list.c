@@ -109,7 +109,7 @@ g729_decoder
 wtgv2_decoder
 #endif
 
-#if TCFG_DEC_AAC_ENABLE
+#if (TCFG_DEC_AAC_ENABLE || TCFG_BT_SUPPORT_AAC)
 aac_decoder
 #endif
 

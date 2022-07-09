@@ -127,6 +127,10 @@
 #define 	CFG_REMOTE_DN_19		    188
 #define		CFG_MUSIC_MODE				189
 
+/**/
+#define    	CFG_EFF_SAVE_ID             252
+#define    	CFG_EFF_DATA_ID             253
+/*254 255 内部使用*/
 #endif//(VM_ITEM_MAX_NUM > 128)
 
 #endif /* #ifndef _USER_CFG_ID_H_ */

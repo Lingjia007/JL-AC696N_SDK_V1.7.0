@@ -251,6 +251,8 @@
 </Build>
 <Unit filename="apps/common/audio/audio_digital_vol.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/common/audio/audio_digital_vol.h" />
+<Unit filename="apps/common/audio/audio_utils.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/audio/audio_utils.h" />
 <Unit filename="apps/common/audio/decode/audio_key_tone.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/common/audio/decode/decode.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/common/audio/encode/encode_write.h" />
@@ -330,6 +332,7 @@
 <Unit filename="apps/common/device/max30102/max30102.h" />
 <Unit filename="apps/common/device/nandflash/nandflash.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/common/device/norflash/norflash.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="apps/common/fat_nor/cfg_private.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/common/fat_nor/nor_fs.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/common/fat_nor/phone_rec_fs.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/common/fat_nor/virfat_flash.c"><Option compilerVer="CC"/></Unit>
@@ -342,6 +345,7 @@
 <Unit filename="apps/common/iap/iAP_device.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/common/iap/iAP_iic.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="apps/common/include/bt_common.h" />
+<Unit filename="apps/common/include/cfg_private.h" />
 <Unit filename="apps/common/include/nandflash.h" />
 <Unit filename="apps/common/include/norflash.h" />
 <Unit filename="apps/common/include/standard_hid.h" />
@@ -953,6 +957,7 @@
 <Unit filename="cpu/br25/iic_soft.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="cpu/br25/irflt.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="cpu/br25/led_spi.c"><Option compilerVer="CC"/></Unit>
+<Unit filename="cpu/br25/ledc_test.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="cpu/br25/localtws/localtws.c"><Option compilerVer="CC"/></Unit>
 <Unit filename="cpu/br25/localtws/localtws.h" />
 <Unit filename="cpu/br25/localtws/localtws_dec.c"><Option compilerVer="CC"/></Unit>
@@ -1045,6 +1050,7 @@
 <Unit filename="include_lib/driver/cpu/br25/asm/rdec.h" />
 <Unit filename="include_lib/driver/cpu/br25/asm/rtc.h" />
 <Unit filename="include_lib/driver/cpu/br25/asm/sdmmc.h" />
+<Unit filename="include_lib/driver/cpu/br25/asm/sfc_norflash_api.h" />
 <Unit filename="include_lib/driver/cpu/br25/asm/spi.h" />
 <Unit filename="include_lib/driver/cpu/br25/asm/spiflash.h" />
 <Unit filename="include_lib/driver/cpu/br25/asm/timer.h" />

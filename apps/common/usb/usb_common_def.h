@@ -63,13 +63,6 @@
 
 /********************************/
 
-#ifdef AUDIO_PCM_DEBUG
-#undef TCFG_PC_ENABLE
-#undef TCFG_UDISK_ENABLE
-#define TCFG_PC_ENABLE						DISABLE_THIS_MOUDLE//PC模块使能
-#define TCFG_UDISK_ENABLE					DISABLE_THIS_MOUDLE//U盘模块使能
-#endif/*AUDIO_PCM_DEBUG*/
-
 #if TCFG_UDISK_ENABLE || TCFG_HID_HOST_ENABLE || TCFG_AOA_ENABLE || TCFG_ADB_ENABLE || TCFG_HOST_AUDIO_ENABLE
 #define MOUNT_RETRY                         3
 #define MOUNT_RESET                         40

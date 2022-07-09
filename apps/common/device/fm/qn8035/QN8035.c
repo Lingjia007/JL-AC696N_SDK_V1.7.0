@@ -680,6 +680,10 @@ u8 qn8035_read_id(void *priv)
 {
     u8 cChipID;
 
+    if (fm_dev_info == NULL) {
+        fm_dev_info = (struct _fm_dev_info *)priv;
+    }
+
     cChipID = QN_IIC_read(CID2);
     cChipID &= 0xfc;
     if (0x84 == cChipID) {

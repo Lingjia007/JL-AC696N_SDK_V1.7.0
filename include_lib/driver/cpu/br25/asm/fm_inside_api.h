@@ -25,5 +25,6 @@ s8 fm_inside_cnr_read(void);//获取当前频点的载噪比  dB
 void fm_inside_set_stereo(u8 set);  //set[0,128], 0 mono, 128 stereo。0~128对应0~30dB分离度
 void fm_inside_set_abw(u8 set);  //audio bandwidth set //set[0,127] <=>2k~16k
 void fm_inside_deempasis_set(u8 set);// set[0/1], 0:50us, 1:75us
+void fm_inside_agc_set(u8 lpf_gain, u8 lna_atten, u8 lna_en); //配置fm内部增益
 #endif
 

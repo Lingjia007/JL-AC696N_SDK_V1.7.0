@@ -204,6 +204,10 @@ typedef enum {
     EFFECTS_EQ_ONLINE_CMD_GET_SECTION_NUM = 0xD,//工具查询 小机需要的eq段数
     EFFECTS_EQ_ONLINE_CMD_CHANGE_MODE = 0xE,//切换变声模式
 
+    EFFECTS_ONLINE_CMD_WRITE_FILE_SIZE = 0x20,  //准备写入文件
+    EFFECTS_ONLINE_CMD_WRITE_FILE_CHANNEL = 0x21,
+
+
     EFFECTS_ONLINE_CMD_MODE_COUNT = 0x100,//模式个数
     EFFECTS_ONLINE_CMD_MODE_NAME = 0x101,//模式的名字
     EFFECTS_ONLINE_CMD_MODE_GROUP_COUNT = 0x102,//模式下组的个数,4个字节
@@ -237,5 +241,12 @@ int mic_eq_get_filter_info(void *eq, int sr, struct audio_eq_filter_info *info);
 
 u16 effect_cfg_get_cur_mode(void);
 void effect_cfg_change_mode(u16 mode);
+
+void *effects_fopen(const char *path, const char *mode);
+int effects_fread(void *file, void *dst, u32 len);
+int effects_fpos(void *file);
+int effects_flen(void *file);
+void effects_fseek(void *file, u16 tar, u16 src);
+void effects_fclose(void *file);
 
 #endif//__EFFECT_CFG_H__

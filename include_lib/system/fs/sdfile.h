@@ -11,6 +11,7 @@
 #define SDFILE_STORAGE 			0
 #endif /* #ifndef SDFILE_STORAGE */
 
+#define NOR_SDFILE_ENABLE  1
 /********* sdfile 文件头 **********/
 #define SDFILE_NAME_LEN 			16
 

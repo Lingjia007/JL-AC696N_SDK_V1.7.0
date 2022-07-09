@@ -132,6 +132,8 @@ const int config_btctler_dual_a2dp  = 0;
 const int config_bredr_afh_user = 0;
 //bt PLL 温度跟随trim
 const int config_bt_temperature_pll_trim = 0;
+/*security check*/
+const int config_bt_security_vulnerability = 0;
 
 /*-----------------------------------------------------------*/
 

@@ -10,6 +10,7 @@
 #include "asm/efuse.h"
 #include "gpio.h"
 #include "app_config.h"
+#include "asm/adc_api.h"
 
 #define LOG_TAG_CONST   CHARGE
 #define LOG_TAG         "[CHARGE]"
@@ -212,6 +213,9 @@ void charge_start(void)
     /* PDIO_KEEP(1);//防止进入pdown后充电通路被切断 */
 
     charge_event_to_user(CHARGE_EVENT_CHARGE_START);
+
+    //开始充电,加速电池电压采集速率
+    adc_set_sample_freq(AD_CH_VBAT, 5000);
 }
 
 void charge_close(void)
@@ -237,18 +241,24 @@ void charge_close(void)
         sys_timer_del(__this->charge_timer);
         __this->charge_timer = 0;
     }
+
+    //关闭充电,恢复电池电压采集速率
+    adc_set_sample_freq(AD_CH_VBAT, 30000);
 }
 
 static void charge_full_detect(void *priv)
 {
     static u16 charge_full_cnt = 0;
+    u16 vbat_vol = adc_get_voltage(AD_CH_VBAT) * 4 / 10;
+    u16 vpwr_vol = adc_get_voltage(AD_CH_LDO5V) * 4 / 10;
 
     if (__this->timer_period == CHARGE_TIMER_10_S) {
         sys_timer_modify(__this->charge_timer, 10);
         __this->timer_period = CHARGE_TIMER_10_MS;
     }
 
-    if (CHARGE_FULL_FLAG_GET() && LVCMP_DET_GET()) {
+    //满足 充满标记 && (VPWR > VBAT) && (VPWR > 4.5V) && (VBAT > 4.1V)
+    if (CHARGE_FULL_FLAG_GET() && LVCMP_DET_GET() && (vpwr_vol > 450) && (vbat_vol >= ((get_charge_full_value() - 100) / 10))) {
         /* putchar('F'); */
         if (charge_full_cnt < 5) {
             charge_full_cnt++;
@@ -522,6 +532,8 @@ int charge_init(const struct dev_node *node, void *arg)
     }
     charge_set_callback(charge_wakeup_isr, sub_wakeup_isr);
     /* sys_hi_timer_add(0,test_func,1); */
+
+    adc_add_sample_ch(AD_CH_LDO5V);
 
     __this->init_ok = 1;
 

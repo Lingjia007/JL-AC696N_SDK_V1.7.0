@@ -161,7 +161,7 @@ static void mic_effect_fade_run(struct __mic_effect *effect)
         return ;
     }
     u8 update = 0;
-#if 10
+#if 0
     if (effect->p_reverb_hdl) {
         int wet = effect->p_reverb_hdl->parm.wet;
         if (wet != effect->fade.wet) {
@@ -1094,6 +1094,7 @@ void mic_effect_echo_parm_fill(ECHO_PARM_SET *parm, u8 fade, u8 online)
     }
     ECHO_PARM_SET tmp;
     os_mutex_pend(&__this->mutex, 0);
+    mic_effect_echo_parm_parintf(parm);
     memcpy(&tmp, parm, sizeof(ECHO_PARM_SET));
     if (fade) {
         //针对需要fade的参数，读取旧值，通过fade来更新对应的参数
@@ -1106,6 +1107,9 @@ void mic_effect_echo_parm_fill(ECHO_PARM_SET *parm, u8 fade, u8 online)
             __this->fade.delay = __this->p_echo_hdl->echo_parm_obj.delay;///值不更新, 通过外部按键更新， 如旋钮
             __this->fade.decayval = __this->p_echo_hdl->echo_parm_obj.decayval;///值不更新, 通过外部按键更新， 如旋钮
         }
+    } else {
+        __this->fade.delay = parm->delay;///设置wet fade 目标值, 通过fade更新
+        __this->fade.decayval = parm->decayval;///设置wet fade 目标值, 通过fade更新
     }
     __this->update_mask |= BIT(MASK_ECHO);
     __this->parm.effect_run |= BIT(MIC_EFFECT_CONFIG_ECHO);

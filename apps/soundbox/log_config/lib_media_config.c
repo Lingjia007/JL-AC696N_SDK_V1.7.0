@@ -78,6 +78,11 @@ const int HW_EQ_LR_ALONE = 0 ;
 const int config_audio_eq_fade_en = 0;
 const float config_audio_eq_fade_step = 0;
 #endif
+/*如果打开config_eq_online_file_save,需要定义以下三句话到ini文件中，创建flash自定义区*/
+/*EFFECT_ADR=AUTO; */
+/*EFFECT_LEN=4K; */
+/*EFFECT_OPT=1; */
+const int config_eq_online_file_save = 0;//在线调试效果是否支持保存到FLASH，1：支持， 0：不支持(仅在开了在打开在线调试宏定义时有效)
 
 const int SUPPORT_32BIT_SYNC_EQ = 0;// 支持同步方式32biteq
 const int AUDIO_EQ_CLEAR_MEM_BY_MUTE_TIME_MS = 0;//300 //连续多长时间静音就清除EQ MEM

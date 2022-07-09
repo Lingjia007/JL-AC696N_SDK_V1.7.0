@@ -6,6 +6,8 @@
 #include "app_config.h"
 #include "app_online_cfg.h"
 #include "asm/crc16.h"
+#include "user_cfg_id.h"
+#include "cfg_private.h"
 /* #include "application/audio_eq.h" */
 /* #include "reverb/reverb_api.h" */
 
@@ -24,6 +26,14 @@ static const u8 effect_tool_sdk_name[16] 			= "AC696X";
 static const u8 effect_tool_ver[4] 			    	= {0, 4, 3, 0};
 static const u8 effect_tool_password[16] 			= "000";
 
+#define EFFECTS_FILE_IN_FATFAI 		SDFILE_APP_ROOT_PATH"EFFECT/effects.bin"
+struct _vm_save {
+    u8 *file;
+    u16 file_size;
+    u16 offset;
+    u8 vm;
+};
+
 typedef struct {
     spinlock_t lock;
     u16 						effect_file_cfg	: 1;
@@ -35,6 +45,8 @@ typedef struct {
     struct __effect_mode_cfg 	*mode_cfg;
     struct __effect_mode    	*mode;
     struct __tool_callback 		cb;
+
+    struct _vm_save vs;
 } EFFECT_CFG;
 
 /*-----------------------------------------------------------*/
@@ -190,7 +202,7 @@ static int effect_cfg_update_parm(void *priv, u16 mode_index, u16 cmd_index, u8 
         memcpy(&cur_mode->parm.reverb.val, data, len);
         cur_mode->parm.reverb.flag = 1;
         cur_mode->parm.reverb.update = 1;
-        mic_effect_reverb_parm_fill(&cur_mode->parm.reverb.val, 1, online);
+        mic_effect_reverb_parm_fill(&cur_mode->parm.reverb.val, 0, online);
         break;
     case EFFECTS_CMD_PITCH2:
         memcpy(&cur_mode->parm.pitch.val, data, len);
@@ -202,7 +214,7 @@ static int effect_cfg_update_parm(void *priv, u16 mode_index, u16 cmd_index, u8 
         memcpy(&cur_mode->parm.ehco.val, data, len);
         cur_mode->parm.ehco.flag = 1;
         cur_mode->parm.ehco.update = 1;
-        mic_effect_echo_parm_fill(&cur_mode->parm.ehco.val, 1, online);
+        mic_effect_echo_parm_fill(&cur_mode->parm.ehco.val, 0, online);
         break;
     case EFFECTS_CMD_NOISE:
         memcpy(&cur_mode->parm.noise.val, data, len);
@@ -291,7 +303,7 @@ static void effect_cfg_fill_mode_parm(u16 mode, u8 online)
     ///根据模式参数配置来更新参数
     //<更新reverb参数
     if (cur_mode->parm.reverb.flag) {
-        mic_effect_reverb_parm_fill(&cur_mode->parm.reverb.val, 1, online);
+        mic_effect_reverb_parm_fill(&cur_mode->parm.reverb.val, 0, online);
     } else {
         mic_effect_reverb_parm_fill(NULL, 1, online);
     }
@@ -305,7 +317,7 @@ static void effect_cfg_fill_mode_parm(u16 mode, u8 online)
 
     //<更新echo参数
     if (cur_mode->parm.ehco.flag) {
-        mic_effect_echo_parm_fill(&cur_mode->parm.ehco.val, 1, online);
+        mic_effect_echo_parm_fill(&cur_mode->parm.ehco.val, 0, online);
     } else {
         mic_effect_echo_parm_fill(NULL, 1, online);
     }
@@ -371,7 +383,7 @@ static s32 effect_cfg_get_file_info(void)
     if (__this == NULL) {
         return  -EINVAL;
     }
-    file = fopen(__this->mode_cfg->file_path, "r");
+    file = effects_fopen(__this->mode_cfg->file_path, "r");
     if (file == NULL) {
         log_error("effects file open err\n");
         return  -ENOENT;
@@ -380,31 +392,31 @@ static s32 effect_cfg_get_file_info(void)
 
     // effects ver
     u8 fmt = 0;
-    if (1 != fread(file, &fmt, 1)) {
+    if (1 != effects_fread(file, &fmt, 1)) {
         ret = -EIO;
         goto err_exit;
     }
     u8 ver[4] = {0};
-    if (4 != fread(file, ver, 4)) {
+    if (4 != effects_fread(file, ver, 4)) {
         ret = -EIO;
         goto err_exit;
     }
     if (memcmp(ver, effect_tool_ver, sizeof(effect_tool_ver))) {
         log_info("effects ver err \n");
         log_info_hexdump(ver, 4);
-        fseek(file, 0, SEEK_SET);
+        effects_fseek(file, 0, SEEK_SET);
     }
 
 __next_mode:
-    if (sizeof(unsigned short) != fread(file, &mode_seq, sizeof(unsigned short))) {
+    if (sizeof(unsigned short) != effects_fread(file, &mode_seq, sizeof(unsigned short))) {
         ret = 0;
         goto err_exit;
     }
-    if (sizeof(unsigned short) != fread(file, &mode_len, sizeof(unsigned short))) {
+    if (sizeof(unsigned short) != effects_fread(file, &mode_len, sizeof(unsigned short))) {
         ret = 0;
         goto err_exit;
     }
-    int mode_start = fpos(file);
+    int mode_start = effects_fpos(file);
     cur_mode_id = MODE_SEQ_TO_INDEX(mode_seq);
     if (cur_mode_id >= __this->mode_cfg->mode_max) {
         if (cur_mode_id != 0xdfff) {
@@ -418,31 +430,31 @@ __next_mode:
     log_info("effect mode index = %d\n", cur_mode_id);
     while (1) {
         //read crc
-        if (sizeof(unsigned short) != fread(file, &magic, sizeof(unsigned short))) {
+        if (sizeof(unsigned short) != effects_fread(file, &magic, sizeof(unsigned short))) {
             ret = 0;
             break;
         }
 
-        int pos = fpos(file);
+        int pos = effects_fpos(file);
         //read id len
         EFFECTS_FILE_HEAD *effect_file_h;
         int head_size = sizeof(EFFECTS_FILE_HEAD);
         head_buf = malloc(head_size);
-        if (sizeof(EFFECTS_FILE_HEAD) != fread(file, head_buf, sizeof(EFFECTS_FILE_HEAD))) {
+        if (sizeof(EFFECTS_FILE_HEAD) != effects_fread(file, head_buf, sizeof(EFFECTS_FILE_HEAD))) {
             ret = -EIO;
             break;
         }
         effect_file_h = (EFFECTS_FILE_HEAD *)head_buf;
         if ((effect_file_h->id >= EFFECTS_CMD_REVERB) && (effect_file_h->id < EFFECTS_CMD_MAX)) {
             //reread id len  and read data
-            fseek(file, pos, SEEK_SET);
+            effects_fseek(file, pos, SEEK_SET);
             int data_size = effect_file_h->len + sizeof(EFFECTS_FILE_HEAD);
             file_data = malloc(data_size);
             if (file_data == NULL) {
                 ret = -ENOMEM;
                 break;
             }
-            if (data_size != fread(file, file_data, data_size)) {
+            if (data_size != effects_fread(file, file_data, data_size)) {
                 ret = -EIO;
                 break;
             }
@@ -463,7 +475,7 @@ __next_mode:
             free(file_data);
             file_data = NULL;
         }
-        int mode_end = fpos(file);
+        int mode_end = effects_fpos(file);
         if ((mode_end - mode_start) == mode_len) {
             goto __next_mode;
         }
@@ -477,7 +489,7 @@ err_exit:
         free(file_data);
         file_data = NULL;
     }
-    fclose(file);
+    effects_fclose(file);
     if (ret == 0) {
         log_info("effects cfg_info ok \n");
     }
@@ -585,6 +597,160 @@ u16 effect_cfg_get_cur_mode(void)
 {
     return (__this ? __this->cur_mode_id : 0);
 }
+
+
+
+/*----------------------------------------------------------------------------*/
+/**@brief    保存在线调试效果文件的长度
+   @param
+   @param    len :效果文件的长度(byte)
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+int effects_online_parm_size(u16 len)
+{
+#if TCFG_MIC_EFFECT_ONLINE_ENABLE&& EFFECTS_SAVE_TO_FLASH
+    if (!__this) {
+        return -ENOMEM;
+    }
+    __this->vs.offset = 0;
+    __this->vs.vm = 0;
+    if (!len) {
+        if (__this->vs.file) {
+            free(__this->vs.file);
+            __this->vs.file = NULL;
+        }
+        __this->vs.file_size = 0;
+        FILE *fp = cfg_private_open((const char *)EFFECTS_FILE_IN_FATFAI, "w+r+");
+        if (fp) {
+            cfg_private_delete_file(fp);
+            fp = NULL;
+        }
+    } else {
+        if (len > __this->vs.file_size) {
+            if (__this->vs.file) {
+                free(__this->vs.file);
+                __this->vs.file = NULL;
+            }
+        }
+        __this->vs.file_size = len;
+        if (!__this->vs.file) {
+            __this->vs.file = zalloc(__this->vs.file_size);
+        }
+    }
+    return 0;
+#endif
+    /* } */
+    return -EINVAL;
+}
+
+/*----------------------------------------------------------------------------*/
+/**@brief    保存在线调试效果文件到vm
+   @param
+   @param    len :效果文件的长度(byte)
+   @return
+   @note
+*/
+/*----------------------------------------------------------------------------*/
+int effects_online_parm_save(void *buf, u16 offset, u16 len)
+{
+#if TCFG_MIC_EFFECT_ONLINE_ENABLE&& EFFECTS_SAVE_TO_FLASH
+    if (!__this) {
+        return -ENOSPC;
+    }
+    if (!__this->vs.file) {
+        goto __err;
+    }
+    memcpy(&__this->vs.file[offset], buf, len);
+    if (offset >= (__this->vs.file_size - len)) { //收到最后一包
+        FILE *fp = cfg_private_open((const char *)EFFECTS_FILE_IN_FATFAI, "w+r+");
+        if (!fp) {
+            log_error("fopen  effects file not exist(%s)\n", EFFECTS_FILE_IN_FATFAI);
+            goto __err;
+        }
+        fseek(fp, 0, SEEK_SET);
+        u16 org_len = flen(fp);
+        log_debug("org_len %d\n", org_len);
+        if (__this->vs.file_size > org_len) {
+            cfg_private_close(fp);
+            log_error("parm size > org_file size org_len:%d, size:%d\n", org_len, __this->vs.file_size);
+            return -ENOSPC;
+        }
+        len = __this->vs.file_size;
+        int ret = cfg_private_write(fp, __this->vs.file, len);
+        log_debug("write len %d\n", len);
+        if (ret != len) {
+            log_error("save parm err ret:%d, size:%d\n", ret, __this->vs.file_size);
+            cfg_private_close(fp);
+            goto __err;
+        }
+        cfg_private_close(fp);
+        log_debug("online file store \n");
+    }
+    return 0;
+__err:
+    return -ENOSPC;
+#endif
+    return -EINVAL;
+
+}
+
+
+void *effects_fopen(const char *path, const char *mode)
+{
+#if TCFG_MIC_EFFECT_ONLINE_ENABLE&& EFFECTS_SAVE_TO_FLASH
+    if (!__this) {
+        return NULL;
+    }
+    FILE *fp =  cfg_private_open(EFFECTS_FILE_IN_FATFAI, mode);
+    if (fp) {
+        __this->vs.vm = 1;
+        return fp;
+    }
+#endif
+    return fopen(path, mode);
+}
+
+int effects_fread(void *file, void *dst, u32 len)
+{
+    int ret = 0;
+    ret = fread(file, dst, len);
+    return ret;
+}
+
+int effects_fpos(void *file)
+{
+    int ret = 0;
+    ret = fpos(file);
+    return ret;
+}
+
+int effects_flen(void *file)
+{
+    int ret = 0;
+    ret = flen(file);
+    return ret;
+}
+void effects_fseek(void *file, u16 tar, u16 src)
+{
+    fseek(file, tar, src);
+}
+
+void effects_fclose(void *file)
+{
+#if TCFG_MIC_EFFECT_ONLINE_ENABLE && EFFECTS_SAVE_TO_FLASH
+    if (__this->vs.vm) {
+        __this->vs.offset = 0;
+        cfg_private_close(file);
+    } else
+#endif
+    {
+        fclose(file);
+    }
+}
+
+
 
 #endif//TCFG_MIC_EFFECT_ENABLE
 

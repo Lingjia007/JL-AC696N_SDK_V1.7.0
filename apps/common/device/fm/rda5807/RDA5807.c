@@ -545,6 +545,9 @@ u8 rda5807_mute(void *priv, u8 dir)
 /*----------------------------------------------------------------------------*/
 u8 rda5807_read_id(void *priv)
 {
+    if (fm_dev_info == NULL) {
+        fm_dev_info = (struct _fm_dev_info *)priv;
+    }
 
     rda5807_dat[0] = 0x00;
     rda5807_dat[1] = 0x02;

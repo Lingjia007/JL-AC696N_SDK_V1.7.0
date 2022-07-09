@@ -41,6 +41,41 @@ struct __effect_tool {
 static struct __effect_tool *p_tool = NULL;
 #define __this  p_tool
 
+
+
+int effects_online_parm_save(void *buf, u16 offset, u16 len);
+int effects_online_parm_size(u16 len);
+int effects_tool_online_write_file_pre(EFFECTS_ONLINE_PACKET *packet)
+{
+    /* EQ_CFG *eq_cfg = p_eq_cfg; */
+    struct write_file_pre {
+        u32 fileId;   // fileId 是文件的ID
+        u32 size; // size 表示将要写入的文件总大小
+    };
+    struct write_file_pre file;
+    log_debug("file->fileId %x\n", file.fileId);
+    memcpy(&file, packet->data, sizeof(struct write_file_pre));
+    log_debug("online file len %d\n", file.size);
+    return effects_online_parm_size(file.size);
+}
+
+int effects_tool_online_write_file(EFFECTS_ONLINE_PACKET *packet)
+{
+    /* EQ_CFG *eq_cfg = p_eq_cfg; */
+    struct wirite_file {
+        u32 fileId;  // fileId 文件ID
+        u32 offset;  // 文件内容偏移（当前命令写入的内容，在原始文件中的偏移）
+        u32 size;    // 当前写入分块的大小
+        u8 body[];   // 当前分块内容，长度为 size
+    };
+    struct wirite_file *file = (struct wirite_file *)packet->data;
+    log_debug("file->fileId %x\n", file->fileId);
+    log_debug("file->offset %d\n", file->offset);
+    log_debug("file->size %d\n", file->size);
+    return effects_online_parm_save(file->body, file->offset, file->size);
+}
+
+
 static int effect_tool_get_version(EFFECTS_ONLINE_PACKET *packet)
 {
     struct __ver_info {
@@ -104,14 +139,14 @@ static int effect_tool_get_cfg_filesize(EFFECTS_ONLINE_PACKET *packet)
     }
 
     FILE *file = NULL;
-    file = fopen(__this->parm->file_path, "r");
+    file = effects_fopen(__this->parm->file_path, "r");
     u32 file_size  = 0;
     if (!file) {
         log_error("effect_cfg.bin err %s\n", __this->parm->file_path);
         /* return -EINVAL; */
     } else {
-        file_size = flen(file);
-        fclose(file);
+        file_size = effects_flen(file);
+        effects_fclose(file);
     }
     u32 id = packet->cmd;
     ci_send_packet(id, (u8 *)&file_size, sizeof(u32));
@@ -137,20 +172,20 @@ static int effect_tool_get_cfg_filedata(EFFECTS_ONLINE_PACKET *packet)
         return -EINVAL;
     }
     FILE *file = NULL;
-    file = fopen(__this->parm->file_path, "r");
+    file = effects_fopen(__this->parm->file_path, "r");
     if (!file) {
         return -EINVAL;
     }
-    fseek(file, fs.offset, SEEK_SET);
+    effects_fseek(file, fs.offset, SEEK_SET);
     u8 *data = malloc(fs.size);
     if (!data) {
-        fclose(file);
+        effects_fclose(file);
         return -EINVAL;
     }
-    int ret = fread(file, data, fs.size);
+    int ret = effects_fread(file, data, fs.size);
     if (ret != fs.size) {
     }
-    fclose(file);
+    effects_fclose(file);
     u32 id = packet->cmd;
     ci_send_packet(id, (u8 *)data, fs.size);
     free(data);
@@ -385,6 +420,23 @@ static int effect_tool_update(EFFECTS_ONLINE_PACKET *packet, uint16_t size)
     return res;
 }
 
+static s32 effects_online_file_update(void *_packet)
+{
+    EFFECTS_ONLINE_PACKET *packet = _packet;
+    switch (packet->cmd) {
+    case EFFECTS_ONLINE_CMD_WRITE_FILE_SIZE:
+        return effects_tool_online_write_file_pre(packet);
+        break;
+    case EFFECTS_ONLINE_CMD_WRITE_FILE_CHANNEL:
+        return effects_tool_online_write_file(packet);
+        break;
+    default:
+        return -EINVAL;
+    }
+    return 0;
+}
+
+
 static void effect_tool_callback(uint8_t *packet, uint16_t size)
 {
     int res;
@@ -394,6 +446,17 @@ static void effect_tool_callback(uint8_t *packet, uint16_t size)
     ASSERT(((int)packet & 0x3) == 0, "buf %x size %d\n", (unsigned int)packet, size);
 
     res = effect_tool_update((EFFECTS_ONLINE_PACKET *)packet, size);
+
+#if TCFG_MIC_EFFECT_ONLINE_ENABLE&& EFFECTS_SAVE_TO_FLASH
+    if (res) {
+        res = effects_online_file_update(packet);
+        if ((res != 0) && (res != (-EINVAL) && (res != (-EPERM)))) {
+            ci_send_packet(EFFECTS_CONFIG_ID, (u8 *)"FAIL", 4);
+            return ;
+        }
+    }
+#endif
+
     if (res == 0) {
         log_info("Ack");
         ci_send_packet(EFFECTS_CONFIG_ID, (u8 *)"OK", 2);

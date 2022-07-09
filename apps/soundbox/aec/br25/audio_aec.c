@@ -68,6 +68,9 @@ const u8 CONST_AEC_EXPORT = 0;
  */
 const u8 CONST_ANS_MODE = 1;
 
+/*参考数据变采样处理*/
+const u8 CONST_REF_SRC = 0;
+
 /*
  *AEC复杂等级，等级越高，ram和mips越大，适应性越好
  *回音路径不定/回音失真等情况才需要比较高的等级
@@ -124,6 +127,8 @@ extern struct adc_platform_data adc_data;
 #define MALLOC_MULTIPLEX_EN	    0
 extern void *lmp_malloc(int);
 extern void lmp_free(void *);
+extern u32 usb_mic_is_running();
+
 void *zalloc_mux(int size)
 {
 #if MALLOC_MULTIPLEX_EN
@@ -504,6 +509,10 @@ int audio_aec_open(u16 sample_rate, s16 enablebit, int (*out_hdl)(s16 *data, u16
     aec_param->aec_probe = audio_aec_probe;
     aec_param->aec_post = audio_aec_post;
     aec_param->output_handle = audio_aec_output;
+    aec_param->ref_sr  = usb_mic_is_running();
+    if (aec_param->ref_sr == 0) {
+        aec_param->ref_sr = sample_rate;
+    }
 
     audio_aec_param_read_config(aec_param);
     if (enablebit >= 0) {
