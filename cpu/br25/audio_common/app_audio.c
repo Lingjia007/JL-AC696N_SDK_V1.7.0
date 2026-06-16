@@ -421,12 +421,12 @@ void app_audio_set_volume(u8 state, s8 volume, u8 fade)
 
     char *digvol_type = NULL ;
 
-#if (SMART_BOX_EN)
-    extern bool smartbox_set_volume(s8 volume);
-    if (smartbox_set_volume(volume)) {
-        return;
-    }
-#endif/*SMART_BOX_EN*/
+// #if (SMART_BOX_EN)
+//     extern bool smartbox_set_volume(s8 volume);
+//     if (smartbox_set_volume(volume)) {
+//         return;
+//     }
+// #endif/*SMART_BOX_EN*/
 
     switch (state) {
     case APP_AUDIO_STATE_IDLE:
@@ -761,12 +761,12 @@ void app_audio_mute(u8 value)
 
 void app_audio_volume_up(u8 value)
 {
-#if (SMART_BOX_EN)
-    extern bool smartbox_key_volume_up(u8 value);
-    if (smartbox_key_volume_up(value)) {
-        return;
-    }
-#endif
+// #if (SMART_BOX_EN)
+//     extern bool smartbox_key_volume_up(u8 value);
+//     if (smartbox_key_volume_up(value)) {
+//         return;
+//     }
+// #endif
     s16 volume = 0;
     switch (__this->state) {
     case APP_AUDIO_STATE_IDLE:
@@ -812,12 +812,12 @@ void app_audio_volume_up(u8 value)
 
 void app_audio_volume_down(u8 value)
 {
-#if (SMART_BOX_EN)
-    extern bool samrtbox_key_volume_down(u8 value);
-    if (smartbox_key_volume_up(value)) {
-        return;
-    }
-#endif
+// #if (SMART_BOX_EN)
+//     extern bool samrtbox_key_volume_down(u8 value);
+//     if (smartbox_key_volume_up(value)) {
+//         return;
+//     }
+// #endif
     s16 volume = 0;
     switch (__this->state) {
     case APP_AUDIO_STATE_IDLE:

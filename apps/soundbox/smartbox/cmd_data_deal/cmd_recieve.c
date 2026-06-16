@@ -13,7 +13,6 @@
 #include "smartbox_update.h"
 #include "le_smartbox_module.h"
 #include "fs.h"
-#include "smartbox/func_cmd/rtc_func.h"
 
 ////<<<<<<<<APP 下发命令响应处理
 #if (SMART_BOX_EN)
@@ -225,28 +224,6 @@ static void get_low_latency_param(void *priv, u8 OpCode, u8 OpCode_SN, u8 *data,
 }
 
 
-static void smartbox_alarm_ex(void *priv, u8 OpCode, u8 OpCode_SN, u8 *data, u16 len)
-{
-    u16 rlen = 0;
-    u8 op = data[0];
-    bool ret = 1;
-    u8 *resp = zalloc(TARGET_FEATURE_RESP_BUF_SIZE);
-    resp[0] = op;
-    if (op == 0x00) {
-        rlen = rtc_func_get_ex(priv, resp + 1, TARGET_FEATURE_RESP_BUF_SIZE - 1, data[1]) + 1;
-        put_buf(resp, rlen);
-    } else if (op == 0x01) {
-        put_buf(data, len);
-        ret = rtc_func_set_ex(priv, data + 1, len - 1);
-        rlen = 1;
-    }
-    if (ret == true) {
-        JL_CMD_response_send(OpCode, JL_PRO_STATUS_SUCCESS, OpCode_SN, resp, rlen);
-    } else {
-        JL_CMD_response_send(OpCode, JL_PRO_STATUS_FAIL, OpCode_SN, resp, rlen);
-    }
-    free(resp);
-}
 
 void cmd_recieve(void *priv, u8 OpCode, u8 OpCode_SN, u8 *data, u16 len)
 {
@@ -307,9 +284,6 @@ void cmd_recieve(void *priv, u8 OpCode, u8 OpCode_SN, u8 *data, u16 len)
         break;
     case JL_OPCODE_DEVICE_FORMAT:
         dev_format_start(OpCode_SN, data, len);
-        break;
-    case JL_OPCODE_ALARM_EXTRA:
-        smartbox_alarm_ex(priv, OpCode, OpCode_SN, data, len);
         break;
 
     default:

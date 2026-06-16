@@ -107,6 +107,9 @@
 
 #if TCFG_APP_BT_EN
 
+/* 调试开关: 1=模式切换时快速退出BT任务，避免卡在BT退出流程触发WDT */
+#define BT_DEBUG_FAST_TASK_SWITCH_EN    1
+
 struct app_bt_opr app_bt_hdl = {
     .exit_flag = 1,
     .replay_tone_flag = 1,
@@ -1200,6 +1203,10 @@ void app_bt_task()
 #endif
 
         if (app_task_exitting()) {
+#if BT_DEBUG_FAST_TASK_SWITCH_EN
+            printf("[BT_DBG] fast exit bt task\n");
+            return;
+#else
             if (__this->init_start) {
                 bt_task_close();
                 __this->wait_exit = 1;
@@ -1207,6 +1214,7 @@ void app_bt_task()
                 bt_task_close();
                 return;
             }
+#endif
         }
 
         if (__this->wait_exit) { //开始退出

@@ -234,8 +234,8 @@
 #define TCFG_ADKEY_LED_IO_REUSE				DISABLE_THIS_MOUDLE	//ADKEY 和 LED IO复用，led只能设置蓝灯显示
 #define TCFG_ADKEY_IR_IO_REUSE				DISABLE_THIS_MOUDLE	//ADKEY 和 红外IO复用
 #define TCFG_ADKEY_LED_SPI_IO_REUSE			DISABLE_THIS_MOUDLE	//ADKEY 和 LED SPI IO复用
-#define TCFG_ADKEY_PORT                     IO_PORTA_06         //AD按键端口(需要注意选择的IO口是否支持AD功能)
-#define TCFG_ADKEY_AD_CHANNEL               AD_CH_PA6
+#define TCFG_ADKEY_PORT                     IO_PORTB_01//IO_PORTA_06         //AD按键端口(需要注意选择的IO口是否支持AD功能)
+#define TCFG_ADKEY_AD_CHANNEL               AD_CH_PB1// AD_CH_PA6
 #define TCFG_ADKEY_EXTERN_UP_ENABLE         ENABLE_THIS_MOUDLE //是否使用外部上拉
 
 #if TCFG_ADKEY_EXTERN_UP_ENABLE
@@ -695,15 +695,97 @@ DAC硬件上的连接方式,可选的配置：
 //                                  系统配置                                         //
 //*********************************************************************************//
 #define TCFG_AUTO_SHUT_DOWN_TIME		    0   //没有蓝牙连接自动关机时间
-#define TCFG_SYS_LVD_EN						1   //电量检测使能
-#define TCFG_POWER_ON_NEED_KEY				0	  //是否需要按按键开机配置
+#define TCFG_SYS_LVD_EN					0//	1   //电量检测使能
+#define TCFG_POWER_ON_NEED_KEY				1//0	  //是否需要按按键开机配置
 #define TWFG_APP_POWERON_IGNORE_DEV         4000//上电忽略挂载设备，0时不忽略，非0则n毫秒忽略
+
+
+
+
+
+//*********************************************************************************//
+//                                  AI配置                                       //
+//*********************************************************************************//
+
+#define CONFIG_APP_BT_ENABLE // AI功能、流程总开关
+
+#ifdef CONFIG_APP_BT_ENABLE
+#define    TRANS_DATA_EN             0
+#define    SMART_BOX_EN 			 1
+#else
+#define    TRANS_DATA_EN             0
+#define    SMART_BOX_EN 			 0
+#endif
+
+#if (SMART_BOX_EN)                       //rcsp需要打开ble
+#define RCSP_UPDATE_EN		         1     //是否支持rcsp升级
+#define OTA_TWS_SAME_TIME_ENABLE     0     //是否支持TWS同步升级
+#define UPDATE_MD5_ENABLE            1     //升级是否支持MD5校验
+#define RCSP_FILE_OPT				 0
+#define JL_EARPHONE_APP_EN			 1
+#define TCFG_LFN_EN					 0
+#define TCFG_BS_DEV_PATH_EN			 0
+#else
+#define OTA_TWS_SAME_TIME_ENABLE     0
+#define RCSP_UPDATE_EN               0
+#define UPDATE_MD5_ENABLE            0     //升级是否支持MD5校验
+#define RCSP_FILE_OPT				 0
+#define JL_EARPHONE_APP_EN			 0
+#endif
+
+#if RCSP_UPDATE_EN
+#define APP_UPDATE_EN                	1    //需要使用APP升级的话要把该宏打开
+//#define CONFIG_SPP_AND_LE_CASE_ENABLE	1	 //选择升级对应的isd_config.ini文件
+#else
+#define APP_UPDATE_EN                	0    //客户如需要开发自己的app升级协议需要把这个宏打开,并提供升级需要的read\seek等接口,具体请参照说明文档
+// #define CONFIG_SPP_AND_LE_CASE_ENABLE	0
+#endif
+
+#if (SMART_BOX_EN)
+#undef     JL_SMART_BOX_CUSTOM_APP_EN
+#define    JL_SMART_BOX_CUSTOM_APP_EN
+#endif
+
+#ifdef JL_SMART_BOX_CUSTOM_APP_EN
+
+#define SMARTBOX_SPP_INTERACTIVE_SUPPORT    1
+#define SMARTBOX_BLE_INTERACTIVE_SUPPORT    1
+
+#define RCSP_USE_BLE      0
+#define RCSP_USE_SPP      1
+#define RCSP_CHANNEL_SEL  RCSP_USE_SPP
+
+#define RCSP_ADV_NAME_SET_ENABLE        1
+#define RCSP_ADV_KEY_SET_ENABLE         0
+#define RCSP_ADV_LED_SET_ENABLE         0
+#define RCSP_ADV_MIC_SET_ENABLE         0
+#define RCSP_ADV_WORK_SET_ENABLE        0
+#define RCSP_ADV_MUSIC_INFO_ENABLE      1
+#define RCSP_ADV_PRODUCT_MSG_ENABLE     1
+#define RCSP_ADV_COLOR_LED_SET_ENABLE   1
+#define RCSP_ADV_KARAOKE_SET_ENABLE		1
+#define RCSP_ADV_KARAOKE_EQ_SET_ENABLE	1
+
+#define RCSP_SOUND_EFFECT_FUNC_DISABLE	1
+
+#if RCSP_SOUND_EFFECT_FUNC_DISABLE
+#define RCSP_ADV_HIGH_LOW_SET			0
+#define RCSP_ADV_EQ_SET_ENABLE          0
+#define RCSP_ADV_FIND_DEVICE_ENABLE     0
+#else
+#define RCSP_ADV_HIGH_LOW_SET			1
+#define RCSP_ADV_EQ_SET_ENABLE          1
+#define RCSP_ADV_FIND_DEVICE_ENABLE     1
+#endif
+
+#endif
+
 
 //*********************************************************************************//
 //                                  蓝牙配置                                       //
 //*********************************************************************************//
 #define TCFG_USER_TWS_ENABLE                0   //tws功能使能
-#define TCFG_USER_BLE_ENABLE                0   //BLE功能使能
+#define TCFG_USER_BLE_ENABLE                1   //BLE功能使能
 #define TCFG_USER_BT_CLASSIC_ENABLE         1   //经典蓝牙功能使能
 #define TCFG_BT_SUPPORT_AAC                 0   //AAC格式支持
 #define TCFG_USER_EMITTER_ENABLE            0   //(暂不支持)emitter功能使能

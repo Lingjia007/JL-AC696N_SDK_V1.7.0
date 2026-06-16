@@ -11,6 +11,7 @@
 #include "audio_config.h"
 #include "smartbox_setting_opt.h"
 #include "le_smartbox_module.h"
+#include "ui/ui_api.h"
 
 #if (SMART_BOX_EN)
 

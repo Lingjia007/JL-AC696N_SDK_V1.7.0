@@ -4,6 +4,7 @@
 #include "smartbox_rcsp_manage.h"
 #include "btstack/avctp_user.h"
 #include "bt_tws.h"
+#include "le_smartbox_module.h"
 
 
 #if (SMART_BOX_EN)

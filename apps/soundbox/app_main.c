@@ -51,6 +51,9 @@ void vddiom_set_dynamic(u8 level)
 
 void app_task_loop()
 {
+    gpio_direction_output(IO_PORTB_00,0);
+    gpio_direction_output(IO_PORTC_03,0);
+
     while (1) {
         switch (app_curr_task) {
         case APP_POWERON_TASK:
